@@ -32278,6 +32278,78 @@ theorem hilbertTrace_regularizedThetaDefect
     obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := K)
     rw [← htr, ← htr, ← htr, map_sub]
 
+open InnerProductSpace in
+open scoped InnerProductSpace in
+private theorem hilbertTrace_adjoint_for_symmetrization
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (T : nuclearEndomorphisms H) (h : IsNuclearOperator T.val.adjoint) :
+    hilbertTrace ⟨T.val.adjoint, h⟩ = star (hilbertTrace T) := by
+  let b := (exists_hilbertBasis (𝕜 := ℂ) (E := H)).choose_spec.choose
+  change (∑' i, ⟪b i, T.val.adjoint (b i)⟫_ℂ) = star (∑' i, ⟪b i, T.val (b i)⟫_ℂ)
+  rw [tsum_star]
+  apply tsum_congr
+  intro i
+  rw [ContinuousLinearMap.adjoint_inner_right]
+  exact (inner_conj_symm (𝕜 := ℂ) (T.val (b i)) (b i)).symm
+
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: Taking the Hermitian part of the target operator changes
+its real cutoff trace by half the real cutoff commutator trace. -/
+theorem hilbertTrace_real_cutoff_sub_symmetrized
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (M A P : H →L[ℂ] H) (hM : M.adjoint = M) (hP : P.adjoint = P)
+    (hMA : IsNuclearOperator (M * A)) (hAM : IsNuclearOperator (A * M)) :
+    let X : nuclearEndomorphisms H := ⟨M * A, hMA⟩
+    let Y : nuclearEndomorphisms H := ⟨A * M, hAM⟩
+    ∃ S : nuclearEndomorphisms H,
+      S.val = M * ((1 / 2 : ℂ) • (A + A.adjoint)) ∧
+        (hilbertTrace ⟨X.val * P, mul_mem_nuclearEndomorphisms_right P X⟩).re -
+          (hilbertTrace ⟨S.val * P, mul_mem_nuclearEndomorphisms_right P S⟩).re =
+        (hilbertTrace ⟨(X - Y).val * P,
+          mul_mem_nuclearEndomorphisms_right P (X - Y)⟩).re / 2 := by
+  intro X Y
+  have hZ : IsNuclearOperator (M * A.adjoint) := by
+    simpa only [ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp, hM] using (traceNorm_adjoint_eq _ hAM).choose
+  let Z : nuclearEndomorphisms H := ⟨M * A.adjoint, hZ⟩
+  let XP : nuclearEndomorphisms H := ⟨X.val * P, mul_mem_nuclearEndomorphisms_right P X⟩
+  let YP : nuclearEndomorphisms H := ⟨Y.val * P, mul_mem_nuclearEndomorphisms_right P Y⟩
+  let ZP : nuclearEndomorphisms H := ⟨Z.val * P, mul_mem_nuclearEndomorphisms_right P Z⟩
+  have hAdj : YP.val.adjoint = P * Z.val := by
+    change (A * M * P).adjoint = P * (M * A.adjoint)
+    simp only [ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp, hP, hM]
+  have hTrace : (hilbertTrace ZP).re = (hilbertTrace YP).re := by
+    have hu := hilbertTrace_adjoint_for_symmetrization YP
+      (hAdj ▸ mul_mem_nuclearEndomorphisms_left P Z)
+    have hEq : hilbertTrace ⟨YP.val.adjoint, hAdj ▸ mul_mem_nuclearEndomorphisms_left P Z⟩ =
+        hilbertTrace ZP := by
+      calc
+        _ = hilbertTrace ⟨P * Z.val, mul_mem_nuclearEndomorphisms_left P Z⟩ :=
+          congrArg hilbertTrace (Subtype.ext hAdj)
+        _ = _ := spectralRestriction_cyclic P Z
+    rw [hEq] at hu
+    simpa only [Complex.star_def, Complex.conj_re] using congrArg Complex.re hu
+  let S : nuclearEndomorphisms H := (1 / 2 : ℂ) • (X + Z)
+  refine ⟨S, ?_, ?_⟩
+  · change (1 / 2 : ℂ) • (M * A + M * A.adjoint) = _
+    rw [mul_smul_comm, mul_add]
+  · have hSP : (⟨S.val * P, mul_mem_nuclearEndomorphisms_right P S⟩ :
+        nuclearEndomorphisms H) = (1 / 2 : ℂ) • (XP + ZP) := by
+      apply Subtype.ext
+      change ((1 / 2 : ℂ) • (X.val + Z.val)) * P =
+        (1 / 2 : ℂ) • (X.val * P + Z.val * P)
+      rw [smul_mul_assoc, add_mul]
+    have hDiff : (⟨(X - Y).val * P, mul_mem_nuclearEndomorphisms_right P (X - Y)⟩ :
+        nuclearEndomorphisms H) = XP - YP := by
+      apply Subtype.ext
+      exact sub_mul X.val Y.val P
+    change (hilbertTrace XP).re - _ = _
+    rw [hSP, hDiff]
+    obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+    simp only [← htr, map_smul, map_add, map_sub, smul_eq_mul, Complex.sub_re]
+    simp only [← htr] at hTrace
+    norm_num [Complex.mul_re, Complex.div_re]
+    linarith
+
 end SoninProjectionComparison
 
 section CausalUpperWall
