@@ -32150,6 +32150,58 @@ theorem apertureModelShift_intertwines {R : Type*} [Ring R]
     _ = (Q' * U) * (C * S * Q) := by rw [hs]
     _ = U * Q * S * Q := by rw [← mul_assoc, ← mul_assoc, hcross]
 
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: A finite sum of separately normalized marked rank-one rows
+recovers their signed eigenvalue sum, without an inverse Gram matrix. -/
+theorem hilbertTrace_sum_normalizedMarkedRows
+    {H ι : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (S : Finset ι) (T W : H →L[ℂ] H) (f : ι → H →L[ℂ] ℂ) (k : ι → H)
+    (c weight : ι → ℂ) (heig : ∀ i ∈ S, (f i).comp T = c i • f i)
+    (hmark : ∀ i ∈ S, f i (W (k i)) ≠ 0) :
+    let row (i : ι) : nuclearEndomorphisms H :=
+      ⟨((f i).comp T).smulRight (W (k i)),
+        smulRight_mem_nuclearEndomorphisms ((f i).comp T) (W (k i))⟩
+    hilbertTrace (∑ i ∈ S, (weight i * (f i (W (k i)))⁻¹) • row i) =
+      ∑ i ∈ S, weight i * c i := by
+  intro row
+  obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+  rw [← htr, map_sum]
+  refine Finset.sum_congr rfl fun i hi ↦ ?_
+  rw [map_smul, htr]
+  change (weight i * (f i (W (k i)))⁻¹) * hilbertTrace (row i) = weight i * c i
+  rw [show hilbertTrace (row i) = ((f i).comp T) (W (k i)) from
+    hilbertTrace_smulRight ((f i).comp T) (W (k i)), heig i hi]
+  change (weight i * (f i (W (k i)))⁻¹) * (c i * f i (W (k i))) = weight i * c i
+  field_simp [hmark i hi]
+
+open MeasureTheory Set in
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: If the forward kernel has zero evaluation mass, observing
+its convolution through an upper cutoff leaves the unobserved forward
+row with the opposite sign. The kernels can include the Laplace weights. -/
+theorem integral_cutoffConvolution_eq_neg_tail {f g : ℝ → ℂ} (R : ℝ)
+    (hf : Integrable f) (hzero : ∫ t, f t = 0)
+    (hfg : Integrable (fun z : ℝ × ℝ ↦ f (z.1 - z.2) * g z.2)
+      ((volume.restrict (Iic R)).prod volume)) :
+    (∫ t in Iic R, ∫ u, f (t - u) * g u) =
+      -∫ u, (∫ r in Ioi (R - u), f r) * g u := by
+  rw [integral_integral_swap hfg, ← integral_neg]
+  apply integral_congr_ae
+  filter_upwards [] with u
+  rw [integral_mul_const]
+  have hp := (measurePreserving_sub_right volume u).restrict_preimage (s := Iic (R - u))
+    measurableSet_Iic
+  have he : (fun t : ℝ ↦ t - u) ⁻¹' Iic (R - u) = Iic R := by
+    ext t
+    simp
+  rw [he] at hp
+  have hchange : (∫ t in Iic R, f (t - u)) = ∫ t in Iic (R - u), f t := by
+    simpa [sub_eq_add_neg, Function.comp_def] using
+      hp.integral_comp (MeasurableEquiv.addRight (-u)).measurableEmbedding f
+  have hmass : (∫ r in Iic (R - u), f r) + (∫ r in Ioi (R - u), f r) = 0 := by
+    rw [← compl_Iic, integral_add_compl measurableSet_Iic hf, hzero]
+  rw [hchange, eq_neg_of_add_eq_zero_left hmass, neg_mul]
+
 end SoninProjectionComparison
 
 section CausalUpperWall
