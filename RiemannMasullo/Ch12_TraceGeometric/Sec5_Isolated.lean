@@ -32352,6 +32352,296 @@ theorem hilbertTrace_real_cutoff_sub_symmetrized
 
 end SoninProjectionComparison
 
+section SupportedPoissonProbe
+
+open MeasureTheory Set Filter
+open scoped BigOperators Topology
+
+/-- The real Poisson kernel for the supported half-line Laplace transform. -/
+noncomputable def supportedCauchyKernel (s t : ℝ) : ℝ :=
+  s / (Real.pi * (s ^ 2 + t ^ 2))
+
+/-- The Cauchy average of a supported trace diagonal in its frequency variable. -/
+noncomputable def supportedCauchyAverage (s : ℝ) (q : ℝ → ℝ) (x : ℝ) : ℝ :=
+  ∫ y, supportedCauchyKernel s (x - y) * q y
+
+private theorem supportedCauchyKernel_nonneg {s : ℝ} (hs : 0 ≤ s) (t : ℝ) :
+    0 ≤ supportedCauchyKernel s t := by
+  unfold supportedCauchyKernel
+  positivity
+
+private theorem supportedCauchyKernel_nat_lower {s r t : ℝ} (hs : 0 < s)
+    (hr : 0 ≤ r) (ht : |t| ≤ r) (n : ℕ) :
+    supportedCauchyKernel s r / ((n : ℝ) + 1) ≤ supportedCauchyKernel (((n : ℝ) + 1) * s) t := by
+  let m : ℝ := (n : ℝ) + 1
+  have hm : 1 ≤ m := le_add_of_nonneg_left (Nat.cast_nonneg n)
+  have hm0 : 0 < m := lt_of_lt_of_le zero_lt_one hm
+  have hm2 : 1 ≤ m ^ 2 := by nlinarith [sq_nonneg (m - 1)]
+  have ht2 : t ^ 2 ≤ r ^ 2 := sq_le_sq.mpr (by rw [abs_of_nonneg hr]; exact ht)
+  have hden : Real.pi * ((m * s) ^ 2 + t ^ 2) ≤ Real.pi * (s ^ 2 + r ^ 2) * m ^ 2 := by
+    calc
+      _ ≤ Real.pi * ((m * s) ^ 2 + m ^ 2 * r ^ 2) := by
+        apply mul_le_mul_of_nonneg_left _ Real.pi_pos.le
+        have hprod := mul_nonneg (sub_nonneg.mpr hm2) (sq_nonneg r)
+        nlinarith only [ht2, hprod]
+      _ = _ := by ring
+  change s / (Real.pi * (s ^ 2 + r ^ 2)) / m ≤
+    (m * s) / (Real.pi * ((m * s) ^ 2 + t ^ 2))
+  rw [div_div]
+  refine (div_le_div_iff₀ (by positivity) (by positivity)).2 ?_
+  calc
+    _ ≤ s * (Real.pi * (s ^ 2 + r ^ 2) * m ^ 2) := mul_le_mul_of_nonneg_left hden hs.le
+    _ = _ := by ring
+
+private theorem exists_supportedCauchyAverage_lower {s : ℝ} (hs : 0 < s)
+    {f : ℝ → ℝ} (hf : Continuous f) (hnonneg : ∀ y, 0 ≤ f y) {x : ℝ}
+    (hx : 0 < f x)
+    (hint : ∀ n : ℕ, Integrable (fun y => supportedCauchyKernel (((n : ℝ) + 1) * s) (x - y) * f y)) :
+    ∃ C : ℝ, 0 < C ∧ ∀ n : ℕ, C * (1 / ((n : ℝ) + 1)) ≤
+      supportedCauchyAverage (((n : ℝ) + 1) * s) f x := by
+  obtain ⟨δ, hδ, hloc⟩ := Metric.continuousAt_iff.mp hf.continuousAt (f x / 2) (by positivity)
+  let r := δ / 2
+  have hr : 0 < r := by dsimp [r]; positivity
+  let C := (2 * r) * (supportedCauchyKernel s r * (f x / 2))
+  have hk : 0 < supportedCauchyKernel s r := by unfold supportedCauchyKernel; positivity
+  refine ⟨C, by dsimp [C]; positivity, fun n => ?_⟩
+  let m : ℝ := (n : ℝ) + 1
+  have hm : 0 < m := by dsimp [m]; positivity
+  let c := supportedCauchyKernel s r / m * (f x / 2)
+  have hc : IntegrableOn (fun _ : ℝ => c) (Icc (x - r) (x + r)) :=
+    continuous_const.integrableOn_Icc
+  have hconst : (∫ y in Icc (x - r) (x + r), (fun _ : ℝ => c) y) = (2 * r) * c := by
+    rw [integral_const, measureReal_restrict_apply_univ, measureReal_def, Real.volume_Icc,
+      ENNReal.toReal_ofReal (by linarith), smul_eq_mul]
+    ring
+  calc
+    C * (1 / ((n : ℝ) + 1)) = (2 * r) * c := by
+      change (2 * r) * (supportedCauchyKernel s r * (f x / 2)) * (1 / m) =
+        (2 * r) * (supportedCauchyKernel s r / m * (f x / 2))
+      ring
+    _ = ∫ y in Icc (x - r) (x + r), (fun _ : ℝ => c) y := hconst.symm
+    _ ≤ ∫ y in Icc (x - r) (x + r), supportedCauchyKernel (m * s) (x - y) * f y := by
+      apply setIntegral_mono_on hc (hint n).integrableOn measurableSet_Icc
+      intro y hy
+      have hyx : |y - x| ≤ r := abs_le.mpr ⟨by linarith [hy.1], by linarith [hy.2]⟩
+      have hxy : |x - y| ≤ r := by rwa [abs_sub_comm]
+      have hdist : dist y x < δ := by rw [Real.dist_eq]; dsimp [r] at hyx; linarith
+      have hfx : f x / 2 ≤ f y := by
+        have h := hloc hdist
+        rw [Real.dist_eq] at h
+        linarith [neg_abs_le (f y - f x)]
+      exact mul_le_mul (supportedCauchyKernel_nat_lower hs hr.le hxy n) hfx
+        (by positivity) (supportedCauchyKernel_nonneg (mul_nonneg hm.le hs.le) _)
+    _ ≤ supportedCauchyAverage (((n : ℝ) + 1) * s) f x :=
+      setIntegral_le_integral (hint n) (ae_of_all _ fun y =>
+        mul_nonneg (supportedCauchyKernel_nonneg (mul_nonneg hm.le hs.le) _) (hnonneg y))
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: A nonnegative continuous remainder of a nonnegative function under Cauchy averaging
+vanishes if its iterated averages satisfy the Cauchy semigroup identities. -/
+theorem supportedCauchyAverage_sub_eq_zero {s : ℝ} (hs : 0 < s) {q : ℝ → ℝ}
+    (hq : ∀ x, 0 ≤ q x) (hcont : Continuous fun x => q x - supportedCauchyAverage s q x)
+    (hrem : ∀ x, 0 ≤ q x - supportedCauchyAverage s q x)
+    (hqi : ∀ (n : ℕ) (x : ℝ),
+      Integrable (fun y => supportedCauchyKernel (((n : ℝ) + 1) * s) (x - y) * q y))
+    (hpi : ∀ (n : ℕ) (x : ℝ),
+      Integrable (fun y => supportedCauchyKernel (((n : ℝ) + 1) * s) (x - y) * supportedCauchyAverage s q y))
+    (hsemigroup : ∀ (n : ℕ) (x : ℝ),
+      supportedCauchyAverage (((n : ℝ) + 1) * s) (supportedCauchyAverage s q) x =
+        supportedCauchyAverage (((n : ℝ) + 2) * s) q x) :
+    ∀ x, q x - supportedCauchyAverage s q x = 0 := by
+  let f (x : ℝ) := q x - supportedCauchyAverage s q x
+  have hfi (n : ℕ) (x : ℝ) :
+      Integrable (fun y => supportedCauchyKernel (((n : ℝ) + 1) * s) (x - y) * f y) := by
+    exact ((hqi n x).sub (hpi n x)).congr (ae_of_all _ fun y => by
+      simp only [Pi.sub_apply, f, mul_sub])
+  intro x
+  by_contra hnz
+  have hx : 0 < f x := lt_of_le_of_ne (hrem x) (Ne.symm hnz)
+  obtain ⟨C, hC, hlow⟩ := exists_supportedCauchyAverage_lower hs hcont hrem hx (fun n => hfi n x)
+  have hdiff (n : ℕ) : supportedCauchyAverage (((n : ℝ) + 1) * s) f x =
+      supportedCauchyAverage (((n : ℝ) + 1) * s) q x - supportedCauchyAverage (((n : ℝ) + 2) * s) q x := by
+    change (∫ y, supportedCauchyKernel (((n : ℝ) + 1) * s) (x - y) *
+      (q y - supportedCauchyAverage s q y)) = _
+    simp_rw [mul_sub]
+    rw [integral_sub (hqi n x) (hpi n x)]
+    change supportedCauchyAverage (((n : ℝ) + 1) * s) q x -
+      supportedCauchyAverage (((n : ℝ) + 1) * s) (supportedCauchyAverage s q) x = _
+    rw [hsemigroup n x]
+  have hsum (N : ℕ) : (∑ n ∈ Finset.range N, supportedCauchyAverage (((n : ℝ) + 1) * s) f x) +
+      supportedCauchyAverage (((N : ℝ) + 1) * s) q x = supportedCauchyAverage s q x := by
+    induction N with
+    | zero => simp
+    | succ N ih =>
+      rw [Finset.sum_range_succ, hdiff N]
+      have hnext : ((↑(N + 1) : ℝ) + 1) = (N : ℝ) + 2 := by push_cast; ring
+      rw [hnext]
+      linarith only [ih]
+  have hub (N : ℕ) : (∑ n ∈ Finset.range N, supportedCauchyAverage (((n : ℝ) + 1) * s) f x) ≤
+      supportedCauchyAverage s q x := by
+    have hpos : 0 ≤ supportedCauchyAverage (((N : ℝ) + 1) * s) q x := by
+      apply integral_nonneg
+      intro y
+      exact mul_nonneg (supportedCauchyKernel_nonneg (by positivity) _) (hq y)
+    linarith only [hsum N, hpos]
+  have hbound (N : ℕ) : C * (∑ n ∈ Finset.range N, 1 / ((n : ℝ) + 1)) ≤ supportedCauchyAverage s q x := by
+    rw [Finset.mul_sum]
+    exact (Finset.sum_le_sum fun n _ => hlow n).trans (hub N)
+  obtain ⟨N, hN⟩ := (tendsto_atTop_atTop.mp Real.tendsto_sum_range_one_div_nat_succ_atTop)
+    (supportedCauchyAverage s q x / C + 1)
+  have hgt : supportedCauchyAverage s q x / C < ∑ n ∈ Finset.range N, 1 / ((n : ℝ) + 1) :=
+    (lt_add_one _).trans_le (hN N le_rfl)
+  exact (not_lt_of_ge (hbound N)) (by simpa only [mul_comm] using (div_lt_iff₀ hC).mp hgt)
+
+/-- At frequencies with a gap, every atom increases strictly under the
+shift of its positive Poisson width. Summability makes the same sign
+hold for the complete observed scalar. -/
+private theorem isEmpty_of_poissonProbe_order_of_gap
+    {ι : Type*} (r ordinate weight : ι → ℝ) (s τ : ℝ) (hs : 0 < s)
+    (hr : ∀ i, 0 < r i) (hw : ∀ i, 0 < weight i)
+    (hgap : ∀ i, r i * (r i + s) < (τ - ordinate i) ^ 2)
+    (hfirst : Summable fun i => weight i * (r i / (r i ^ 2 + (τ - ordinate i) ^ 2)))
+    (hsecond : Summable fun i =>
+      weight i * ((r i + s) / ((r i + s) ^ 2 + (τ - ordinate i) ^ 2)))
+    (horder : (∑' i, weight i * ((r i + s) / ((r i + s) ^ 2 + (τ - ordinate i) ^ 2))) ≤
+      ∑' i, weight i * (r i / (r i ^ 2 + (τ - ordinate i) ^ 2))) :
+    IsEmpty ι := by
+  have hlt (i : ι) : weight i * (r i / (r i ^ 2 + (τ - ordinate i) ^ 2)) <
+      weight i * ((r i + s) / ((r i + s) ^ 2 + (τ - ordinate i) ^ 2)) := by
+    refine mul_lt_mul_of_pos_left ?_ (hw i)
+    have hpos := hr i
+    apply (div_lt_div_iff₀ (by positivity) (by positivity)).2
+    nlinarith only [mul_pos hs (sub_pos.mpr (hgap i))]
+  exact ⟨fun i => (not_lt_of_ge horder)
+    (Summable.tsum_lt_tsum (fun j => (hlt j).le) (hlt i) hfirst hsecond)⟩
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: A one-probe order at a clear width in every open
+width interval excludes the strict exterior sites. The order is
+tested at one fixed frequency separated from the ordinates. -/
+theorem isEmpty_of_fixed_supportedPoissonProbe_order
+    {ι : Type*} (offset ordinate weight : ι → ℝ) (τ gap c : ℝ)
+    (hgap : 0 < gap) (hc : 0 < c) (hcd : c * (c + 1) < gap ^ 2)
+    (hwidth : ∀ i, 0 < offset i ∧ offset i < 1 / 2)
+    (hfreq : ∀ i, gap ≤ |τ - ordinate i|) (hw : ∀ i, 0 < weight i)
+    (hcomparison : ∀ l u : ℝ, 0 ≤ l → l < u → u ≤ 1 / 2 →
+      ∃ α ∈ Ioo l u,
+        let J := {i : ι // α < offset i}
+        let f (i : J) := weight i.val *
+          ((offset i.val - α + c) / ((offset i.val - α + c) ^ 2 + (τ - ordinate i.val) ^ 2))
+        let g (i : J) := weight i.val *
+          ((offset i.val + α + c) / ((offset i.val + α + c) ^ 2 + (τ - ordinate i.val) ^ 2))
+        Summable f ∧ Summable g ∧ (∑' i, g i) ≤ ∑' i, f i) :
+    IsEmpty ι := by
+  refine ⟨fun i₀ => ?_⟩
+  let b := sSup (range offset)
+  have hbdd : BddAbove (range offset) := ⟨1 / 2, by
+    rintro y ⟨i, rfl⟩
+    exact (hwidth i).2.le⟩
+  have hb : 0 < b := (hwidth i₀).1.trans_le (le_csSup hbdd (mem_range_self i₀))
+  have hbupper : b ≤ 1 / 2 := csSup_le ⟨offset i₀, mem_range_self i₀⟩ (by
+    rintro y ⟨i, rfl⟩
+    exact (hwidth i).2.le)
+  let p (r : ℝ) := r * (r + 1)
+  have hp : Continuous p := by dsimp [p]; fun_prop
+  have hnhds : p ⁻¹' Iio (gap ^ 2) ∈ 𝓝 c :=
+    (isOpen_Iio.preimage hp).mem_nhds hcd
+  obtain ⟨ε, hε, hball⟩ := Metric.mem_nhds_iff.mp hnhds
+  have hsmall : (c + ε / 2) * (c + ε / 2 + 1) < gap ^ 2 := by
+    apply hball
+    rw [Metric.mem_ball, Real.dist_eq]
+    rw [show (c + ε / 2) - c = ε / 2 by ring, abs_of_nonneg (by positivity)]
+    linarith
+  obtain ⟨α, hα, hf, hg, hord⟩ := hcomparison (max 0 (b - ε / 2)) b
+    (le_max_left _ _) (max_lt hb (by linarith)) hbupper
+  have hα₀ : 0 < α := (le_max_left _ _).trans_lt hα.1
+  let J := {i : ι // α < offset i}
+  have hrw (i : J) : offset i.val - α + c + 2 * α = offset i.val + α + c := by ring
+  have hEmpty : IsEmpty J := by
+    apply isEmpty_of_poissonProbe_order_of_gap
+      (fun i : J => offset i.val - α + c) (fun i => ordinate i.val) (fun i => weight i.val)
+      (2 * α) τ (by positivity)
+    · intro i
+      exact add_pos (sub_pos.mpr i.property) hc
+    · exact fun i => hw i.val
+    · intro i
+      have hdi : offset i.val ≤ b := le_csSup hbdd (mem_range_self i.val)
+      have hthird : offset i.val - α + c ≤ c + ε / 2 := by
+        linarith [(le_max_right 0 (b - ε / 2)).trans_lt hα.1]
+      have hfreq' : gap ^ 2 ≤ (τ - ordinate i.val) ^ 2 := by
+        exact sq_le_sq.mpr (by rw [abs_of_pos hgap]; exact hfreq i.val)
+      refine lt_of_le_of_lt ?_ (hsmall.trans_le hfreq')
+      refine mul_le_mul hthird ?_ (by linarith [i.property]) (by positivity)
+      calc
+        offset i.val - α + c + 2 * α =
+            (offset i.val - α + c) + 2 * α := rfl
+        _ ≤ c + ε / 2 + 1 := by linarith [hα.2.trans_le hbupper]
+    · exact hf
+    · simpa only [hrw] using hg
+    · simpa only [hrw] using hord
+  have hle : b ≤ α := csSup_le ⟨offset i₀, mem_range_self i₀⟩ (by
+    rintro y ⟨i, rfl⟩
+    exact le_of_not_gt fun hi => hEmpty.false ⟨i, hi⟩)
+  exact (not_lt_of_ge hle) hα.2
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "C𝔽" => IdeleClassGroup (𝓞 F) F
+local notation "m𝔽" => (continuousIdeleClassNorm F : C𝔽 →ₜ* ℝ≥0ˣ)
+local notation "μ𝔽" => ideleClassTamagawaMeasure F
+local notation "poissonDivisor(" χ "," z ")" =>
+  MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) χ) univ z
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: A fixed Poisson probe comparison for each normalized Hecke character
+gives exterior cancellation at every positive half-width, including at the edges. -/
+theorem traceFormula_exteriorZeros_of_fixed_supportedPoissonProbe_order
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : Function.RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport C𝔽) (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0)
+    {α : ℝ} (hα : 0 < α)
+    (hcomparison : ∀ χ : PontryaginDual C𝔽, (∀ t, χ (τ t) = 1) →
+      let Z := {z : ℂ // 0 < poissonDivisor(χ, z) ∧ 1 / 2 < z.re}
+      ∃ center gap c : ℝ, 0 < gap ∧ 0 < c ∧ c * (c + 1) < gap ^ 2 ∧
+        (∀ z : Z, gap ≤ |center - z.val.im|) ∧
+        ∀ l u : ℝ, 0 ≤ l → l < u → u ≤ 1 / 2 →
+          ∃ a ∈ Ioo l u,
+            let J := {z : Z // a < z.val.re - 1 / 2}
+            let f (z : J) := (poissonDivisor(χ, z.val.val) : ℝ) *
+              ((z.val.val.re - 1 / 2 - a + c) /
+                ((z.val.val.re - 1 / 2 - a + c) ^ 2 + (center - z.val.val.im) ^ 2))
+            let g (z : J) := (poissonDivisor(χ, z.val.val) : ℝ) *
+              ((z.val.val.re - 1 / 2 + a + c) /
+                ((z.val.val.re - 1 / 2 + a + c) ^ 2 + (center - z.val.val.im) ^ 2))
+            Summable f ∧ Summable g ∧ (∑' z, g z) ≤ ∑' z, f z) :
+    let Z := {z : {χ : PontryaginDual C𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < poissonDivisor(z.1.val, z.2) ∧ α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (poissonDivisor(z.val.1.val, z.val.2) : ℂ) *
+        modulatedFourierMellin m𝔽 univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩ μ𝔽 φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_normalized_right_bound τ hτ φ hφ
+  intro χ hχ z hz
+  obtain ⟨center, gap, c, hgap, hc, hcd, hfreq, horder⟩ := hcomparison χ hχ
+  let Z := {w : ℂ // 0 < poissonDivisor(χ, w) ∧ 1 / 2 < w.re}
+  have hEmpty : IsEmpty Z := by
+    refine isEmpty_of_fixed_supportedPoissonProbe_order (fun w : Z => w.val.re - 1 / 2)
+      (fun w => w.val.im) (fun w => (poissonDivisor(χ, w.val) : ℝ))
+      center gap c hgap hc hcd ?_ hfreq ?_ horder
+    · intro w
+      exact ⟨sub_pos.mpr w.property.2,
+        by linarith [inversionOddExterior_re_lt_one χ w.val w.property.1]⟩
+    · intro w
+      exact_mod_cast w.property.1
+  by_contra! hright
+  exact hEmpty.false ⟨z, hz, by linarith⟩
+
+end SupportedPoissonProbe
+
 section CausalUpperWall
 
 open Filter
