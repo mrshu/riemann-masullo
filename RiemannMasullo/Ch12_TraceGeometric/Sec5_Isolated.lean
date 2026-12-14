@@ -32079,6 +32079,77 @@ theorem apertureSupport_range_one_sub_of_preserves
     rw [K.starProjection_eq_self_iff.mpr z.property]
     exact congrArg Subtype.val hz
 
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: For a supported crossing, the marked trace only uses the
+part of the source complement inside the aperture. -/
+theorem hilbertTrace_supportedCrossing_eq_modelBlock
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (C R W : H →L[ℂ] H) (N : nuclearEndomorphisms H)
+    (hC : C * C = C) (hR : R * R = R) (hCR : C * R = R) (hRC : R * C = R)
+    (hW : C * W = W * C) (hleft : R * N.val = N.val) (hright : N.val * (1 - R) = N.val) :
+    let Q := C - R
+    let X : nuclearEndomorphisms H := ⟨W * N.val, mul_mem_nuclearEndomorphisms_left W N⟩
+    let T : nuclearEndomorphisms H := ⟨Q * X.val, mul_mem_nuclearEndomorphisms_left Q X⟩
+    hilbertTrace X = hilbertTrace ⟨T.val * Q, mul_mem_nuclearEndomorphisms_right Q T⟩ := by
+  intro Q X T
+  have hCN : C * N.val = N.val := by rw [← hleft, ← mul_assoc, hCR, hleft]
+  have hCX : C * X.val = X.val := by
+    change C * (W * N.val) = W * N.val
+    rw [← mul_assoc, hW, mul_assoc, hCN]
+  have hXR : X.val * (1 - R) = X.val := by
+    change (W * N.val) * (1 - R) = W * N.val
+    rw [mul_assoc, hright]
+  have hQ : Q * Q = Q := by
+    dsimp [Q]
+    rw [sub_mul, mul_sub, mul_sub, hC, hCR, hRC, hR, sub_self, sub_zero]
+  have hmodel : (1 - R) * X.val = T.val := by
+    change (1 - R) * X.val = (C - R) * X.val
+    rw [sub_mul, sub_mul, one_mul, hCX]
+  have hQT : Q * T.val = T.val := by
+    change Q * (Q * X.val) = Q * X.val
+    rw [← mul_assoc, hQ]
+  calc
+    hilbertTrace X = hilbertTrace ⟨X.val * (1 - R), mul_mem_nuclearEndomorphisms_right (1 - R) X⟩ :=
+      congrArg hilbertTrace (Subtype.ext hXR.symm)
+    _ = hilbertTrace ⟨(1 - R) * X.val, mul_mem_nuclearEndomorphisms_left (1 - R) X⟩ :=
+      (spectralRestriction_cyclic (1 - R) X).symm
+    _ = hilbertTrace T := congrArg hilbertTrace (Subtype.ext hmodel)
+    _ = hilbertTrace ⟨Q * T.val, mul_mem_nuclearEndomorphisms_left Q T⟩ :=
+      congrArg hilbertTrace (Subtype.ext hQT.symm)
+    _ = hilbertTrace ⟨T.val * Q, mul_mem_nuclearEndomorphisms_right Q T⟩ :=
+      spectralRestriction_cyclic Q T
+
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: A causal inner factor carries the compressed shift on the
+Hecke model space to its corresponding subspace in the smoothed model. -/
+theorem apertureModelShift_intertwines {R : Type*} [Ring R]
+    (C P U V S : R) (hC : C * C = C) (hVU : V * U = 1)
+    (hCU : C * U * C = U * C) (hCP : C * P = P) (hPC : P * C = P)
+    (hCS : C * S * C = S * C) (hSU : S * U = U * S) :
+    let Q := C - P
+    let Q' := C - U * P * V
+    Q' * U * C = U * Q ∧ Q' * S * U * Q = U * Q * S * Q := by
+  intro Q Q'
+  have hQ : C * Q = Q := by
+    change C * (C - P) = C - P
+    rw [mul_sub, hC, hCP]
+  have hcross : Q' * U * C = U * Q := by
+    change (C - U * P * V) * U * C = U * (C - P)
+    calc
+      _ = C * U * C - U * P * (V * U) * C := by noncomm_ring
+      _ = _ := by rw [hVU, mul_one, hCU, mul_assoc U P C, hPC, mul_sub]
+  refine ⟨hcross, ?_⟩
+  have hs : C * S * Q = S * Q := by
+    calc
+      _ = C * S * (C * Q) := by rw [hQ]
+      _ = (C * S * C) * Q := by noncomm_ring
+      _ = S * Q := by rw [hCS, mul_assoc, hQ]
+  calc
+    Q' * S * U * Q = Q' * (S * U) * Q := by noncomm_ring
+    _ = (Q' * U) * (S * Q) := by rw [hSU, ← mul_assoc, mul_assoc (Q' * U)]
+    _ = (Q' * U) * (C * S * Q) := by rw [hs]
+    _ = U * Q * S * Q := by rw [← mul_assoc, ← mul_assoc, hcross]
+
 end SoninProjectionComparison
 
 section CausalUpperWall
