@@ -11289,6 +11289,81 @@ theorem tendsto_traceNorm_aperture_mul_projection_of_antitone
   simpa only [Function.comp_apply, mul_zero, add_zero] using
     ((hright.comp tendsto_fst).const_mul D).add (hleft.comp tendsto_snd)
 
+/-- Reconstruction for (12.4.1.23), p. 518, and (12.5.1.4), p. 520.
+In the ordered difference produced by inserting the local Fourier band, the admitted
+compression goes to zero in trace norm. Here `D` is the Fourier band minus the identity.
+The hypothesis on `E` controls the projected spatial commutator, and `hMDzero` controls
+the adjoint of the masked band difference. -/
+theorem tendsto_traceNorm_admitted_band_difference
+    {H ι : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    [Preorder ι] [IsDirectedOrder ι] [Nonempty ι]
+    (Q C : H →L[ℂ] H) (M D : ι → H →L[ℂ] H)
+    (S : nuclearEndomorphisms H) (hS : S.val = Q * C)
+    (E T : ι → nuclearEndomorphisms H)
+    (hE : ∀ i, (E i).val = Q * (M i * C - C * M i))
+    (hT : ∀ i, (T i).val = M i * C * D i)
+    (A B : ℝ) (hD : ∀ i, ‖D i‖ ≤ A) (hMD : ∀ i, ‖M i * D i‖ ≤ B)
+    (hMDzero : ∀ x, Tendsto (fun i ↦ (M i * D i).adjoint x) atTop (𝓝 0))
+    (hEzero : Tendsto (fun i ↦ traceNorm (E i)) atTop (𝓝 0)) :
+    Tendsto (fun i ↦ traceNorm
+      ⟨Q * (T i).val, mul_mem_nuclearEndomorphisms_left Q (T i)⟩) atTop (𝓝 0) := by
+  let left (i : ι) : nuclearEndomorphisms H :=
+    ⟨Q * (T i).val, mul_mem_nuclearEndomorphisms_left Q (T i)⟩
+  let right (N : nuclearEndomorphisms H) (P : H →L[ℂ] H) : nuclearEndomorphisms H :=
+    ⟨N.val * P, mul_mem_nuclearEndomorphisms_right P N⟩
+  change Tendsto (fun i ↦ traceNorm (left i)) atTop (𝓝 0)
+  have hRight : Tendsto (fun i ↦ traceNorm (right S (M i * D i))) atTop (𝓝 0) :=
+    tendsto_traceNorm_mul_right_of_strong_adjoint_zero (fun i ↦ M i * D i) B hMD hMDzero S
+  let : Norm (nuclearEndomorphisms H) := ⟨traceNorm⟩
+  have hcore := (traceNorm_normedSpaceCore (H := H)).toCore
+  have hnonneg (N : nuclearEndomorphisms H) : 0 ≤ traceNorm N := hcore.norm_nonneg N
+  have hsplit (i : ι) : left i = right (E i) (D i) + right S (M i * D i) := by
+    apply Subtype.ext
+    simp only [left, right, Submodule.coe_add, hT, hE, hS, mul_sub, sub_mul, mul_assoc,
+      sub_add_cancel]
+  have hEright (i : ι) : traceNorm (right (E i) (D i)) ≤ A * traceNorm (E i) := by
+    have h := traceNorm_mul_right_le (D i) (E i)
+    exact h.trans (mul_le_mul_of_nonneg_right (hD i) (hnonneg (E i)))
+  have hbound (i : ι) : traceNorm (left i) ≤
+      A * traceNorm (E i) + traceNorm (right S (M i * D i)) := by
+    rw [hsplit]
+    have htriangle : traceNorm (right (E i) (D i) + right S (M i * D i)) ≤
+        traceNorm (right (E i) (D i)) + traceNorm (right S (M i * D i)) :=
+      hcore.norm_triangle (right (E i) (D i)) (right S (M i * D i))
+    exact htriangle.trans (add_le_add (hEright i) (le_refl (traceNorm (right S (M i * D i)))))
+  have hSum : Tendsto (fun i ↦ A * traceNorm (E i) + traceNorm (right S (M i * D i)))
+      atTop (𝓝 0) := by
+    simpa only [mul_zero, add_zero] using (hEzero.const_mul A).add hRight
+  exact squeeze_zero (fun i ↦ hnonneg (left i)) hbound hSum
+
+/-- The theta compression retains the full limiting scalar of the ordered band
+difference once its admitted compression is trace-norm null. -/
+theorem tendsto_hilbertTrace_theta_band_difference
+    {H ι : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    [Preorder ι] [IsDirectedOrder ι] [Nonempty ι]
+    (Q : H →L[ℂ] H) (T : ι → nuclearEndomorphisms H) {r : ℂ}
+    (hQ : Tendsto (fun i ↦ traceNorm
+      ⟨Q * (T i).val, mul_mem_nuclearEndomorphisms_left Q (T i)⟩) atTop (𝓝 0))
+    (hT : Tendsto (fun i ↦ hilbertTrace (T i)) atTop (𝓝 r)) :
+    Tendsto (fun i ↦ hilbertTrace
+      ⟨(1 - Q) * (T i).val, mul_mem_nuclearEndomorphisms_left (1 - Q) (T i)⟩)
+      atTop (𝓝 r) := by
+  let QT (i : ι) : nuclearEndomorphisms H :=
+    ⟨Q * (T i).val, mul_mem_nuclearEndomorphisms_left Q (T i)⟩
+  have hzero : Tendsto (fun i ↦ hilbertTrace (QT i)) atTop (𝓝 0) := by
+    apply tendsto_zero_iff_norm_tendsto_zero.mpr
+    exact squeeze_zero (fun _ ↦ norm_nonneg _) (fun i ↦ norm_hilbertTrace_le (QT i)) hQ
+  have h := hT.sub hzero
+  rw [sub_zero] at h
+  refine h.congr fun i ↦ ?_
+  obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+  have hsplit : T i - QT i =
+      (⟨(1 - Q) * (T i).val, mul_mem_nuclearEndomorphisms_left (1 - Q) (T i)⟩ :
+        nuclearEndomorphisms H) := by
+    apply Subtype.ext
+    simp only [QT, Submodule.coe_sub, sub_mul, one_mul]
+  rw [← htr, ← htr, ← map_sub, hsplit, htr]
+
 end StrongProjectionConvergence
 
 section NuclearTraceRightFactor
