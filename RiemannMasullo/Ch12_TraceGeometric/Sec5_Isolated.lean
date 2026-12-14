@@ -16,6 +16,7 @@ import Mathlib.Analysis.Calculus.ContDiff.Convolution
 import Mathlib.Analysis.Calculus.ContDiff.Deriv
 import Mathlib.Analysis.Calculus.Deriv.Slope
 import Mathlib.Analysis.Calculus.Deriv.Support
+import Mathlib.Analysis.Calculus.DSlope
 import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Complex.LocallyUniformLimit
@@ -46455,7 +46456,8 @@ end RationalFirstCellAnalytic
 
 section CofinalStageAveraging
 
-open scoped BigOperators
+open Filter
+open scoped BigOperators Topology
 
 namespace RiemannMasullo.Isolated
 
@@ -46734,6 +46736,61 @@ theorem stageInsertion_reflectedFilter_mul_pair (s x y : ℂ) (N : ℕ)
         stageInsertion_reflectedFilter_mul_leg s y N hy]
       congr 1
       field_simp [hx, hy]
+
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: After removing the Euler-only part, the first Abel derivative
+of a whole bin uses the sum of the adjacent fiber derivatives. The old stage
+enters through the value of the common factor at zero. -/
+theorem hasDerivAt_stageBin_contactSubtracted {ι : Type*} [DecidableEq ι]
+    (S : Finset ι) {A L : ℂ → ℂ} {D : ι → ℂ → ℂ} {l : ℂ} {d : ι → ℂ}
+    (hA : ContinuousAt A 0) (hL0 : L 0 = 1) (hL : HasDerivAt L l 0)
+    (hD0 : ∀ i ∈ S, D i 0 = 1) (hD : ∀ i ∈ S, HasDerivAt (D i) (d i) 0) :
+    HasDerivAt (fun u ↦ A u * ((∏ i ∈ S, D i u) - 1) * (L u - 1) / u)
+      (A 0 * (∑ i ∈ S, d i) * l) 0 := by
+  let E (u : ℂ) := ∏ i ∈ S, D i u
+  have hE0 : E 0 = 1 := Finset.prod_eq_one hD0
+  have hE : HasDerivAt E (∑ i ∈ S, d i) 0 := by
+    have h := HasDerivAt.fun_finsetProd hD
+    have hprod (i : ι) : ∏ j ∈ S.erase i, D j 0 = 1 :=
+      Finset.prod_eq_one fun j hj ↦ hD0 j (Finset.mem_of_mem_erase hj)
+    simpa [E, hprod] using h
+  have hcontE := continuousAt_dslope_same.mpr hE.differentiableAt
+  have hcontL := continuousAt_dslope_same.mpr hL.differentiableAt
+  have ht : Tendsto (fun u ↦ A u * dslope E 0 u * dslope L 0 u) (𝓝[≠] (0 : ℂ))
+      (𝓝 (A 0 * (∑ i ∈ S, d i) * l)) := by
+    have hc : ContinuousAt (fun u ↦ A u * dslope E 0 u * dslope L 0 u) 0 :=
+      (hA.mul hcontE).mul hcontL
+    simpa [hE.deriv, hL.deriv] using hc.tendsto.mono_left nhdsWithin_le_nhds
+  apply hasDerivAt_iff_tendsto_slope.mpr
+  refine ht.congr' ?_
+  filter_upwards [self_mem_nhdsWithin] with u hu
+  have hne : u ≠ 0 := hu
+  simp [slope_def_module, dslope_of_ne _ hne, hE0, hL0, E, smul_eq_mul, div_eq_mul_inv]
+  ring
+
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: Two simultaneous fiber differences have zero first Abel
+derivative after contact subtraction, even when the primes are close. -/
+theorem hasDerivAt_stageBin_mixedContactSubtracted {A L D E : ℂ → ℂ}
+    (hA : ContinuousAt A 0) (hL0 : L 0 = 1) (hD0 : D 0 = 1) (hE0 : E 0 = 1)
+    (hL : DifferentiableAt ℂ L 0) (hD : DifferentiableAt ℂ D 0)
+    (hE : DifferentiableAt ℂ E 0) :
+    HasDerivAt (fun u ↦ A u * (D u - 1) * (E u - 1) * (L u - 1) / u) 0 0 := by
+  have hd := continuousAt_dslope_same.mpr hD
+  have he := continuousAt_dslope_same.mpr hE
+  have hl := continuousAt_dslope_same.mpr hL
+  have ht : Tendsto (fun u ↦ u * A u * dslope D 0 u * dslope E 0 u * dslope L 0 u)
+      (𝓝[≠] (0 : ℂ)) (𝓝 0) := by
+    have hi : ContinuousAt (fun u : ℂ ↦ u) 0 := continuousAt_id
+    have hc : ContinuousAt (fun u ↦ u * A u * dslope D 0 u * dslope E 0 u * dslope L 0 u) 0 :=
+      (((hi.mul hA).mul hd).mul he).mul hl
+    simpa only [zero_mul] using hc.tendsto.mono_left nhdsWithin_le_nhds
+  apply hasDerivAt_iff_tendsto_slope.mpr
+  refine ht.congr' ?_
+  filter_upwards [self_mem_nhdsWithin] with u hu
+  have hne : u ≠ 0 := hu
+  simp [slope_def_module, dslope_of_ne _ hne, hL0, hD0, hE0, smul_eq_mul, div_eq_mul_inv]
+  field_simp [hne]
 
 end RiemannMasullo.Isolated
 
