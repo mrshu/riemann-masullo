@@ -32202,6 +32202,82 @@ theorem integral_cutoffConvolution_eq_neg_tail {f g : ℝ → ℂ} (R : ℝ)
     rw [← compl_Iic, integral_add_compl measurableSet_Iic hf, hzero]
   rw [hchange, eq_neg_of_add_eq_zero_left hmass, neg_mul]
 
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: Repairing both caps by rank-one operators changes the
+nuclear trace by the two single repairs and their mixed term. -/
+theorem hilbertTrace_signedPolarCapRepair
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (X B Y : H →L[ℂ] H) (v w : H) (ℓ m : H →L[ℂ] ℂ)
+    (hbase : X * B * Y ∈ nuclearEndomorphisms H) :
+    ∃ hrepair : (X - ℓ.smulRight v) * B * (Y - m.smulRight w) ∈ nuclearEndomorphisms H,
+      hilbertTrace ⟨_, hrepair⟩ - hilbertTrace ⟨_, hbase⟩ =
+        -ℓ (B (Y v)) - m (X (B w)) + ℓ (B w) * m v := by
+  let base : nuclearEndomorphisms H := ⟨X * B * Y, hbase⟩
+  let left : nuclearEndomorphisms H :=
+    ⟨((ℓ.comp B).comp Y).smulRight v, smulRight_mem_nuclearEndomorphisms _ _⟩
+  let right : nuclearEndomorphisms H :=
+    ⟨m.smulRight (X (B w)), smulRight_mem_nuclearEndomorphisms _ _⟩
+  let mixed : nuclearEndomorphisms H :=
+    ⟨m.smulRight (ℓ (B w) • v), smulRight_mem_nuclearEndomorphisms _ _⟩
+  let repair := base - left - right + mixed
+  have hrepaired : (X - ℓ.smulRight v) * B * (Y - m.smulRight w) = repair.val := by
+    ext z
+    change ((X - ℓ.smulRight v) (B ((Y - m.smulRight w) z))) =
+      X (B (Y z)) - ℓ (B (Y z)) • v - m z • X (B w) + m z • (ℓ (B w) • v)
+    simp only [sub_apply, ContinuousLinearMap.smulRight_apply, map_sub,
+      map_smul, smul_sub]
+    abel
+  refine ⟨hrepaired ▸ repair.property, ?_⟩
+  change hilbertTrace ⟨_, _⟩ - hilbertTrace base = _
+  rw [show (⟨_, _⟩ : nuclearEndomorphisms H) = repair from Subtype.ext hrepaired]
+  obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+  simp only [repair, ← htr, map_add, map_sub]
+  rw [htr left, htr right, htr mixed]
+  dsimp only [left, right, mixed]
+  simp only [hilbertTrace_smulRight, ContinuousLinearMap.comp_apply, map_smul, smul_eq_mul]
+  ring
+
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: The difference of the two regularized nuclear traces is
+the source trace of the signed defect of the comparison map. -/
+theorem hilbertTrace_regularizedThetaDefect
+    {K H : Type*}
+    [NormedAddCommGroup K] [InnerProductSpace ℂ K] [CompleteSpace K]
+    [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (J : K →L[ℂ] H) (hJ : Function.Injective J)
+    (D_H : nuclearEndomorphisms H) (D_K : nuclearEndomorphisms K) :
+    let P_H := J.comp J.adjoint
+    let P_K := J.adjoint.comp J
+    ∃ delta : nuclearEndomorphisms K,
+      delta.val = J.adjoint.comp (D_H.val.comp J - J.comp D_K.val) ∧
+        hilbertTrace ⟨D_H.val * P_H, mul_mem_nuclearEndomorphisms_right P_H D_H⟩ -
+          hilbertTrace ⟨D_K.val * P_K, mul_mem_nuclearEndomorphisms_right P_K D_K⟩ =
+            hilbertTrace delta := by
+  intro P_H P_K
+  let L := J.adjoint.comp D_H.val
+  have hL : IsNuclearOperator L := mixedWidth_nuclear_postcomp D_H.property J.adjoint
+  obtain ⟨hleft, hright⟩ := isNuclearOperator_factor_comps J hJ L hL
+  let A : nuclearEndomorphisms K := ⟨L.comp J, hleft⟩
+  let B : nuclearEndomorphisms K := ⟨P_K * D_K.val, mul_mem_nuclearEndomorphisms_left P_K D_K⟩
+  have htrace_H :
+      hilbertTrace ⟨D_H.val * P_H, mul_mem_nuclearEndomorphisms_right P_H D_H⟩ =
+        hilbertTrace A := by
+    calc
+      _ = hilbertTrace ⟨P_H * D_H.val, mul_mem_nuclearEndomorphisms_left P_H D_H⟩ :=
+        (spectralRestriction_cyclic P_H D_H).symm
+      _ = hilbertTrace ⟨J.comp L, hright⟩ := by congr 1
+      _ = hilbertTrace A := by
+        rw [hilbertTrace_eq_nuclearTrace, hilbertTrace_eq_nuclearTrace]
+        exact (nuclearTrace_factor_comps hilbert_approximationProperty
+          hilbert_approximationProperty J hJ L hL).symm
+  refine ⟨A - B, ?_, ?_⟩
+  · ext v
+    simp [A, B, P_K, L, ContinuousLinearMap.comp_apply]
+  · rw [htrace_H, ← spectralRestriction_cyclic P_K D_K]
+    change hilbertTrace A - hilbertTrace B = hilbertTrace (A - B)
+    obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := K)
+    rw [← htr, ← htr, ← htr, map_sub]
+
 end SoninProjectionComparison
 
 section CausalUpperWall
