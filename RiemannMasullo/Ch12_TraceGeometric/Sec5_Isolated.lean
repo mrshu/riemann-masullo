@@ -32010,6 +32010,74 @@ theorem causalShift_projected_lag_defect {R : Type*} [Ring R] [Algebra ℝ R]
   rw [hseam]
   abel
 
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+Reconstruction: A new causal fiber bijects the supported source. Its positive
+orthogonal return is unchanged, and the change of the inserted word equals
+minus the change of the returned complementary word. -/
+theorem apertureReturn_change_eq_neg_crossReturn
+    {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E]
+    [NormedAddCommGroup F] [InnerProductSpace ℂ F] [CompleteSpace F]
+    (U : E →L[ℂ] F) (C D : E →L[ℂ] E) (V V' : F →L[ℂ] E)
+    (hD : Set.range (D.comp C) = Set.range C)
+    (hV : U.comp (D.comp V') = U.comp V) :
+    let L := (U.comp C).range.topologicalClosure
+    (U.comp (D.comp C)).range.topologicalClosure = L ∧
+      U.comp (D.comp (C.comp V')) - U.comp (C.comp V) =
+        -(L.starProjection.comp (U.comp (D.comp ((1 - C).comp V'))) -
+          L.starProjection.comp (U.comp ((1 - C).comp V))) := by
+  intro L
+  have hrange : (U.comp (D.comp C)).range = (U.comp C).range := by
+    ext y
+    change (∃ x, U (D (C x)) = y) ↔ (∃ x, U (C x) = y)
+    constructor
+    · rintro ⟨x, rfl⟩
+      obtain ⟨z, hz⟩ : D (C x) ∈ Set.range C := hD ▸ ⟨x, rfl⟩
+      exact ⟨z, congrArg U hz⟩
+    · rintro ⟨x, rfl⟩
+      obtain ⟨z, hz⟩ : C x ∈ Set.range (D.comp C) := hD.symm ▸ ⟨x, rfl⟩
+      exact ⟨z, congrArg U hz⟩
+  refine ⟨congrArg Submodule.topologicalClosure hrange, ?_⟩
+  have hU (x : E) : L.starProjection (U (C x)) = U (C x) :=
+    L.starProjection_eq_self_iff.mpr (Submodule.le_topologicalClosure _ ⟨x, rfl⟩)
+  have hUD (x : E) : L.starProjection (U (D (C x))) = U (D (C x)) := by
+    apply L.starProjection_eq_self_iff.mpr
+    apply Submodule.le_topologicalClosure (U.comp C).range
+    rw [← hrange]
+    exact ⟨x, rfl⟩
+  ext y
+  have hpair : U (D (V' y)) = U (V y) := DFunLike.congr_fun hV y
+  simp only [ContinuousLinearMap.comp_apply, sub_apply,
+    neg_apply, one_apply_eq_self, map_sub, hpair, hUD, hU]
+  abel
+
+/-- Paper: (12.4.1.8–10), p. 517, and Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: A causal factor `1 - T` with `‖T‖ < 1` bijects the
+closed support subspace preserved by `T`. -/
+theorem apertureSupport_range_one_sub_of_preserves
+    {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E]
+    (K : Submodule ℂ E) [CompleteSpace K] (T : E →L[ℂ] E)
+    (hT : ∀ x ∈ K, T x ∈ K) (hn : ‖T‖ < 1) :
+    Set.range ((1 - T).comp K.starProjection) = Set.range K.starProjection := by
+  let S : K →L[ℂ] K := T.restrict hT
+  have hS : ‖S‖ ≤ ‖T‖ := S.opNorm_le_bound (norm_nonneg T) (fun u ↦ T.le_opNorm (u : E))
+  let d := Units.oneSub S (hS.trans_lt hn)
+  ext x
+  constructor
+  · rintro ⟨y, rfl⟩
+    have hy := K.starProjection_apply_mem y
+    have hmem : (1 - T) (K.starProjection y) ∈ K := by
+      simpa only [sub_apply, one_apply_eq_self] using K.sub_mem hy (hT _ hy)
+    exact ⟨_, K.starProjection_eq_self_iff.mpr hmem⟩
+  · rintro ⟨y, rfl⟩
+    let z := (↑d⁻¹ : K →L[ℂ] K) (K.orthogonalProjectionOnto y)
+    have hz : (1 - S) z = K.orthogonalProjectionOnto y := by
+      change d.val (d.inv (K.orthogonalProjectionOnto y)) = K.orthogonalProjectionOnto y
+      exact DFunLike.congr_fun d.val_inv _
+    refine ⟨(z : E), ?_⟩
+    change (1 - T) (K.starProjection (z : E)) = K.starProjection y
+    rw [K.starProjection_eq_self_iff.mpr z.property]
+    exact congrArg Subtype.val hz
+
 end SoninProjectionComparison
 
 section CausalUpperWall
