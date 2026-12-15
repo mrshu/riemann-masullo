@@ -53,6 +53,7 @@ import Mathlib.Analysis.SpecialFunctions.Integrability.Log
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
 import Mathlib.Analysis.SpecialFunctions.Log.Summable
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.Cotangent
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Analysis.SpecificLimits.Normed
@@ -56015,7 +56016,7 @@ theorem fourSquareMellinKernel_sub_volume_eq_deriv {t : ℝ} (ht : 0 < t) :
     simp only [← Complex.ofReal_ofNat, ← Complex.ofReal_mul, ← Complex.ofReal_sub, Complex.ofReal_re]
   rw [← hreal, ← Complex.ofReal_sub, fourSquareMellinKernel_re_sub_volume_eq_deriv ht]
 
-private theorem fourSquareReciprocalDifference_le_half{u : ℝ} (hu : 0 < u) :
+private theorem fourSquareReciprocalDifference_le_half {u : ℝ} (hu : 0 < u) :
     fourSquareReciprocalDifference u ≤ 1 / 2 := by
   have hd (x : ℝ) : HasDerivAt (fun y : ℝ ↦ Real.exp y * (y - 2) + (y + 2))
       (Real.exp x * (x - 1) + 1) x := by
@@ -56238,6 +56239,558 @@ theorem hasMellin_fourSquarePrimeNormHeckeProfile (χ : U𝔽) {r : ℂ}
 
 end HeckePrimeNorm
 
+
+section FourSquarePrimitiveMellin
+
+open Filter Asymptotics
+
+private def positiveToUnitInterval (x : ℝ) : ℝ := x / (1 + x)
+
+private theorem positiveToUnitInterval_image :
+    positiveToUnitInterval '' Ioi (0 : ℝ) = Ioo 0 1 := by
+  ext y
+  constructor
+  · rintro ⟨x, hx, rfl⟩
+    have hx₀ : 0 < x := hx
+    have hd : 0 < 1 + x := by positivity
+    exact ⟨div_pos hx₀ hd, (div_lt_one hd).mpr (by linarith)⟩
+  · intro hy
+    have hd : 0 < 1 - y := sub_pos.mpr hy.2
+    refine ⟨y / (1 - y), div_pos hy.1 hd, ?_⟩
+    change (y / (1 - y)) / (1 + y / (1 - y)) = y
+    rw [show 1 + y / (1 - y) = 1 / (1 - y) by
+      field_simp [hd.ne']
+      ring]
+    field_simp [hd.ne']
+
+private theorem positiveToUnitInterval_injOn : InjOn positiveToUnitInterval (Ioi 0) := by
+  intro x hx y hy he
+  have hx₀ : 0 < x := hx
+  have hy₀ : 0 < y := hy
+  have hx₁ : 1 + x ≠ 0 := (by positivity : 0 < 1 + x).ne'
+  have hy₁ : 1 + y ≠ 0 := (by positivity : 0 < 1 + y).ne'
+  change x / (1 + x) = y / (1 + y) at he
+  have h := (div_eq_div_iff hx₁ hy₁).mp he
+  linarith
+
+private theorem hasDerivAt_positiveToUnitInterval {x : ℝ} (hx : 0 < x) :
+    HasDerivAt positiveToUnitInterval ((1 + x) ^ 2)⁻¹ x := by
+  have hden : 1 + x ≠ 0 := (by positivity : 0 < 1 + x).ne'
+  convert (hasDerivAt_id x).div ((hasDerivAt_id x).const_add 1) hden using 1
+  · rfl
+  · simp only [id_eq, one_mul, mul_one, add_sub_cancel_right, one_div]
+
+private theorem beta_odds_integrand (z : ℂ) {x : ℝ} (hx : 0 < x) :
+    |((1 + x) ^ 2)⁻¹| •
+        ((positiveToUnitInterval x : ℂ) ^ (z - 1) *
+          (1 - (positiveToUnitInterval x : ℂ)) ^ ((1 - z) - 1)) =
+      (x : ℂ) ^ (z - 1) • (((1 + x : ℝ) : ℂ)⁻¹) := by
+  let d : ℝ := 1 + x
+  have hd : 0 < d := by dsimp [d]; positivity
+  have hdC : (d : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hd.ne'
+  have hdZ : (d : ℂ) ^ z ≠ 0 := Complex.cpow_ne_zero_iff.mpr (Or.inl hdC)
+  have he : 1 - ((x : ℂ) / (d : ℂ)) = (d : ℂ)⁻¹ := by
+    have he' : (d : ℂ) - (x : ℂ) = 1 := by push_cast [d]; ring
+    field_simp [hdC]
+    exact he'
+  change |(d ^ 2)⁻¹| •
+    (((x / d : ℝ) : ℂ) ^ (z - 1) *
+      (1 - ((x / d : ℝ) : ℂ)) ^ ((1 - z) - 1)) =
+    (x : ℂ) ^ (z - 1) • (d : ℂ)⁻¹
+  rw [abs_of_nonneg (by positivity), Complex.real_smul, Complex.ofReal_inv, Complex.ofReal_pow,
+    Complex.ofReal_div, he, show (1 - z) - 1 = -z by ring,
+    Complex.div_cpow_ofReal_nonneg hx.le hd.le, Complex.inv_cpow_ofReal_nonneg hd.le,
+    Complex.cpow_neg, inv_inv, Complex.cpow_sub z 1 hdC, Complex.cpow_one, smul_eq_mul]
+  field_simp [hdC, hdZ]
+
+/-- Beta-integral Mellin evaluation of the reciprocal of one plus the variable. -/
+private theorem hasMellin_inv_one_add {z : ℂ} (hz₀ : 0 < z.re) (hz₁ : z.re < 1) :
+    HasMellin (fun x : ℝ ↦ (((1 + x : ℝ) : ℂ)⁻¹)) z
+      ((Real.pi : ℂ) / Complex.sin ((Real.pi : ℂ) * z)) := by
+  let f := positiveToUnitInterval
+  let g : ℝ → ℂ := fun t ↦ (t : ℂ) ^ (z - 1) * (1 - (t : ℂ)) ^ ((1 - z) - 1)
+  let d (x : ℝ) := ((1 + x) ^ 2)⁻¹
+  have hder (x : ℝ) (hx : x ∈ Ioi (0 : ℝ)) :
+      HasDerivWithinAt f (d x) (Ioi 0) x :=
+    (hasDerivAt_positiveToUnitInterval hx).hasDerivWithinAt
+  have hβ : 0 < (1 - z).re := by simp only [sub_re, one_re]; linarith
+  have hi : IntegrableOn g (f '' Ioi (0 : ℝ)) := by
+    rw [positiveToUnitInterval_image]
+    exact (intervalIntegrable_iff_integrableOn_Ioo_of_le zero_le_one).mp
+      (Complex.betaIntegral_convergent hz₀ hβ)
+  have hi' := (integrableOn_image_iff_integrableOn_abs_deriv_smul measurableSet_Ioi hder
+    positiveToUnitInterval_injOn g).mp hi
+  have hg (x : ℝ) (hx : x ∈ Ioi (0 : ℝ)) :
+      |d x| • g (f x) = (x : ℂ) ^ (z - 1) • (((1 + x : ℝ) : ℂ)⁻¹) :=
+    beta_odds_integrand z hx
+  refine ⟨hi'.congr_fun hg measurableSet_Ioi, ?_⟩
+  have hchange := integral_image_eq_integral_abs_deriv_smul measurableSet_Ioi hder
+    positiveToUnitInterval_injOn g
+  calc
+    _ = ∫ x in Ioi (0 : ℝ), |d x| • g (f x) := by
+      exact setIntegral_congr_fun measurableSet_Ioi (fun x hx ↦ (hg x hx).symm)
+    _ = ∫ x in f '' Ioi (0 : ℝ), g x := hchange.symm
+    _ = betaIntegral z (1 - z) := by
+      rw [positiveToUnitInterval_image, betaIntegral,
+        intervalIntegral.integral_of_le zero_le_one, integral_Ioc_eq_integral_Ioo]
+    _ = _ := by
+      rw [betaIntegral_eq_Gamma_mul_div _ _ hz₀ hβ, add_sub_cancel, Gamma_one, div_one,
+        Gamma_mul_Gamma_one_sub]
+
+/-- The absolutely convergent Mellin transform of the rational kernel
+\(1/(1+x^2)\) on the strip \(0<\operatorname{Re} r<2\). -/
+private theorem hasMellin_inv_one_add_sq {r : ℂ} (hr₀ : 0 < r.re) (hr₂ : r.re < 2) :
+    HasMellin (fun x : ℝ ↦ (((1 + x ^ 2 : ℝ) : ℂ)⁻¹)) r
+      ((Real.pi : ℂ) / (2 * Complex.sin ((Real.pi : ℂ) * (r / 2)))) := by
+  let k : ℝ → ℂ := fun x ↦ (((1 + x : ℝ) : ℂ)⁻¹)
+  have h₀ : 0 < (r / 2).re := by rw [Complex.div_ofNat_re]; linarith
+  have h₁ : (r / 2).re < 1 := by rw [Complex.div_ofNat_re]; linarith
+  have h := hasMellin_inv_one_add h₀ h₁
+  have hf : (fun x : ℝ ↦ k (x ^ (2 : ℝ))) = (fun x : ℝ ↦ (((1 + x ^ 2 : ℝ) : ℂ)⁻¹)) := by
+    ext x
+    simp only [k, Real.rpow_two]
+  rw [← hf]
+  refine ⟨(MellinConvergent.comp_rpow (by norm_num : (2 : ℝ) ≠ 0)).mpr h.1, ?_⟩
+  have he : mellin k (r / ((2 : ℝ) : ℂ)) =
+      (Real.pi : ℂ) / Complex.sin ((Real.pi : ℂ) * (r / 2)) := by
+    simpa only [k, Complex.ofReal_ofNat] using h.2
+  rw [mellin_comp_rpow k r (2 : ℝ), he]
+  simp only [abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2), Complex.real_smul,
+    Complex.ofReal_inv, Complex.ofReal_ofNat, div_eq_mul_inv, mul_inv]
+  ring
+
+/-- The same rational-kernel Mellin transform in Gamma-product form. -/
+private theorem hasMellin_inv_one_add_sq_gamma {r : ℂ} (hr₀ : 0 < r.re) (hr₂ : r.re < 2) :
+    HasMellin (fun x : ℝ ↦ ((1 / (1 + x ^ 2) : ℝ) : ℂ)) r
+      ((Gamma (r / 2) * Gamma (1 - r / 2)) / 2) := by
+  rw [Gamma_mul_Gamma_one_sub]
+  have he : (Real.pi : ℂ) / (2 * Complex.sin ((Real.pi : ℂ) * (r / 2))) =
+      ((Real.pi : ℂ) / Complex.sin ((Real.pi : ℂ) * (r / 2))) / 2 := by
+    simp only [div_eq_mul_inv, mul_inv]
+    ring
+  rw [← he]
+  simpa only [one_div, Complex.ofReal_inv] using
+    hasMellin_inv_one_add_sq hr₀ hr₂
+
+/-- The positive partial fractions for the four-square Mellin multiplier,
+indexed by the successors of the natural numbers. -/
+def fourSquarePrimitivePartialFraction (u : ℝ) (n : ℕ) : ℝ :=
+  1 / (u ^ 2 + (2 * Real.pi * ((n : ℝ) + 1)) ^ 2)
+
+private theorem fourSquareReciprocalDifference_eq_tsum {u : ℝ} (hu : 0 < u) :
+    fourSquareReciprocalDifference u =
+      1 / 2 - 2 * u * (∑' n : ℕ, fourSquarePrimitivePartialFraction u n) := by
+  let a : ℝ := u / (2 * Real.pi)
+  let x : ℂ := (a : ℂ) * Complex.I
+  have ha : 0 < a := by dsimp [a]; positivity
+  have hπ : (Real.pi : ℝ) ≠ 0 := Real.pi_ne_zero
+  have ha_eq : 2 * Real.pi * a = u := by
+    dsimp [a]
+    field_simp
+  have haC : 2 * (Real.pi : ℂ) * (a : ℂ) = (u : ℂ) := by exact_mod_cast ha_eq
+  have hx : x ∈ Complex.integerComplement :=
+    UpperHalfPlane.coe_mem_integerComplement ⟨x, by simpa [x] using ha⟩
+  have harg : 2 * (Real.pi : ℂ) * Complex.I * x = -(u : ℂ) := by
+    calc
+      _ = (2 * (Real.pi : ℂ) * (a : ℂ)) * Complex.I ^ 2 := by dsimp [x]; ring
+      _ = _ := by rw [haC, Complex.I_sq, mul_neg_one]
+  have he : Real.exp u - 1 ≠ 0 := sub_ne_zero.mpr (Real.one_lt_exp_iff.mpr hu).ne'
+  have hei : 1 - (Real.exp u)⁻¹ ≠ 0 := by
+    rw [← Real.exp_neg]
+    exact sub_ne_zero.mpr (Real.exp_lt_one_iff.mpr (neg_lt_zero.mpr hu)).ne'
+  have hratio : ((Real.exp u)⁻¹ + 1) / (1 - (Real.exp u)⁻¹) =
+      (Real.exp u + 1) / (Real.exp u - 1) := by
+    field_simp [Real.exp_ne_zero u, he, hei]
+    ring
+  have hcot : Complex.cot ((Real.pi : ℂ) * x) =
+      -(((Real.exp u + 1) / (Real.exp u - 1) : ℝ) : ℂ) * Complex.I := by
+    rw [← hratio, Complex.cot_pi_eq_exp_ratio, harg, ← Complex.ofReal_neg,
+      ← Complex.ofReal_exp, Real.exp_neg]
+    push_cast
+    rw [mul_comm Complex.I, ← div_div, Complex.div_I]
+    ring
+  have hxinv : 1 / x = -((1 / a : ℝ) : ℂ) * Complex.I := by
+    change 1 / ((a : ℂ) * Complex.I) = _
+    rw [one_div, mul_inv_rev, Complex.inv_I, show (1 / a : ℝ) = a⁻¹ by exact one_div a,
+      Complex.ofReal_inv]
+    ring
+  let w (n : ℕ) : ℝ := 1 / (a ^ 2 + ((n : ℝ) + 1) ^ 2)
+  have hterm (n : ℕ) : cotTerm x n = -(2 * x) * (w n : ℂ) := by
+    have hden : (x + ((n : ℂ) + 1)) * (x - ((n : ℂ) + 1)) =
+        -((a ^ 2 + ((n : ℝ) + 1) ^ 2 : ℝ) : ℂ) := by
+      calc
+        _ = x ^ 2 - ((n : ℂ) + 1) ^ 2 := by ring
+        _ = _ := by
+          dsimp [x]
+          rw [mul_pow, Complex.I_sq]
+          push_cast
+          ring
+    rw [cotTerm_identity hx, hden, one_div, inv_neg]
+    simp only [w, one_div, Complex.ofReal_inv, mul_neg, neg_mul]
+  have hs := cot_series_rep' hx
+  change (Real.pi : ℂ) * Complex.cot ((Real.pi : ℂ) * x) - 1 / x =
+    ∑' n : ℕ, cotTerm x n at hs
+  simp_rw [hterm] at hs
+  rw [tsum_mul_left, ← Complex.ofReal_tsum, hcot, hxinv] at hs
+  have hh : -(Real.pi * ((Real.exp u + 1) / (Real.exp u - 1))) + 1 / a =
+      -(2 * a) * (∑' n : ℕ, w n) := by
+    simpa [x, Complex.mul_im, -Complex.ofReal_div] using congrArg Complex.im hs
+  have hw (n : ℕ) : w n = (2 * Real.pi) ^ 2 * fourSquarePrimitivePartialFraction u n := by
+    dsimp [w, a, fourSquarePrimitivePartialFraction]
+    field_simp
+  have hsumScale : (∑' n : ℕ, w n) =
+      (2 * Real.pi) ^ 2 * (∑' n : ℕ, fourSquarePrimitivePartialFraction u n) := by
+    simp_rw [hw, tsum_mul_left]
+  have hainv : 1 / a = 2 * Real.pi / u := by
+    dsimp [a]
+    field_simp
+  have heq : (Real.exp u + 1) / (Real.exp u - 1) = 1 + 2 / (Real.exp u - 1) := by
+    field_simp [he]
+    ring
+  have hfactor : -(Real.pi * ((Real.exp u + 1) / (Real.exp u - 1))) + 1 / a -
+      (-(2 * a) * (∑' n : ℕ, w n)) =
+      (2 * Real.pi) * (fourSquareReciprocalDifference u -
+        (1 / 2 - 2 * u * (∑' n : ℕ, fourSquarePrimitivePartialFraction u n))) := by
+    rw [heq, hainv, hsumScale, fourSquareReciprocalDifference]
+    have hscale : 2 * a * (2 * Real.pi) ^ 2 = 4 * Real.pi * u := by
+      calc
+        _ = (2 * Real.pi * a) * (4 * Real.pi) := by ring
+        _ = _ := by rw [ha_eq]; ring
+    linear_combination hscale * (∑' n : ℕ, fourSquarePrimitivePartialFraction u n)
+  apply sub_eq_zero.mp
+  apply (mul_eq_zero.mp (hfactor.symm.trans ?_)).resolve_left (by positivity)
+  exact sub_eq_zero.mpr hh
+
+/-- The primitive is the difference of the two convergent cotangent partial-fraction
+series at scales one and four. -/
+theorem fourSquareVolumePrimitive_eq_tsum {u : ℝ} (hu : 0 < u) :
+    fourSquareVolumePrimitive u =
+      8 * u * (∑' n : ℕ, fourSquarePrimitivePartialFraction (4 * u) n) -
+      2 * u * (∑' n : ℕ, fourSquarePrimitivePartialFraction u n) := by
+  change fourSquareReciprocalDifference u - fourSquareReciprocalDifference (4 * u) = _
+  rw [fourSquareReciprocalDifference_eq_tsum hu,
+    fourSquareReciprocalDifference_eq_tsum (show 0 < 4 * u by positivity)]
+  ring
+
+/-- Dividing the primitive by its argument leaves a difference of dilated
+partial-fraction sums for the Mellin transform. -/
+theorem fourSquareVolumePrimitive_div_eq_tsum {u : ℝ} (hu : 0 < u) :
+    fourSquareVolumePrimitive u / u =
+      8 * (∑' n : ℕ, fourSquarePrimitivePartialFraction (4 * u) n) -
+      2 * (∑' n : ℕ, fourSquarePrimitivePartialFraction u n) := by
+  apply (div_eq_iff hu.ne').mpr
+  rw [fourSquareVolumePrimitive_eq_tsum hu]
+  ring
+
+/-- The rational kernel appearing in each cotangent partial fraction. -/
+private noncomputable def mellinRationalKernel (u : ℝ) : ℂ :=
+  ((1 / (1 + u ^ 2) : ℝ) : ℂ)
+
+private theorem mellinConvergent_mellinRationalKernel {r : ℂ} (hr₀ : 0 < r.re)
+    (hr₁ : r.re < 1) : MellinConvergent mellinRationalKernel r :=
+  (hasMellin_inv_one_add_sq_gamma hr₀ (by linarith)).1
+
+/-- The cotangent partial fractions without the pole at the origin. -/
+private noncomputable def cotPartialFractionSum (u : ℝ) : ℂ :=
+  ∑' n : ℕ, ((1 / (u ^ 2 + (2 * Real.pi * ((n + 1 : ℕ) : ℝ)) ^ 2) : ℝ) : ℂ)
+
+/-- Absolute Mellin summation of the rational cotangent partial fractions. -/
+private theorem hasMellin_cotPartialFractionSum {r : ℂ} (hr₀ : 0 < r.re) (hr₁ : r.re < 1) :
+    HasMellin cotPartialFractionSum r
+      (((2 * Real.pi : ℝ) : ℂ) ^ (r - 2) * riemannZeta (2 - r) *
+        mellin mellinRationalKernel r) := by
+  let m (n : ℕ) : ℝ := ((n + 1 : ℕ) : ℝ)
+  let b (n : ℕ) : ℝ := 2 * Real.pi * m n
+  let a (n : ℕ) : ℂ := ((b n : ℂ) ^ (2 : ℕ))⁻¹
+  let d (n : ℕ) : ℝ := (b n)⁻¹
+  have hm (n : ℕ) : 0 < m n := by
+    dsimp [m]
+    exact_mod_cast Nat.succ_pos n
+  have hp : 0 < 2 * Real.pi := by positivity
+  have hb (n : ℕ) : 0 < b n := mul_pos hp (hm n)
+  have hd (n : ℕ) : 0 < d n := inv_pos.mpr (hb n)
+  have hab (n : ℕ) : ‖a n‖ * d n ^ (-r.re) = b n ^ (r.re - 2) := by
+    dsimp only [a, d]
+    rw [norm_inv, norm_pow, Complex.norm_of_nonneg (hb n).le, Real.inv_rpow (hb n).le,
+      ← Real.rpow_neg (hb n).le (-r.re), neg_neg, ← Real.rpow_two, ← Real.rpow_neg (hb n).le 2,
+      ← Real.rpow_add (hb n)]
+    congr 1
+    ring
+  have hw : Summable (fun n ↦ ‖a n‖ * d n ^ (-r.re)) := by
+    have h := (Real.summable_nat_rpow.mpr (show r.re - 2 < -1 by linarith)).comp_injective
+      Nat.succ_injective
+    change Summable (fun n : ℕ ↦ m n ^ (r.re - 2)) at h
+    simpa only [hab, b, Real.mul_rpow hp.le (hm _).le] using h.mul_left ((2 * Real.pi) ^ (r.re - 2))
+  have hs := hasMellin_tsum_dilations mellinRationalKernel
+    (mellinConvergent_mellinRationalKernel hr₀ hr₁) a d hd hw
+  have hfn : (fun t ↦ ∑' n, a n * mellinRationalKernel (d n * t)) = cotPartialFractionSum := by
+    funext t
+    unfold cotPartialFractionSum
+    apply tsum_congr
+    intro n
+    have hb' : b n ≠ 0 := (hb n).ne'
+    unfold mellinRationalKernel
+    dsimp only [a, d]
+    rw [← Complex.ofReal_pow, ← Complex.ofReal_inv, ← Complex.ofReal_mul]
+    congr 1
+    rw [one_div, ← mul_inv, one_div]
+    congr 1
+    change b n ^ 2 * (1 + ((b n)⁻¹ * t) ^ 2) = t ^ 2 + b n ^ 2
+    field_simp
+    ring
+  have hz : 1 < (2 - r).re := by
+    change 1 < 2 - r.re
+    linarith
+  have hsum : (∑' n, a n * (d n : ℂ) ^ (-r)) =
+      ((2 * Real.pi : ℝ) : ℂ) ^ (r - 2) * riemannZeta (2 - r) := by
+    rw [zeta_eq_tsum_one_div_nat_add_one_cpow hz, ← tsum_mul_left]
+    apply tsum_congr
+    intro n
+    have hbn : (b n : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr (hb n).ne'
+    have hmn : (m n : ℂ) = (n : ℂ) + 1 := by simp [m]
+    dsimp only [a, d]
+    rw [Complex.ofReal_inv, Complex.inv_cpow_ofReal_nonneg (hb n).le, ← Complex.cpow_neg,
+      neg_neg, mul_comm, ← div_eq_mul_inv,
+      ← show (b n : ℂ) ^ (2 : ℂ) = (b n : ℂ) ^ (2 : ℕ) from Complex.cpow_natCast _ 2,
+      ← Complex.cpow_sub _ _ hbn]
+    change (((2 * Real.pi * m n : ℝ) : ℂ) ^ (r - 2)) = _
+    rw [Complex.ofReal_mul, Complex.mul_cpow_ofReal_nonneg hp.le (hm n).le,
+      ← hmn, one_div, ← Complex.cpow_neg, neg_sub]
+  rwa [hfn, hsum] at hs
+
+/-- Mellin transformation of the dilation difference of cotangent partial fractions. -/
+private theorem hasMellin_cotPartialFractionDifference {r : ℂ} (hr₀ : 0 < r.re) (hr₁ : r.re < 1) :
+    HasMellin (fun u ↦ 8 * cotPartialFractionSum (4 * u) - 2 * cotPartialFractionSum u) r
+      (2 * ((4 : ℂ) ^ (1 - r) - 1) * ((2 * Real.pi : ℝ) : ℂ) ^ (r - 2) *
+        riemannZeta (2 - r) * mellin mellinRationalKernel r) := by
+  have h := hasMellin_cotPartialFractionSum hr₀ hr₁
+  have h₄ : 0 < (4 : ℝ) := by norm_num
+  have hd := (MellinConvergent.comp_mul_left h₄).mpr h.1
+  have hv := hasMellin_sub (hd.const_smul (8 : ℂ)) (h.1.const_smul (2 : ℂ))
+  refine ⟨hv.1, ?_⟩
+  change mellin (fun u ↦ (8 : ℂ) • cotPartialFractionSum (4 * u) -
+    (2 : ℂ) • cotPartialFractionSum u) r = _
+  rw [hv.2, mellin_const_smul, mellin_const_smul,
+    mellin_comp_mul_left cotPartialFractionSum r h₄, h.2]
+  simp only [smul_eq_mul, Complex.ofReal_ofNat]
+  rw [Complex.cpow_sub _ _ (by norm_num : (4 : ℂ) ≠ 0), Complex.cpow_one, div_eq_mul_inv,
+    ← Complex.cpow_neg]
+  ring
+
+/-- The factor of the integrated four-square test, in the Mellin variable
+that is half the Dirichlet-series variable. -/
+noncomputable def fourSquarePrimitiveMellinFactor (r : ℂ) : ℂ :=
+  8 * (Real.pi : ℂ) ^ (-r) * ((4 : ℂ) ^ (1 - r) - 1) *
+    (2 * (Real.pi : ℂ)) ^ (r - 2) * riemannZeta (2 - r) *
+    Complex.Gamma (r / 2) * Complex.Gamma (1 - r / 2)
+
+/-- The primitive factor cannot cancel a pole on its direct Mellin strip. -/
+theorem fourSquarePrimitiveMellinFactor_ne_zero {r : ℂ}
+    (hr₀ : 0 < r.re) (hr₁ : r.re < 1) :
+    fourSquarePrimitiveMellinFactor r ≠ 0 := by
+  have hp : (Real.pi : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_pos.ne'
+  have hf : (4 : ℂ) ^ (1 - r) - 1 ≠ 0 := by
+    intro hz
+    have H : 1 < ‖(4 : ℂ) ^ (1 - r)‖ := by
+      rw [show (4 : ℂ) = ((4 : ℝ) : ℂ) by norm_num,
+        Complex.norm_cpow_eq_rpow_re_of_pos (by norm_num)]
+      apply Real.one_lt_rpow (by norm_num)
+      simpa only [Complex.sub_re, Complex.one_re] using sub_pos.mpr hr₁
+    simp [sub_eq_zero.mp hz] at H
+  have hζ : riemannZeta (2 - r) ≠ 0 := by
+    apply riemannZeta_ne_zero_of_one_lt_re
+    norm_num [Complex.sub_re]
+    linarith
+  have hΓ : Complex.Gamma (r / 2) ≠ 0 := by
+    apply Complex.Gamma_ne_zero_of_re_pos
+    rw [Complex.div_ofNat_re]
+    linarith
+  have hΓ' : Complex.Gamma (1 - r / 2) ≠ 0 := by
+    apply Complex.Gamma_ne_zero_of_re_pos
+    simp only [Complex.sub_re, Complex.one_re, Complex.div_ofNat_re]
+    linarith
+  have hpow {x y : ℂ} (hx : x ≠ 0) : x ^ y ≠ 0 :=
+    Complex.cpow_ne_zero_iff.mpr (Or.inl hx)
+  unfold fourSquarePrimitiveMellinFactor
+  exact mul_ne_zero (mul_ne_zero (mul_ne_zero
+    (mul_ne_zero (mul_ne_zero (mul_ne_zero (by norm_num) (hpow hp)) hf)
+      (hpow (mul_ne_zero two_ne_zero hp))) hζ) hΓ) hΓ'
+
+/-- The sign of the primitive factor at a real zero gives a negative
+residue for the negative logarithmic derivative. -/
+theorem fourSquarePrimitiveMellinFactor_re_pos {x : ℝ}
+    (hx₀ : 0 < x) (hx₁ : x < 1) :
+    0 < (fourSquarePrimitiveMellinFactor (x : ℂ)).re := by
+  let y : ℝ := 2 - x
+  have hy : 1 < y := by dsimp [y]; linarith
+  have hζ : riemannZeta (y : ℂ) = ((riemannZeta (y : ℂ)).re : ℂ) := by
+    apply Complex.ext
+    · simp
+    · simp [riemannZeta_im_eq_zero_of_one_lt hy]
+  have hpos : 0 < (4 : ℝ) ^ (1 - x) - 1 :=
+    sub_pos.mpr (Real.one_lt_rpow (by norm_num) (by linarith))
+  have h₁ : 0 < Real.Gamma (x / 2) := Real.Gamma_pos_of_pos (by linarith)
+  have h₂ : 0 < Real.Gamma (1 - x / 2) := Real.Gamma_pos_of_pos (by linarith)
+  have h₃ : 0 < (riemannZeta (y : ℂ)).re := riemannZeta_re_pos_of_one_lt hy
+  have h₄ : (0 : ℝ) ≤ 2 * Real.pi := by positivity
+  have he : fourSquarePrimitiveMellinFactor (x : ℂ) =
+      ((8 * Real.pi ^ (-x) * ((4 : ℝ) ^ (1 - x) - 1) *
+        (2 * Real.pi) ^ (x - 2) * (riemannZeta (y : ℂ)).re *
+          Real.Gamma (x / 2) * Real.Gamma (1 - x / 2) : ℝ) : ℂ) := by
+    have harg : 2 - (x : ℂ) = (y : ℂ) := by
+      push_cast [y]
+      rfl
+    rw [fourSquarePrimitiveMellinFactor, harg, hζ]
+    push_cast [Complex.ofReal_cpow Real.pi_pos.le,
+      Complex.ofReal_cpow (by norm_num : (0 : ℝ) ≤ 4), Complex.ofReal_cpow h₄,
+      ← Complex.Gamma_ofReal]
+    rfl
+  rw [he, Complex.ofReal_re]
+  positivity
+
+private theorem cotPartialFractionSum_eq_real (u : ℝ) :
+    cotPartialFractionSum u = ((∑' n : ℕ, fourSquarePrimitivePartialFraction u n : ℝ) : ℂ) := by
+  rw [Complex.ofReal_tsum]
+  unfold cotPartialFractionSum
+  exact tsum_congr fun n ↦ by simp only [fourSquarePrimitivePartialFraction, Nat.cast_add, Nat.cast_one]
+
+/-- The direct Mellin factor of the integrated four-square kernel
+on the strip where the zeta term is on its absolute Euler side. -/
+theorem hasMellin_fourSquareVolumePrimitive_div_direct {r : ℂ}
+    (hr₀ : 0 < r.re) (hr₁ : r.re < 1) :
+    HasMellin (fun u : ℝ ↦ ((fourSquareVolumePrimitive u / u : ℝ) : ℂ)) r
+      (((4 : ℂ) ^ (1 - r) - 1) * ((2 * Real.pi : ℝ) : ℂ) ^ (r - 2) *
+        riemannZeta (2 - r) * Complex.Gamma (r / 2) * Complex.Gamma (1 - r / 2)) := by
+  have h := hasMellin_cotPartialFractionDifference hr₀ hr₁
+  have hG := (hasMellin_inv_one_add_sq_gamma hr₀ (by linarith : r.re < 2)).2
+  change mellin mellinRationalKernel r =
+      (Complex.Gamma (r / 2) * Complex.Gamma (1 - r / 2)) / 2 at hG
+  have he (u : ℝ) (hu : 0 < u) :
+      ((fourSquareVolumePrimitive u / u : ℝ) : ℂ) =
+        8 * cotPartialFractionSum (4 * u) - 2 * cotPartialFractionSum u := by
+    rw [fourSquareVolumePrimitive_div_eq_tsum hu, cotPartialFractionSum_eq_real,
+      cotPartialFractionSum_eq_real]
+    push_cast
+    rfl
+  have he' : EqOn
+      (fun u : ℝ ↦ (u : ℂ) ^ (r - 1) • ((fourSquareVolumePrimitive u / u : ℝ) : ℂ))
+      (fun u : ℝ ↦ (u : ℂ) ^ (r - 1) •
+        (8 * cotPartialFractionSum (4 * u) - 2 * cotPartialFractionSum u)) (Ioi 0) := by
+    intro u hu
+    exact congrArg (fun q : ℂ ↦ (u : ℂ) ^ (r - 1) • q) (he u hu)
+  refine ⟨(integrableOn_congr_fun he' measurableSet_Ioi).mpr h.1, ?_⟩
+  rw [mellin, setIntegral_congr_fun measurableSet_Ioi he']
+  change mellin (fun u ↦ 8 * cotPartialFractionSum (4 * u) - 2 * cotPartialFractionSum u) r = _
+  rw [h.2, hG]
+  ring
+
+/-- The arithmetic primitive divided by its argument has the factor
+obtained directly from the cotangent partial fractions. -/
+theorem hasMellin_fourSquarePrimeNormHeckeProfile_direct
+    {F : Type*} [Field F] [NumberField F]
+    (χ : PontryaginDual (IdeleClassGroup (𝓞 F) F)) {r : ℂ}
+    (hr₁ : (1 / 2 : ℝ) < r.re) (hr₂ : r.re < 1) :
+    HasMellin (fun t : ℝ ↦ 8 * ∑' n : ℕ,
+      fourSquarePrimeNormHeckeCoefficient χ n *
+        ((fourSquareVolumePrimitive (Real.pi * (n : ℝ) ^ 2 * t) /
+          (Real.pi * (n : ℝ) ^ 2 * t) : ℝ) : ℂ)) r
+      (fourSquarePrimitiveMellinFactor r *
+        LSeries (fourSquarePrimeNormHeckeCoefficient χ) (2 * r)) := by
+  let f (t : ℝ) : ℂ := ∑' n : ℕ, fourSquarePrimeNormHeckeCoefficient χ n *
+    ((fourSquareVolumePrimitive (Real.pi * (n : ℝ) ^ 2 * t) /
+      (Real.pi * (n : ℝ) ^ 2 * t) : ℝ) : ℂ)
+  have h := hasMellin_fourSquarePrimeNormHeckeProfile χ hr₁ (by linarith : r.re < 2)
+  change HasMellin f r _ at h
+  have hc := (hasMellin_fourSquareVolumePrimitive_div_direct (by linarith) hr₂).2
+  have hsum := hasMellin_const_smul h.1 (8 : ℂ)
+  refine ⟨hsum.1, hsum.2.trans ?_⟩
+  rw [h.2, hc, fourSquarePrimitiveMellinFactor]
+  simp only [smul_eq_mul, Complex.ofReal_mul, Complex.ofReal_ofNat]
+  ring
+
+/-- On the inner Mellin strip, the zeta functional equation converts the
+earlier deconvolved Mellin factor to the primitive factor. -/
+private theorem gamma_mul_riemannZeta_sub_one {r : ℂ} (hr₀ : 0 < r.re) (hr₁ : r.re < 1) :
+    Gamma r * riemannZeta (r - 1) =
+      (r - 1) * ((2 * Real.pi : ℝ) : ℂ) ^ (r - 2) * riemannZeta (2 - r) *
+        Gamma (r / 2) * Gamma (1 - r / 2) := by
+  let B : ℂ := ↑(2 * Real.pi : ℝ)
+  let p : ℂ := ↑Real.pi
+  have hp : p ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_ne_zero
+  have hB : B ≠ 0 := Complex.ofReal_ne_zero.mpr (by positivity)
+  have hBp : B = 2 * p := by simp [B, p]
+  have hrsub : r - 1 ≠ 0 := by
+    intro he
+    have hh := congrArg Complex.re he
+    simp only [sub_re, one_re, zero_re] at hh
+    linarith
+  have h2r : 0 < (2 - r).re := by
+    change 0 < 2 - r.re
+    linarith
+  have hR : Gammaℝ (r - 1) ≠ 0 := by
+    rw [Ne, Gammaℝ_eq_zero_iff]
+    rintro ⟨n, hn⟩
+    have hre := congrArg Complex.re hn
+    norm_num [Complex.mul_re] at hre
+    cases n with
+    | zero => norm_num at hre; linarith
+    | succ n =>
+      have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg _
+      push_cast at hre
+      linarith
+  have hζ : riemannZeta (r - 1) * Gammaℝ (r - 1) =
+      riemannZeta (2 - r) * Gammaℝ (2 - r) := by
+    rw [riemannZeta_def_of_ne_zero hrsub, riemannZeta_def_of_ne_zero (show 2 - r ≠ 0 by
+      exact fun he ↦ h2r.ne' (by simp [he])),
+      div_mul_cancel₀ _ hR, div_mul_cancel₀ _ (Gammaℝ_ne_zero_of_re_pos h2r)]
+    have he : 1 - (r - 1) = 2 - r := by ring
+    exact he ▸ (completedRiemannZeta_one_sub (r - 1)).symm
+  have hΓ := Gammaℝ_mul_Gammaℝ_add_one (r - 1)
+  have hΓ' : Gammaℝ (r - 1) * Gammaℝ r = 2 * B ^ (1 - r) * Gamma (r - 1) := by
+    simpa only [sub_add_cancel, Gammaℂ_def, neg_sub, B, Complex.ofReal_mul,
+      Complex.ofReal_ofNat] using hΓ
+  have hstep : Gamma r = (r - 1) * Gammaℝ (r - 1) * Gammaℝ r * B ^ (r - 1) / 2 := by
+    have hshift := Gamma_add_one (r - 1) hrsub
+    rw [sub_add_cancel] at hshift
+    rw [hshift, mul_assoc (r - 1) (Gammaℝ _) (Gammaℝ _), hΓ']
+    have hcancel : B ^ (1 - r) * B ^ (r - 1) = 1 := by
+      rw [← Complex.cpow_add _ _ hB, show 1 - r + (r - 1) = 0 by ring, Complex.cpow_zero]
+    calc
+      _ = ((r - 1) * Gamma (r - 1)) * (B ^ (1 - r) * B ^ (r - 1)) := by rw [hcancel, mul_one]
+      _ = _ := by ring
+  have hab : Gammaℝ r * Gammaℝ (2 - r) = p⁻¹ * Gamma (r / 2) * Gamma (1 - r / 2) := by
+    rw [Gammaℝ_def, Gammaℝ_def, ← mul_mul_mul_comm, ← Complex.cpow_add _ _ hp,
+      show -r / 2 + -(2 - r) / 2 = -1 by ring, Complex.cpow_neg_one,
+      show (2 - r) / 2 = 1 - r / 2 by ring]
+    exact (mul_assoc _ _ _).symm
+  have hpow : B ^ (r - 1) * p⁻¹ / 2 = B ^ (r - 2) := by
+    have hc : B * p⁻¹ / 2 = 1 := by rw [hBp]; field_simp
+    rw [show r - 1 = (r - 2) + 1 by ring, Complex.cpow_add _ _ hB, Complex.cpow_one,
+      mul_assoc, mul_div_assoc, hc, mul_one]
+  calc
+    _ = ((r - 1) * (riemannZeta (r - 1) * Gammaℝ (r - 1))) *
+        (Gammaℝ r * B ^ (r - 1) / 2) := by rw [hstep]; ring
+    _ = ((r - 1) * riemannZeta (2 - r)) * (Gammaℝ r * Gammaℝ (2 - r)) *
+        (B ^ (r - 1) / 2) := by rw [hζ]; ring
+    _ = (r - 1) * (B ^ (r - 1) * p⁻¹ / 2) * riemannZeta (2 - r) *
+        Gamma (r / 2) * Gamma (1 - r / 2) := by rw [hab]; ring
+    _ = _ := by rw [hpow]
+
+/-- The original multiplier equals the Mellin factor of its primitive
+times the integration-by-parts factor on the direct Mellin strip. -/
+theorem fourSquareDeconvolvedMellinFactor_eq_one_sub_mul_primitive {r : ℂ}
+    (hr₀ : 0 < r.re) (hr₁ : r.re < 1) :
+    fourSquareDeconvolvedMellinFactor (2 * r) = (1 - r) * fourSquarePrimitiveMellinFactor r := by
+  have hg := gamma_mul_riemannZeta_sub_one hr₀ hr₁
+  rw [Complex.ofReal_mul, Complex.ofReal_ofNat] at hg
+  rw [fourSquareDeconvolvedMellinFactor, fourSquarePrimitiveMellinFactor,
+    show -(2 * r) / 2 = -r by ring, show 2 * r / 2 = r by ring]
+  calc
+    _ = 8 * (Real.pi : ℂ) ^ (-r) * (1 - (4 : ℂ) ^ (1 - r)) *
+        (Gamma r * riemannZeta (r - 1)) := by ring
+    _ = _ := by rw [hg]; ring
+
+end FourSquarePrimitiveMellin
 end FourSquareMellin
 
 section CompactTriangularPrimeWindow
