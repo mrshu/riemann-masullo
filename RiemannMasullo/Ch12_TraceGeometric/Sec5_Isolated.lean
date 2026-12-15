@@ -32587,6 +32587,102 @@ theorem norm_hilbertTrace_resolvent_sub_free_le_of_reflectionOdd
   exact (norm_hilbertTrace_le E).trans ((traceNorm_mul_right_le (V * R) T).trans
     (mul_le_mul_of_nonneg_right (norm_mul_le V R) ((norm_nonneg _).trans (norm_hilbertTrace_le T))))
 
+private theorem mem_hilbertSchmidtOperators_mul_left_of_basis
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (A B : H →L[ℂ] H) (hB : B ∈ hilbertSchmidtOperators H H) :
+    A * B ∈ hilbertSchmidtOperators H H := by
+  let b := (exists_hilbertBasis (𝕜 := ℂ) (E := H)).choose_spec.choose
+  have hs := (mem_hilbertSchmidtOperators_iff_summable_basis b B).mp hB
+  apply (mem_hilbertSchmidtOperators_iff_summable_basis b (A * B)).mpr
+  refine (hs.mul_left (‖A‖ ^ 2)).of_nonneg_of_le (fun _ ↦ sq_nonneg _) fun i ↦ ?_
+  rw [← mul_pow]
+  exact pow_le_pow_left₀ (norm_nonneg _) (A.le_opNorm (B (b i))) 2
+
+open InnerProductSpace in
+open scoped InnerProductSpace Ring in
+/-- Paper: (12.5.1.4), p. 520. The bounded real-resolvent balance suffices
+for the reflected trace comparison. The free resolvent is recovered by
+an inverse of a bounded perturbation of the identity. -/
+theorem norm_hilbertTrace_real_resolvent_sub_le_of_reflectionBalance
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (R V : H →L[ℂ] H) (hR : R ∈ hilbertSchmidtOperators H H)
+    (hV : V.adjoint = V) (hSmall : ‖R‖ * ‖V‖ < 1)
+    (J : H ≃ H) (hJ : ∀ x y, ⟪J x, J y⟫_ℂ = star ⟪x, y⟫_ℂ)
+    (hOdd : ∀ x, V (J x) = -J (V x))
+    (hBalance : ∀ x, R.adjoint (J x) - J (R x) = (2 : ℂ) • R.adjoint (V (J (R x)))) :
+    let G := (1 + R * V)⁻¹ʳ * R
+    ∃ hT : IsNuclearOperator (G * V * G), ∃ hDiff : IsNuclearOperator (R - G),
+      ‖hilbertTrace ⟨R - G, hDiff⟩‖ ≤ ‖V‖ * ‖R‖ * traceNorm ⟨G * V * G, hT⟩ := by
+  intro G
+  let S := 1 + R * V
+  let T := 1 + V * R
+  have hUnit (A : H →L[ℂ] H) (hA : ‖A‖ < 1) : IsUnit (1 + A) := by
+    rw [← sub_neg_eq_add]
+    exact IsUnit.one_sub_of_norm_lt_one (by simpa only [norm_neg] using hA)
+  have hS : IsUnit S := hUnit _ ((norm_mul_le R V).trans_lt hSmall)
+  have hT : IsUnit T := hUnit _ ((norm_mul_le V R).trans_lt (by rwa [mul_comm]))
+  have hGT : G * T = R := by
+    have hRT : R * T = S * R := by simp only [S, T, mul_add, add_mul, one_mul, mul_one, mul_assoc]
+    change (S⁻¹ʳ * R) * T = R
+    rw [mul_assoc, hRT, ← mul_assoc, Ring.inverse_mul_cancel _ hS, one_mul]
+  have hDiff : R - G = G * V * R := by
+    calc
+      R - G = G * T - G := by rw [hGT]
+      _ = G * V * R := by simp [T, mul_add, mul_assoc]
+  have hJadd (x y : H) : J (x + y) = J x + J y := by
+    apply ext_inner_right ℂ
+    intro z
+    obtain ⟨z, rfl⟩ := J.surjective z
+    calc
+      ⟪J (x + y), J z⟫_ℂ = star ⟪x + y, z⟫_ℂ := hJ _ _
+      _ = star ⟪x, z⟫_ℂ + star ⟪y, z⟫_ℂ := by rw [inner_add_left, star_add]
+      _ = ⟪J x + J y, J z⟫_ℂ := by rw [← hJ, ← hJ, inner_add_left]
+  have hJT (x : H) : J (T x) = J x - V (J (R x)) := by
+    change J (x + V (R x)) = _
+    rw [hJadd, hOdd, sub_eq_add_neg, neg_neg]
+  have hGAdjT : T.adjoint * G.adjoint = R.adjoint := by
+    simpa only [ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp]
+      using congrArg (fun A : H →L[ℂ] H ↦ A.adjoint) hGT
+  have hTAdj : T.adjoint = 1 + R.adjoint * V := by
+    simp only [T, map_add, ContinuousLinearMap.adjoint_one,
+      ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp, hV]
+  have hTInv := Ring.mul_inverse_cancel T hT
+  have hTSurjective : Function.Surjective T := by
+    intro x
+    exact ⟨T⁻¹ʳ x, by simpa using congrArg (fun A : H →L[ℂ] H ↦ A x) hTInv⟩
+  have hTAdjInjective : Function.Injective T.adjoint := by
+    have hInv : (T⁻¹ʳ).adjoint * T.adjoint = 1 := by
+      simpa only [ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp,
+        ContinuousLinearMap.adjoint_one] using congrArg (fun A : H →L[ℂ] H ↦ A.adjoint) hTInv
+    intro x y hxy
+    have h := congrArg (T⁻¹ʳ).adjoint hxy
+    change ((T⁻¹ʳ).adjoint * T.adjoint) x = ((T⁻¹ʳ).adjoint * T.adjoint) y at h
+    simpa only [hInv, one_apply_eq_self] using h
+  have hG (y : H) : G.adjoint (J y) = J (G y) := by
+    obtain ⟨x, rfl⟩ := hTSurjective y
+    apply hTAdjInjective
+    calc
+      T.adjoint (G.adjoint (J (T x))) = R.adjoint (J (T x)) :=
+        congrArg (fun A : H →L[ℂ] H ↦ A (J (T x))) hGAdjT
+      _ = R.adjoint (J x) - R.adjoint (V (J (R x))) := by rw [hJT, map_sub]
+      _ = J (R x) + R.adjoint (V (J (R x))) := by
+        calc
+          _ = (R.adjoint (J x) - J (R x)) + J (R x) - R.adjoint (V (J (R x))) := by abel
+          _ = _ := by rw [hBalance, two_smul]; abel
+      _ = T.adjoint (J (G (T x))) := by
+        have hx := congrArg (fun A : H →L[ℂ] H ↦ A x) hGT
+        change G (T x) = R x at hx
+        rw [hx, hTAdj]
+        rfl
+  have hGHS : G ∈ hilbertSchmidtOperators H H :=
+    mem_hilbertSchmidtOperators_mul_left_of_basis _ _ hR
+  have hVGHS := mem_hilbertSchmidtOperators_mul_left_of_basis V G hGHS
+  have hProduct : IsNuclearOperator (G * V * G) := by
+    rw [mul_assoc]
+    exact nuclear_hilbertSchmidt_comp ⟨G, hGHS⟩ ⟨V * G, hVGHS⟩
+  exact ⟨hProduct,
+    norm_hilbertTrace_resolvent_sub_free_le_of_reflectionOdd G V R hV J hJ hG hOdd hProduct hDiff⟩
+
 /-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
 Reconstruction: Taking the Hermitian part of the target operator changes
 its real cutoff trace by half the real cutoff commutator trace. -/
