@@ -17,10 +17,12 @@ import Mathlib.Analysis.Calculus.ContDiff.Deriv
 import Mathlib.Analysis.Calculus.Deriv.Slope
 import Mathlib.Analysis.Calculus.Deriv.Support
 import Mathlib.Analysis.Calculus.DSlope
+import Mathlib.Analysis.Calculus.SmoothSeries
 import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.Complex.CauchyIntegral
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Complex.LocallyUniformLimit
+import Mathlib.Analysis.Convex.Deriv
 import Mathlib.Analysis.Convex.Integral
 import Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Order
 public import Mathlib.Analysis.Complex.Hadamard
@@ -35,6 +37,7 @@ import Mathlib.Analysis.Matrix.PosDef
 import Mathlib.Analysis.MeanInequalitiesPow
 import Mathlib.Analysis.MellinTransform
 import Mathlib.Analysis.Meromorphic.IsolatedZeros
+import Mathlib.NumberTheory.AbelSummation
 import Mathlib.NumberTheory.LSeries.Deriv
 import Mathlib.NumberTheory.LSeries.Dirichlet
 import Mathlib.NumberTheory.LSeries.SumCoeff
@@ -53,6 +56,7 @@ import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
 import Mathlib.Analysis.SpecialFunctions.Integrability.Log
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
+import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
 import Mathlib.Analysis.SpecialFunctions.Log.Summable
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Cotangent
@@ -59516,6 +59520,1584 @@ theorem traceFormula_exteriorZeros_of_fourSquarePrimeNegativePart
   rw [MeromorphicOn.divisor_apply (continuedCompletedHeckeL_spec χ).1.meromorphicOn (mem_univ w)]
     at hz
   exact (not_lt_of_ge (WithTop.untop₀_le_untop₀ (by simp : (0 : WithTop ℤ) ≠ ⊤) hle)) hz
+
+section FourSquareFiniteGrid
+
+/-! ### Truncation and interpolation of the finite prime sums -/
+
+private def curvatureFraction (A u : ℝ) : ℝ := u / (u ^ 2 + A ^ 2)
+
+private def curvatureFractionFirst (A u : ℝ) : ℝ :=
+  (A ^ 2 - u ^ 2) / (u ^ 2 + A ^ 2) ^ 2
+
+private def curvatureFractionSecond (A u : ℝ) : ℝ :=
+  2 * u * (u ^ 2 - 3 * A ^ 2) / (u ^ 2 + A ^ 2) ^ 3
+
+private theorem hasDerivAt_curvatureFraction {A : ℝ} (hA : 0 < A) (u : ℝ) :
+    HasDerivAt (curvatureFraction A) (curvatureFractionFirst A u) u := by
+  have hd : 0 < u ^ 2 + A ^ 2 := by positivity
+  convert (hasDerivAt_id u).div (((hasDerivAt_id u).pow 2).add_const (A ^ 2)) hd.ne' using 1
+  · rfl
+  · simp [curvatureFractionFirst]
+    field_simp [hd.ne']
+    ring
+
+private theorem hasDerivAt_curvatureFractionFirst {A : ℝ} (hA : 0 < A) (u : ℝ) :
+    HasDerivAt (curvatureFractionFirst A) (curvatureFractionSecond A u) u := by
+  have hd : 0 < u ^ 2 + A ^ 2 := by positivity
+  have hnum := (hasDerivAt_const u (A ^ 2)).sub ((hasDerivAt_id u).pow 2)
+  have hden := (((hasDerivAt_id u).pow 2).add_const (A ^ 2)).pow 2
+  convert hnum.div hden (pow_ne_zero _ hd.ne') using 1
+  · rfl
+  · simp [curvatureFractionSecond]
+    field_simp [hd.ne']
+    ring
+
+private theorem norm_curvatureFractionFirst_le {A : ℝ} (hA : 0 < A) (u : ℝ) :
+    ‖curvatureFractionFirst A u‖ ≤ 1 / A ^ 2 := by
+  have hd : 0 < u ^ 2 + A ^ 2 := by positivity
+  unfold curvatureFractionFirst
+  rw [Real.norm_eq_abs, abs_div, abs_of_nonneg (sq_nonneg (u ^ 2 + A ^ 2))]
+  calc
+    _ ≤ (u ^ 2 + A ^ 2) / (u ^ 2 + A ^ 2) ^ 2 := by
+      apply div_le_div_of_nonneg_right _ (sq_nonneg _)
+      exact abs_le.mpr ⟨by linarith [sq_nonneg A], by linarith [sq_nonneg u]⟩
+    _ = 1 / (u ^ 2 + A ^ 2) := by field_simp [hd.ne']
+    _ ≤ 1 / A ^ 2 := one_div_le_one_div_of_le (by positivity) (by linarith [sq_nonneg u])
+
+private theorem norm_curvatureFractionSecond_le {A : ℝ} (hA : 0 < A) (u : ℝ) :
+    ‖curvatureFractionSecond A u‖ ≤ 3 / A ^ 3 := by
+  have hd : 0 < u ^ 2 + A ^ 2 := by positivity
+  have hu : 2 * A * |u| ≤ u ^ 2 + A ^ 2 := by
+    nlinarith only [sq_nonneg (A - |u|), sq_abs u]
+  have hnum : |u ^ 2 - 3 * A ^ 2| ≤ 3 * (u ^ 2 + A ^ 2) :=
+    abs_le.mpr ⟨by linarith [sq_nonneg u], by linarith [sq_nonneg u, sq_nonneg A]⟩
+  unfold curvatureFractionSecond
+  rw [Real.norm_eq_abs, abs_div, abs_mul, abs_mul, abs_of_nonneg (show (0 : ℝ) ≤ 2 by norm_num),
+    abs_of_nonneg (pow_nonneg hd.le _)]
+  calc
+    _ ≤ 2 * |u| * (3 * (u ^ 2 + A ^ 2)) / (u ^ 2 + A ^ 2) ^ 3 :=
+      div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hnum (by positivity)) (by positivity)
+    _ = (3 * (2 * A * |u|)) / (A * (u ^ 2 + A ^ 2) ^ 2) := by
+      field_simp [hA.ne', hd.ne']
+    _ ≤ (3 * (u ^ 2 + A ^ 2)) / (A * (u ^ 2 + A ^ 2) ^ 2) := by
+      exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hu (by norm_num)) (by positivity)
+    _ = 3 / (A * (u ^ 2 + A ^ 2)) := by field_simp [hA.ne', hd.ne']
+    _ ≤ 3 / A ^ 3 := by
+      apply div_le_div_of_nonneg_left (by norm_num) (by positivity)
+      nlinarith only [mul_nonneg hA.le (sq_nonneg u)]
+
+private def curvatureFractionScale (n : ℕ) : ℝ := 2 * Real.pi * ((n : ℝ) + 1)
+
+private theorem curvatureFractionScale_pos (n : ℕ) : 0 < curvatureFractionScale n := by
+  unfold curvatureFractionScale
+  positivity
+
+private theorem summable_curvatureFractionScale_inv_pow {j : ℕ} (hj : 1 < j) :
+    Summable (fun n ↦ 1 / curvatureFractionScale n ^ j) := by
+  have hs : Summable (fun n : ℕ ↦ 1 / ((n : ℝ) + 1) ^ j) := by
+    simpa only [Nat.cast_add, Nat.cast_one] using
+      (summable_nat_add_iff (f := fun m : ℕ ↦ 1 / (m : ℝ) ^ j) 1).mpr
+        (Real.summable_one_div_nat_pow.mpr hj)
+  refine (hs.mul_left (1 / (2 * Real.pi) ^ j)).congr ?_
+  intro n
+  simp [curvatureFractionScale, mul_pow, mul_comm]
+
+private def curvatureFractionSum (u : ℝ) : ℝ :=
+  ∑' n : ℕ, curvatureFraction (curvatureFractionScale n) u
+
+private def curvatureFractionFirstSum (u : ℝ) : ℝ :=
+  ∑' n : ℕ, curvatureFractionFirst (curvatureFractionScale n) u
+
+private def curvatureFractionSecondSum (u : ℝ) : ℝ :=
+  ∑' n : ℕ, curvatureFractionSecond (curvatureFractionScale n) u
+
+private theorem hasDerivAt_curvatureFractionSum (u : ℝ) :
+    HasDerivAt curvatureFractionSum (curvatureFractionFirstSum u) u := by
+  apply hasDerivAt_tsum (y₀ := 0)
+    (summable_curvatureFractionScale_inv_pow (j := 2) (by decide))
+  · exact fun n v ↦ hasDerivAt_curvatureFraction (curvatureFractionScale_pos n) v
+  · exact fun n v ↦ norm_curvatureFractionFirst_le (curvatureFractionScale_pos n) v
+  · simp [curvatureFraction]
+
+private theorem hasDerivAt_curvatureFractionFirstSum (u : ℝ) :
+    HasDerivAt curvatureFractionFirstSum (curvatureFractionSecondSum u) u := by
+  have hsmall := summable_curvatureFractionScale_inv_pow (j := 2) (by decide)
+  have hlarge : Summable (fun n : ℕ ↦ 3 / curvatureFractionScale n ^ 3) := by
+    simpa only [mul_one_div] using
+      (summable_curvatureFractionScale_inv_pow (j := 3) (by decide)).mul_left 3
+  apply hasDerivAt_tsum (y₀ := 0) hlarge
+  · exact fun n v ↦ hasDerivAt_curvatureFractionFirst (curvatureFractionScale_pos n) v
+  · exact fun n v ↦ norm_curvatureFractionSecond_le (curvatureFractionScale_pos n) v
+  · exact .of_norm_bounded hsmall (fun n ↦ norm_curvatureFractionFirst_le
+      (curvatureFractionScale_pos n) 0)
+
+private theorem curvatureFractionSum_eq (u : ℝ) :
+    curvatureFractionSum u = u * ∑' n : ℕ, fourSquarePrimitivePartialFraction u n := by
+  rw [← tsum_mul_left]
+  refine tsum_congr fun n ↦ ?_
+  simp [curvatureFraction, fourSquarePrimitivePartialFraction, curvatureFractionScale, div_eq_mul_inv]
+
+private theorem eventuallyEq_fourSquareVolumePrimitive_fractionSum {u : ℝ} (hu : 0 < u) :
+    fourSquareVolumePrimitive =ᶠ[𝓝 u] (fun v ↦
+      2 * curvatureFractionSum (4 * v) - 2 * curvatureFractionSum v) := by
+  filter_upwards [Ioi_mem_nhds hu] with v hv
+  rw [fourSquareVolumePrimitive_eq_tsum hv, curvatureFractionSum_eq, curvatureFractionSum_eq]
+  ring
+
+private theorem eventuallyEq_deriv_fourSquareVolumePrimitive_fractionSum {u : ℝ} (hu : 0 < u) :
+    deriv fourSquareVolumePrimitive =ᶠ[𝓝 u] (fun v ↦
+      8 * curvatureFractionFirstSum (4 * v) - 2 * curvatureFractionFirstSum v) := by
+  filter_upwards [Ioi_mem_nhds hu] with v hv
+  have ht := ((hasDerivAt_curvatureFractionSum (4 * v)).comp v
+      ((hasDerivAt_id v).const_mul 4)).const_mul 2
+  have h := (ht.sub ((hasDerivAt_curvatureFractionSum v).const_mul 2)).congr_of_eventuallyEq
+    (eventuallyEq_fourSquareVolumePrimitive_fractionSum hv)
+  have hh := h.deriv
+  change deriv fourSquareVolumePrimitive v =
+    2 * (curvatureFractionFirstSum (4 * v) * (4 * 1)) - 2 * curvatureFractionFirstSum v at hh
+  rw [hh]
+  ring
+
+private theorem hasDerivAt_deriv_fourSquareVolumePrimitive_fractionSum {u : ℝ} (hu : 0 < u) :
+    HasDerivAt (deriv fourSquareVolumePrimitive)
+      (32 * curvatureFractionSecondSum (4 * u) - 2 * curvatureFractionSecondSum u) u := by
+  have ht := ((hasDerivAt_curvatureFractionFirstSum (4 * u)).comp u
+      ((hasDerivAt_id u).const_mul 4)).const_mul 8
+  have h := (ht.sub ((hasDerivAt_curvatureFractionFirstSum u).const_mul 2)).congr_of_eventuallyEq
+    (eventuallyEq_deriv_fourSquareVolumePrimitive_fractionSum hu)
+  convert h using 1
+  ring
+
+/-- Twice differentiating the partial-fraction expansion gives a uniform
+curvature bound all the way down to zero. -/
+theorem fourSquareVolumePrimitive_secondDeriv_bounded :
+    ∃ B ≥ (0 : ℝ), ∀ u > 0, |deriv (deriv fourSquareVolumePrimitive) u| ≤ B := by
+  let c (n : ℕ) := 3 / curvatureFractionScale n ^ 3
+  let B := ∑' n : ℕ, c n
+  have hs : Summable c := by
+    simpa only [c, mul_one_div] using
+      (summable_curvatureFractionScale_inv_pow (j := 3) (by decide)).mul_left 3
+  have hB : 0 ≤ B := tsum_nonneg fun n ↦
+    div_nonneg (by norm_num) (pow_nonneg (curvatureFractionScale_pos n).le _)
+  have hb (u : ℝ) : ‖curvatureFractionSecondSum u‖ ≤ B := by
+    have hg (n : ℕ) : ‖curvatureFractionSecond (curvatureFractionScale n) u‖ ≤ c n :=
+      norm_curvatureFractionSecond_le (curvatureFractionScale_pos n) u
+    have hgs := hs.of_nonneg_of_le (fun _ ↦ norm_nonneg _) hg
+    exact (norm_tsum_le_tsum_norm hgs).trans (hgs.tsum_le_tsum hg hs)
+  refine ⟨34 * B, by positivity, fun u hu ↦ ?_⟩
+  rw [(hasDerivAt_deriv_fourSquareVolumePrimitive_fractionSum hu).deriv, ← Real.norm_eq_abs]
+  calc
+    _ ≤ ‖32 * curvatureFractionSecondSum (4 * u)‖ + ‖2 * curvatureFractionSecondSum u‖ :=
+      norm_sub_le _ _
+    _ ≤ _ := by
+      rw [norm_mul, norm_mul, show ‖(32 : ℝ)‖ = 32 by norm_num,
+        show ‖(2 : ℝ)‖ = 2 by norm_num]
+      linarith [hb (4 * u), hb u]
+
+private def boseFirst (u : ℝ) : ℝ :=
+  Real.exp u / (Real.exp u - 1) ^ 2
+
+private def boseSecond (u : ℝ) : ℝ :=
+  Real.exp u * (Real.exp u + 1) / (Real.exp u - 1) ^ 3
+
+private theorem hasDerivAt_boseFirst {u : ℝ} (hu : 0 < u) :
+    HasDerivAt boseFirst (-boseSecond u) u := by
+  have he : Real.exp u - 1 ≠ 0 := sub_ne_zero.mpr (Real.one_lt_exp_iff.mpr hu).ne'
+  convert (Real.hasDerivAt_exp u).div (((Real.hasDerivAt_exp u).sub_const 1).pow 2)
+    (pow_ne_zero _ he) using 1
+  · rfl
+  · dsimp [boseSecond]
+    field_simp [he]
+    ring
+
+private theorem nonneg_boseSecond {u : ℝ} (hu : 0 < u) : 0 ≤ boseSecond u := by
+  have : 0 < Real.exp u - 1 := sub_pos.mpr (Real.one_lt_exp_iff.mpr hu)
+  unfold boseSecond
+  positivity
+
+/-- On the positive axis the elementary closed form gives the second
+derivative of the primitive, including the volume contribution. -/
+theorem hasDerivAt_deriv_fourSquareVolumePrimitive {u : ℝ} (hu : 0 < u) :
+    HasDerivAt (deriv fourSquareVolumePrimitive) (3 / (2 * u ^ 3) -
+      Real.exp u * (Real.exp u + 1) / (Real.exp u - 1) ^ 3 +
+      16 * (Real.exp (4 * u) * (Real.exp (4 * u) + 1) / (Real.exp (4 * u) - 1) ^ 3)) u := by
+  have hu₄ : 0 < 4 * u := by positivity
+  have h₄ := (((hasDerivAt_boseFirst hu₄).comp u
+      ((hasDerivAt_id u).const_mul 4)).const_mul 4)
+  have heq : deriv fourSquareVolumePrimitive =ᶠ[𝓝 u] (fun v ↦
+      boseFirst v - 4 * boseFirst (4 * v) - 3 / (4 * v ^ 2)) := by
+    filter_upwards [Ioi_mem_nhds hu] with v hv
+    rw [(hasDerivAt_fourSquareVolumePrimitive hv).deriv]
+    simp [boseFirst, mul_div_assoc]
+  have hrecip := (hasDerivAt_const u (3 : ℝ)).div (((hasDerivAt_id u).pow 2).const_mul 4)
+    (mul_ne_zero (by norm_num) (pow_ne_zero _ hu.ne'))
+  have h := (((hasDerivAt_boseFirst hu).sub h₄).sub hrecip).congr_of_eventuallyEq heq
+  convert h using 1
+  dsimp [boseSecond]
+  field_simp [hu.ne']
+  ring
+
+private theorem boseSecond_le_div_cube {u : ℝ} (hu : 1 ≤ u) :
+    boseSecond u ≤ (12 / (1 - Real.exp (-1)) ^ 3) / u ^ 3 := by
+  have hu₀ : 0 < u := zero_lt_one.trans_le hu
+  let q := Real.exp (-u)
+  have hq : 0 < q := Real.exp_pos _
+  have hq₁ : q < 1 := Real.exp_lt_one_iff.mpr (neg_lt_zero.mpr hu₀)
+  have hq_le : q ≤ Real.exp (-1) := Real.exp_le_exp.mpr (neg_le_neg hu)
+  have h₁ : 0 < 1 - Real.exp (-1) := sub_pos.mpr (Real.exp_lt_one_iff.mpr (by norm_num))
+  have h₂ : 0 < 1 - q := sub_pos.mpr hq₁
+  have hq_cube : q ≤ 6 / u ^ 3 := by
+    apply (le_div_iff₀ (pow_pos hu₀ 3)).mpr
+    have H := Real.pow_div_factorial_le_exp u hu₀.le 3
+    norm_num at H
+    have H' : u ^ 3 ≤ 6 * Real.exp u := by linarith [(div_le_iff₀ (show (0 : ℝ) < 6 by norm_num)).mp H]
+    calc
+      q * u ^ 3 ≤ q * (6 * Real.exp u) := mul_le_mul_of_nonneg_left H' hq.le
+      _ = 6 := by dsimp [q]; rw [mul_left_comm, ← Real.exp_add, neg_add_cancel, Real.exp_zero, mul_one]
+  have heq : boseSecond u = q * (1 + q) / (1 - q) ^ 3 := by
+    unfold boseSecond
+    dsimp [q]
+    rw [Real.exp_neg]
+    have h : Real.exp u - 1 ≠ 0 := sub_ne_zero.mpr (Real.one_lt_exp_iff.mpr hu₀).ne'
+    have h' : 1 - (Real.exp u)⁻¹ ≠ 0 := by
+      rw [← Real.exp_neg]
+      exact h₂.ne'
+    field_simp [Real.exp_ne_zero u, h, h']
+  calc
+    _ = q * (1 + q) / (1 - q) ^ 3 := heq
+    _ ≤ (2 * q) / (1 - q) ^ 3 := by
+      apply div_le_div_of_nonneg_right _ (by positivity)
+      nlinarith only [mul_nonneg hq.le (sub_nonneg.mpr hq₁.le)]
+    _ ≤ (2 * q) / (1 - Real.exp (-1)) ^ 3 := by
+      apply div_le_div_of_nonneg_left (by positivity) (by positivity)
+      exact pow_le_pow_left₀ h₁.le (sub_le_sub_left hq_le 1) 3
+    _ ≤ (2 * (6 / u ^ 3)) / (1 - Real.exp (-1)) ^ 3 :=
+      div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hq_cube (by norm_num)) (by positivity)
+    _ = _ := by ring
+
+/-- The compensated primitive has quadratic-order derivative decay at
+large arguments, with second derivative of order at most the inverse cube. -/
+theorem fourSquareVolumePrimitive_secondDeriv_le_div_cube :
+    ∃ B ≥ (0 : ℝ), ∀ u ≥ 1, |deriv (deriv fourSquareVolumePrimitive) u| ≤ B / u ^ 3 := by
+  let B : ℝ := 12 / (1 - Real.exp (-1)) ^ 3
+  have hB : 0 ≤ B := by
+    have : 0 < 1 - Real.exp (-1) := sub_pos.mpr (Real.exp_lt_one_iff.mpr (by norm_num))
+    positivity
+  refine ⟨5 * B / 4 + 3 / 2, by positivity, fun u hu ↦ ?_⟩
+  have hu₀ : 0 < u := zero_lt_one.trans_le hu
+  have hu₄ : 1 ≤ 4 * u := by linarith
+  have h := (hasDerivAt_deriv_fourSquareVolumePrimitive hu₀).deriv
+  change deriv (deriv fourSquareVolumePrimitive) u =
+    3 / (2 * u ^ 3) - boseSecond u + 16 * boseSecond (4 * u) at h
+  rw [h]
+  calc
+    _ ≤ 3 / (2 * u ^ 3) + boseSecond u + 16 * boseSecond (4 * u) := by
+      exact abs_le.mpr ⟨by linarith [nonneg_boseSecond (zero_lt_one.trans_le hu₄),
+        (show 0 ≤ 3 / (2 * u ^ 3) by positivity)], by linarith [nonneg_boseSecond hu₀]⟩
+    _ ≤ 3 / (2 * u ^ 3) + B / u ^ 3 + 16 * (B / (4 * u) ^ 3) :=
+      add_le_add (add_le_add_right (boseSecond_le_div_cube hu) _)
+        (mul_le_mul_of_nonneg_left (boseSecond_le_div_cube hu₄) (by norm_num))
+    _ = _ := by field_simp [hu₀.ne']; ring
+
+/-- The second derivative stays bounded near zero and decays cubically
+at infinity. -/
+theorem fourSquareVolumePrimitive_secondDeriv_le_min :
+    ∃ B ≥ (0 : ℝ), ∀ u > 0,
+      |deriv (deriv fourSquareVolumePrimitive) u| ≤ B * min 1 (1 / u ^ 3) := by
+  obtain ⟨M, hM, hbound⟩ := fourSquareVolumePrimitive_secondDeriv_bounded
+  obtain ⟨N, _, htail⟩ := fourSquareVolumePrimitive_secondDeriv_le_div_cube
+  refine ⟨max M N, hM.trans (le_max_left _ _), fun u hu ↦ ?_⟩
+  rcases le_total u 1 with h | h
+  · have hp : u ^ 3 ≤ 1 := by simpa using pow_le_pow_left₀ hu.le h 3
+    have ht : 1 ≤ 1 / u ^ 3 := by simpa using one_div_le_one_div_of_le (pow_pos hu 3) hp
+    rw [min_eq_left ht, mul_one]
+    exact (hbound u hu).trans (le_max_left M N)
+  · have hp : 1 ≤ u ^ 3 := by simpa using pow_le_pow_left₀ zero_le_one h 3
+    have ht : 1 / u ^ 3 ≤ 1 := by
+      simpa using one_div_le_one_div_of_le zero_lt_one hp
+    rw [min_eq_right ht, mul_one_div]
+    exact (htail u h).trans (div_le_div_of_nonneg_right (le_max_right M N) (by positivity))
+
+private theorem boseFirst_le_boseSecond {u : ℝ} (hu : 0 < u) :
+    boseFirst u ≤ boseSecond u := by
+  have he : 0 < Real.exp u - 1 := sub_pos.mpr (Real.one_lt_exp_iff.mpr hu)
+  unfold boseFirst boseSecond
+  calc
+    _ = Real.exp u * (Real.exp u - 1) / (Real.exp u - 1) ^ 3 := by field_simp [he.ne']
+    _ ≤ _ := div_le_div_of_nonneg_right
+      (mul_le_mul_of_nonneg_left (by linarith) (Real.exp_nonneg _)) (by positivity)
+
+private theorem norm_deriv_primitive_le_div_sq_large {u : ℝ} (hu : 1 ≤ u) :
+    |deriv fourSquareVolumePrimitive u| ≤
+      (5 * (12 / (1 - Real.exp (-1)) ^ 3) / 4 + 3 / 4) / u ^ 2 := by
+  let B : ℝ := 12 / (1 - Real.exp (-1)) ^ 3
+  have hB : 0 ≤ B := by
+    have : 0 < 1 - Real.exp (-1) := sub_pos.mpr (Real.exp_lt_one_iff.mpr (by norm_num))
+    positivity
+  have hb (v : ℝ) (hv : 1 ≤ v) : boseFirst v ≤ B / v ^ 2 := by
+    have hv₀ := zero_lt_one.trans_le hv
+    have hv' : v ^ 2 ≤ v ^ 3 := by
+      rw [pow_succ]
+      exact le_mul_of_one_le_right (sq_nonneg v) hv
+    exact (boseFirst_le_boseSecond hv₀).trans ((boseSecond_le_div_cube hv).trans
+      (div_le_div_of_nonneg_left hB (pow_pos hv₀ 2) hv'))
+  have hu₀ := zero_lt_one.trans_le hu
+  have hu₄ : 1 ≤ 4 * u := by linarith
+  have hu₄' : 0 < 4 * u := zero_lt_one.trans_le hu₄
+  have hpos (v : ℝ) (hv : 0 < v) : 0 ≤ boseFirst v := by
+    unfold boseFirst
+    positivity
+  have he : deriv fourSquareVolumePrimitive u =
+      boseFirst u - 4 * boseFirst (4 * u) - 3 / (4 * u ^ 2) := by
+    rw [(hasDerivAt_fourSquareVolumePrimitive hu₀).deriv]
+    simp [boseFirst, mul_div_assoc]
+  rw [he]
+  calc
+    _ ≤ boseFirst u + 4 * boseFirst (4 * u) + 3 / (4 * u ^ 2) :=
+      abs_le.mpr ⟨by linarith [hpos u hu₀], by
+        linarith [hpos (4 * u) hu₄', (show 0 ≤ 3 / (4 * u ^ 2) by positivity)]⟩
+    _ ≤ B / u ^ 2 + 4 * (B / (4 * u) ^ 2) + 3 / (4 * u ^ 2) :=
+      add_le_add_left (add_le_add (hb u hu)
+        (mul_le_mul_of_nonneg_left (hb (4 * u) hu₄) (by norm_num))) _
+    _ = _ := by dsimp [B]; ring
+
+/-- The first derivative decays quadratically at infinity. Its uniform
+bound near zero allows the same inverse-square envelope on the whole
+positive half-axis. -/
+theorem fourSquareVolumePrimitive_deriv_le_div_sq :
+    ∃ B ≥ (0 : ℝ), ∀ u > 0, |deriv fourSquareVolumePrimitive u| ≤ B / u ^ 2 := by
+  let c (n : ℕ) := 1 / curvatureFractionScale n ^ 2
+  let B : ℝ := ∑' n : ℕ, c n
+  let D : ℝ := 5 * (12 / (1 - Real.exp (-1)) ^ 3) / 4 + 3 / 4
+  have hs : Summable c := summable_curvatureFractionScale_inv_pow (by decide)
+  have hc : 0 ≤ B := tsum_nonneg fun n ↦
+    div_nonneg zero_le_one (sq_nonneg (curvatureFractionScale n))
+  have hb (u : ℝ) : ‖curvatureFractionFirstSum u‖ ≤ B := by
+    have hg (n : ℕ) : ‖curvatureFractionFirst (curvatureFractionScale n) u‖ ≤ c n :=
+      norm_curvatureFractionFirst_le (curvatureFractionScale_pos n) u
+    have hgs := hs.of_nonneg_of_le (fun _ ↦ norm_nonneg _) hg
+    exact (norm_tsum_le_tsum_norm hgs).trans (hgs.tsum_le_tsum hg hs)
+  refine ⟨max (10 * B) D, (by positivity : 0 ≤ 10 * B).trans (le_max_left _ _), fun u hu ↦ ?_⟩
+  rcases le_total u 1 with h | h
+  · have he := (eventuallyEq_deriv_fourSquareVolumePrimitive_fractionSum hu).eq_of_nhds
+    rw [he, ← Real.norm_eq_abs]
+    have hB' : ‖8 * curvatureFractionFirstSum (4 * u) - 2 * curvatureFractionFirstSum u‖ ≤ 10 * B := by
+      refine (norm_sub_le _ _).trans ?_
+      rw [norm_mul, norm_mul, show ‖(8 : ℝ)‖ = 8 by norm_num,
+        show ‖(2 : ℝ)‖ = 2 by norm_num]
+      linarith [hb (4 * u), hb u]
+    refine hB'.trans (le_trans ?_ (div_le_div_of_nonneg_right (le_max_left _ _) (by positivity)))
+    apply (le_div_iff₀ (pow_pos hu 2)).mpr
+    have hp : u ^ 2 ≤ 1 := by simpa using pow_le_pow_left₀ hu.le h 2
+    simpa only [mul_one] using mul_le_mul_of_nonneg_left hp (by positivity : 0 ≤ 10 * B)
+  · exact (norm_deriv_primitive_le_div_sq_large h).trans
+      (div_le_div_of_nonneg_right (le_max_right _ _) (by positivity))
+
+/-- An absolutely summable weighted dilation profile can be differentiated
+termwise when the kernel and its derivative have consecutive inverse-power
+bounds. A zero dilation contributes a zero summand. -/
+theorem hasDerivAt_weightedDilationSeries {W W' : ℝ → ℝ} {a d : ℕ → ℝ} {k : ℕ}
+    (hd : ∀ n, 0 ≤ d n) (ha : ∀ n, d n = 0 → a n = 0)
+    (hs : Summable (fun n ↦ |a n| / d n ^ k))
+    (hderiv : ∀ x > 0, HasDerivAt W (W' x) x)
+    {B B' : ℝ} (_hB : 0 ≤ B) (hB' : 0 ≤ B')
+    (hW : ∀ x > 0, |W x| ≤ B / x ^ k)
+    (hW' : ∀ x > 0, |W' x| ≤ B' / x ^ (k + 1)) {t : ℝ} (ht : 0 < t) :
+    HasDerivAt (fun v ↦ ∑' n : ℕ, a n * W (d n * v))
+      (∑' n : ℕ, a n * d n * W' (d n * t)) t := by
+  let s := Ioi (t / 2)
+  have ht₂ : 0 < t / 2 := by positivity
+  have ht' : t ∈ s := by change t / 2 < t; linarith
+  have hsum : Summable (fun n ↦ a n * W (d n * t)) := by
+    refine .of_norm_bounded (hs.mul_left (B / t ^ k)) fun n ↦ ?_
+    by_cases hn : d n = 0
+    · simp [hn, ha n hn]
+    · have hdn : 0 < d n := lt_of_le_of_ne (hd n) (Ne.symm hn)
+      rw [norm_mul, Real.norm_eq_abs, Real.norm_eq_abs]
+      calc
+        _ ≤ |a n| * (B / (d n * t) ^ k) :=
+          mul_le_mul_of_nonneg_left (hW _ (mul_pos hdn ht)) (abs_nonneg _)
+        _ = _ := by rw [mul_pow]; field_simp [hn, ht.ne']
+  have hmajor := hs.mul_left (B' / (t / 2) ^ (k + 1))
+  refine hasDerivAt_tsum_of_isPreconnected (y₀ := t) (t := s)
+    (g := fun n v ↦ a n * W (d n * v))
+    (g' := fun n v ↦ a n * d n * W' (d n * v)) hmajor isOpen_Ioi
+    (convex_Ioi _).isPreconnected ?_ ?_ ht' hsum ht'
+  · intro n v hv
+    by_cases hn : d n = 0
+    · simpa [hn, ha n hn] using hasDerivAt_const v (0 : ℝ)
+    · have hdn : 0 < d n := lt_of_le_of_ne (hd n) (Ne.symm hn)
+      have hv' : 0 < v := ht₂.trans hv
+      have h := ((hderiv _ (mul_pos hdn hv')).comp v
+        ((hasDerivAt_id v).const_mul (d n))).const_mul (a n)
+      convert h using 1
+      · rfl
+      · ring
+  · intro n v hv
+    by_cases hn : d n = 0
+    · simp [hn, ha n hn]
+    · have hdn : 0 < d n := lt_of_le_of_ne (hd n) (Ne.symm hn)
+      have hv' : 0 < v := ht₂.trans hv
+      have hv₀ : t / 2 < v := hv
+      have hpow : (d n * (t / 2)) ^ (k + 1) ≤ (d n * v) ^ (k + 1) :=
+        pow_le_pow_left₀ (by positivity) (mul_le_mul_of_nonneg_left hv₀.le hdn.le) _
+      rw [norm_mul, norm_mul, Real.norm_eq_abs (a n), Real.norm_of_nonneg hdn.le, Real.norm_eq_abs]
+      calc
+        _ ≤ |a n| * d n * (B' / (d n * v) ^ (k + 1)) :=
+          mul_le_mul_of_nonneg_left (hW' _ (mul_pos hdn hv')) (by positivity)
+        _ ≤ |a n| * d n * (B' / (d n * (t / 2)) ^ (k + 1)) :=
+          mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left hB' (by positivity) hpow) (by positivity)
+        _ = _ := by
+          rw [mul_pow, pow_succ (d n)]
+          field_simp [hn, ht.ne']
+
+/-- The argument dilation at a rational norm. -/
+def fourSquareDilationScale (n : ℕ) : ℝ := Real.pi * (n : ℝ) ^ 2
+
+private theorem fourSquareDilationScale_nonneg (n : ℕ) :
+    0 ≤ fourSquareDilationScale n := by unfold fourSquareDilationScale; positivity
+
+private theorem fourSquareDilationScale_eq_zero_iff (n : ℕ) :
+    fourSquareDilationScale n = 0 ↔ n = 0 := by
+  simp [fourSquareDilationScale, Real.pi_ne_zero]
+
+/-- The arithmetic primitive is a sum of dilations of the elementary
+four-square kernel. The coefficient at zero vanishes. -/
+noncomputable def fourSquareDilationPrimitive (a : ℕ → ℝ) (t : ℝ) : ℝ :=
+  ∑' n : ℕ, a n / fourSquareDilationScale n *
+    fourSquareVolumePrimitive (fourSquareDilationScale n * t)
+
+private theorem summable_fourSquareDilationScale_sq {a : ℕ → ℝ}
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ))) :
+    Summable (fun n ↦ |a n| / fourSquareDilationScale n ^ 2) := by
+  refine (hs.mul_left (1 / Real.pi ^ 2)).congr fun n ↦ ?_
+  simp only [fourSquareDilationScale, mul_pow, ← pow_mul, Nat.reduceMul, div_eq_mul_inv, mul_inv]
+  ring
+
+/-- The derivative of the arithmetic primitive differentiates its kernel
+term by term. -/
+theorem hasDerivAt_fourSquareDilationPrimitive {a : ℕ → ℝ} (ha : a 0 = 0)
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ))) {t : ℝ} (ht : 0 < t) :
+    HasDerivAt (fourSquareDilationPrimitive a)
+      (∑' n : ℕ, a n * deriv fourSquareVolumePrimitive (fourSquareDilationScale n * t)) t := by
+  let d := fourSquareDilationScale
+  obtain ⟨B, hB, hB'⟩ := fourSquareVolumePrimitive_deriv_le_div_sq
+  have Hs : Summable (fun n ↦ |a n / d n| / d n ^ (1 : ℕ)) := by
+    refine (summable_fourSquareDilationScale_sq hs).congr fun n ↦ ?_
+    rw [abs_div, abs_of_nonneg (fourSquareDilationScale_nonneg n), pow_one,
+      div_div, ← pow_two]
+  have Hab (n : ℕ) (hn : d n = 0) : a n / d n = 0 := by simp [hn]
+  have H := hasDerivAt_weightedDilationSeries (k := 1) fourSquareDilationScale_nonneg Hab Hs
+    (fun _ hx ↦ by
+      have h := hasDerivAt_fourSquareVolumePrimitive hx
+      rw [h.deriv]
+      exact h) (by norm_num : (0 : ℝ) ≤ 3 / 4) hB
+    (fun _ hx ↦ by
+      simpa only [pow_one, div_div, one_mul] using abs_fourSquareVolumePrimitive_le_three_div hx) hB' ht
+  change HasDerivAt (fourSquareDilationPrimitive a) _ t at H
+  refine H.congr_deriv ?_
+  refine tsum_congr fun n ↦ ?_
+  congr 1
+  by_cases hn : d n = 0
+  · have hn' := (fourSquareDilationScale_eq_zero_iff n).mp hn
+    simp [hn', ha]
+  · exact div_mul_cancel₀ _ hn
+
+/-- The arithmetic primitive is twice differentiable on the positive
+half-axis, with the expected second-derivative sum. -/
+theorem hasDerivAt_deriv_fourSquareDilationPrimitive {a : ℕ → ℝ} (ha : a 0 = 0)
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ))) {t : ℝ} (ht : 0 < t) :
+    HasDerivAt (deriv (fourSquareDilationPrimitive a))
+      (∑' n : ℕ, a n * fourSquareDilationScale n *
+        deriv (deriv fourSquareVolumePrimitive) (fourSquareDilationScale n * t)) t := by
+  obtain ⟨B, hB, hB'⟩ := fourSquareVolumePrimitive_deriv_le_div_sq
+  obtain ⟨C, hC, hC'⟩ := fourSquareVolumePrimitive_secondDeriv_le_min
+  have H : ∀ x > 0, HasDerivAt (deriv fourSquareVolumePrimitive)
+      (deriv (deriv fourSquareVolumePrimitive) x) x := fun _ hx ↦ by
+    have h := hasDerivAt_deriv_fourSquareVolumePrimitive hx
+    rw [h.deriv]
+    exact h
+  have h := hasDerivAt_weightedDilationSeries (k := 2) fourSquareDilationScale_nonneg
+    (fun n hn ↦ by rwa [(fourSquareDilationScale_eq_zero_iff n).mp hn])
+    (summable_fourSquareDilationScale_sq hs) H hB hC hB'
+    (fun x hx ↦ (hC' x hx).trans (by
+      change C * min 1 (1 / x ^ 3) ≤ C / x ^ 3
+      calc
+        _ ≤ C * (1 / x ^ 3) := mul_le_mul_of_nonneg_left (min_le_right _ _) hC
+        _ = _ := mul_one_div _ _)) ht
+  apply h.congr_of_eventuallyEq
+  filter_upwards [Ioi_mem_nhds ht] with x hx
+  exact (hasDerivAt_fourSquareDilationPrimitive ha hs hx).deriv
+
+private theorem hasDerivAt_deriv_sqrt_pos {t : ℝ} (ht : 0 < t) :
+    HasDerivAt (deriv Real.sqrt) (-(1 / 4) * t ^ (-(3 / 2) : ℝ)) t := by
+  have he : deriv Real.sqrt =ᶠ[𝓝 t] (fun v ↦ 1 / (2 * Real.sqrt v)) := by
+    filter_upwards [Ioi_mem_nhds ht] with v hv
+    exact (Real.hasDerivAt_sqrt (ne_of_gt hv)).deriv
+  have hsq : 0 < Real.sqrt t := Real.sqrt_pos.mpr ht
+  have h₀ : 2 * Real.sqrt t ≠ 0 := by positivity
+  have H := ((hasDerivAt_const t (1 : ℝ)).div
+    ((Real.hasDerivAt_sqrt ht.ne').const_mul 2) h₀).congr_of_eventuallyEq he
+  convert H using 1
+  have hs : Real.sqrt t ^ 3 = t ^ (3 / 2 : ℝ) := by
+    rw [Real.sqrt_eq_rpow, ← Real.rpow_natCast _ 3, ← Real.rpow_mul ht.le]
+    congr 1
+    norm_num
+  rw [Real.rpow_neg ht.le, ← hs]
+  simp
+  field_simp [hsq.ne']
+  norm_num
+
+/-- The compensating square-root term contributes its exact second
+derivative to the curvature of the arithmetic profile. -/
+theorem hasDerivAt_deriv_centeredFourSquareDilationPrimitive {a : ℕ → ℝ} (ha : a 0 = 0)
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ))) (c : ℝ) {t : ℝ} (ht : 0 < t) :
+    HasDerivAt (deriv (fun v ↦ 8 * fourSquareDilationPrimitive a v - c * Real.sqrt v))
+      (8 * (∑' n : ℕ, a n * fourSquareDilationScale n *
+        deriv (deriv fourSquareVolumePrimitive) (fourSquareDilationScale n * t)) +
+        (c / 4) * t ^ (-(3 / 2) : ℝ)) t := by
+  have he : deriv (fun v ↦ 8 * fourSquareDilationPrimitive a v - c * Real.sqrt v) =ᶠ[𝓝 t]
+      (fun v ↦ 8 * deriv (fourSquareDilationPrimitive a) v - c * deriv Real.sqrt v) := by
+    filter_upwards [Ioi_mem_nhds ht] with v hv
+    have H := hasDerivAt_fourSquareDilationPrimitive ha hs hv
+    have K := Real.hasDerivAt_sqrt (ne_of_gt hv)
+    change deriv ((fun u ↦ 8 * fourSquareDilationPrimitive a u) -
+      (fun u ↦ c * Real.sqrt u)) v = _
+    rw [((H.const_mul 8).sub (K.const_mul c)).deriv, H.deriv, K.deriv]
+  have H := (((hasDerivAt_deriv_fourSquareDilationPrimitive ha hs ht).const_mul 8).sub
+    ((hasDerivAt_deriv_sqrt_pos ht).const_mul c)).congr_of_eventuallyEq he
+  convert H using 1
+  ring
+
+/-- Chebyshev's bound supplies a real-cutoff prefix bound for any
+sequence dominated by a nonnegative multiple of von Mangoldt. -/
+theorem sum_Icc_floor_le_of_vonMangoldt_bound {a : ℕ → ℝ} {D : ℝ} (hD : 0 ≤ D)
+    (ha : ∀ n : ℕ, a n ≤ D * Λ n) {y : ℝ} (hy : 1 ≤ y) :
+    (∑ n ∈ Finset.Icc 0 ⌊y⌋₊, a n) ≤ (2 * D * (Real.log 4 + 4)) * y := by
+  have he : Finset.Icc 0 ⌊y⌋₊ = Finset.range (⌊y⌋₊ + 1) := by
+    ext n
+    simp
+  rw [he]
+  have hf : (↑(⌊y⌋₊ + 1) : ℝ) ≤ 2 * y := by
+    rw [Nat.cast_add, Nat.cast_one]
+    linarith [Nat.floor_le (zero_le_one.trans hy)]
+  calc
+    _ ≤ ∑ n ∈ Finset.range (⌊y⌋₊ + 1), D * Λ n := Finset.sum_le_sum fun n _ ↦ ha n
+    _ = D * (∑ n ∈ Finset.range (⌊y⌋₊ + 1), Λ n) := (Finset.mul_sum ..).symm
+    _ ≤ D * ((Real.log 4 + 4) * (↑(⌊y⌋₊ + 1) : ℝ)) :=
+      mul_le_mul_of_nonneg_left (Chebyshev.sum_range_vonMangoldt_le _) hD
+    _ = (D * (Real.log 4 + 4)) * (↑(⌊y⌋₊ + 1) : ℝ) := (mul_assoc ..).symm
+    _ ≤ (D * (Real.log 4 + 4)) * (2 * y) :=
+      mul_le_mul_of_nonneg_left hf (by positivity)
+    _ = _ := by ring
+
+section
+
+open Finset
+
+private theorem hasDerivAt_inv_four {t : ℝ} (ht : 0 < t) :
+    HasDerivAt (fun x : ℝ ↦ (x ^ 4)⁻¹) (-(4 / t ^ 5)) t := by
+  convert (((hasDerivAt_id t).pow 4).inv (pow_ne_zero _ ht.ne')) using 1
+  · rfl
+  · change -(4 / t ^ 5) = -(4 * t ^ 3 * 1) / (t ^ 4) ^ 2
+    field_simp [ht.ne']
+
+/-- Abel summation bounds a fourth-power tail from a linear prefix bound. -/
+theorem sum_Ioc_div_pow_four_le_of_linear_prefix {a : ℕ → ℝ} (ha : ∀ n, 0 ≤ a n)
+    {C : ℝ} (hC : 0 ≤ C)
+    (hprefix : ∀ y : ℝ, 1 ≤ y → (∑ n ∈ Finset.Icc 0 ⌊y⌋₊, a n) ≤ C * y)
+    {X Y : ℝ} (hX : 1 ≤ X) (hXY : X ≤ Y) :
+    (∑ n ∈ Finset.Ioc ⌊X⌋₊ ⌊Y⌋₊, a n / (n : ℝ) ^ 4) ≤ 3 * C / X ^ 3 := by
+  have hX₀ : 0 < X := zero_lt_one.trans_le hX
+  have hY₀ : 0 < Y := hX₀.trans_le hXY
+  let f (t : ℝ) := (t ^ 4)⁻¹
+  let A (t : ℝ) := ∑ n ∈ Finset.Icc 0 ⌊t⌋₊, a n
+  let g (t : ℝ) := 4 / t ^ 5
+  have hA t : 0 ≤ A t := Finset.sum_nonneg fun n _ ↦ ha n
+  have hd {t : ℝ} (ht : 0 < t) : HasDerivAt f (-g t) t := hasDerivAt_inv_four ht
+  have hg_cont : ContinuousOn g (Set.Icc X Y) :=
+    continuousOn_const.div (continuous_id.pow 5).continuousOn
+      fun t ht ↦ pow_ne_zero _ (hX₀.trans_le ht.1).ne'
+  have hg : IntegrableOn g (Set.Icc X Y) := hg_cont.integrableOn_compact isCompact_Icc
+  have hd_int : IntegrableOn (deriv f) (Set.Icc X Y) :=
+    hg.neg.congr_fun (fun t ht ↦ (hd (hX₀.trans_le ht.1)).deriv.symm) measurableSet_Icc
+  have hgi : IntegrableOn (fun t ↦ g t * A t) (Set.Ioc X Y) :=
+    (integrableOn_mul_sum_Icc a hX₀.le hg).mono_set Ioc_subset_Icc_self
+  have hab := sum_mul_eq_sub_sub_integral_mul (f := f) a hX₀.le hXY
+    (fun t ht ↦ (hd (hX₀.trans_le ht.1)).differentiableAt) hd_int
+  change (∑ n ∈ Finset.Ioc ⌊X⌋₊ ⌊Y⌋₊, f n * a n) =
+    f Y * A Y - f X * A X - ∫ t in Set.Ioc X Y, deriv f t * A t at hab
+  rw [setIntegral_congr_fun measurableSet_Ioc (fun t ht ↦ by
+      rw [(hd (hX₀.trans ht.1)).deriv, neg_mul]), integral_neg, sub_neg_eq_add] at hab
+  have hI : IntegrableOn (fun t : ℝ ↦ (4 * C) * t ^ (-4 : ℝ)) (Set.Ioi X) :=
+    (integrableOn_Ioi_rpow_of_lt (by norm_num : (-4 : ℝ) < -1) hX₀).const_mul _
+  have hmono : (∫ t in Set.Ioc X Y, g t * A t) ≤
+      ∫ t in Set.Ioi X, (4 * C) * t ^ (-4 : ℝ) := by
+    have hnonneg : ∀ᵐ t ∂volume.restrict (Set.Ioi X), 0 ≤ (4 * C) * t ^ (-4 : ℝ) := by
+      filter_upwards [ae_restrict_mem measurableSet_Ioi] with t ht
+      exact mul_nonneg (by positivity) (Real.rpow_nonneg (hX₀.trans ht).le _)
+    refine (setIntegral_mono_on hgi (hI.mono_set Ioc_subset_Ioi_self) measurableSet_Ioc ?_).trans
+      (setIntegral_mono_set hI hnonneg Ioc_subset_Ioi_self.eventuallySubset)
+    intro t ht
+    have ht₀ := hX₀.trans ht.1
+    calc
+      _ ≤ g t * (C * t) := mul_le_mul_of_nonneg_left (hprefix t (hX.trans ht.1.le)) (by
+        dsimp [g]
+        positivity)
+      _ = _ := by
+        dsimp [g]
+        rw [Real.rpow_neg ht₀.le, show t ^ (4 : ℝ) = t ^ (4 : ℕ) by norm_num]
+        field_simp [ht₀.ne']
+  have hInt : (∫ t in Set.Ioi X, (4 * C) * t ^ (-4 : ℝ)) = 4 * C / (3 * X ^ 3) := by
+    rw [integral_const_mul, integral_Ioi_rpow_of_lt (by norm_num : (-4 : ℝ) < -1) hX₀]
+    rw [show (-4 : ℝ) + 1 = -3 by norm_num, Real.rpow_neg hX₀.le,
+      show X ^ (3 : ℝ) = X ^ (3 : ℕ) by norm_num]
+    field_simp [hX₀.ne']
+  have hboundY : f Y * A Y ≤ C / X ^ 3 := by
+    calc
+      _ ≤ f Y * (C * Y) := mul_le_mul_of_nonneg_left (hprefix Y (hX.trans hXY)) (by
+        dsimp [f]
+        positivity)
+      _ = C / Y ^ 3 := by dsimp [f]; field_simp [hY₀.ne']
+      _ ≤ C / X ^ 3 := div_le_div_of_nonneg_left hC (by positivity)
+        (pow_le_pow_left₀ hX₀.le hXY 3)
+  have hdrop : 0 ≤ f X * A X := by
+    have := hA X
+    dsimp [f]
+    positivity
+  have hIntBound : 4 * C / (3 * X ^ 3) ≤ (2 * C) / X ^ 3 := by
+    calc
+      _ = (4 * C / 3) / X ^ 3 := (div_div _ _ _).symm
+      _ ≤ _ := div_le_div_of_nonneg_right (by linarith) (by positivity)
+  have heq : (∑ n ∈ Finset.Ioc ⌊X⌋₊ ⌊Y⌋₊, a n / (n : ℝ) ^ 4) =
+      f Y * A Y - f X * A X + ∫ t in Set.Ioc X Y, g t * A t := by
+    simpa only [f, div_eq_mul_inv, mul_comm ((_)⁻¹)] using hab
+  rw [heq]
+  calc
+    _ ≤ C / X ^ 3 + (2 * C) / X ^ 3 := by
+      exact add_le_add (by linarith) (hmono.trans (hInt.le.trans hIntBound))
+    _ = _ := by rw [← add_div]; ring
+
+/-- A nonnegative sequence with a linear prefix bound has a fourth-power
+tail bounded by the inverse cube of its real cutoff. -/
+theorem tsum_div_pow_four_tail_le_of_linear_prefix {a : ℕ → ℝ} (ha : ∀ n, 0 ≤ a n)
+    {C : ℝ} (hC : 0 ≤ C)
+    (hprefix : ∀ y : ℝ, 1 ≤ y → (∑ n ∈ Finset.Icc 0 ⌊y⌋₊, a n) ≤ C * y)
+    {X : ℝ} (hX : 1 ≤ X) :
+    (∑' n : ℕ, if X < (n : ℝ) then a n / (n : ℝ) ^ 4 else 0) ≤ 3 * C / X ^ 3 := by
+  apply Real.tsum_le_of_sum_range_le
+  · intro n
+    split
+    · exact div_nonneg (ha n) (by positivity)
+    · exact le_rfl
+  · intro N
+    let Y : ℝ := max X N
+    have hXY : X ≤ Y := le_max_left _ _
+    rw [← Finset.sum_filter]
+    refine (Finset.sum_le_sum_of_subset_of_nonneg ?_ (fun n _ _ ↦
+      div_nonneg (ha n) (by positivity))).trans
+      (sum_Ioc_div_pow_four_le_of_linear_prefix ha hC hprefix hX hXY)
+    intro n hn
+    obtain ⟨hn₁, hn₂⟩ := Finset.mem_filter.mp hn
+    apply Finset.mem_Ioc.mpr
+    refine ⟨(Nat.floor_lt (zero_le_one.trans hX)).mpr hn₂,
+      (Nat.le_floor_iff (zero_le_one.trans (hX.trans hXY))).mpr ?_⟩
+    exact (Nat.cast_le.mpr (Finset.mem_range.mp hn₁).le).trans (le_max_right _ _)
+
+private theorem sq_mul_min_inv_cube_le {c t x b : ℝ} (hc : 0 < c) (ht : 0 < t)
+    (hx : 0 ≤ x) (hb : 0 ≤ b) :
+    b * x ^ 2 * min 1 (1 / (c * x ^ 2 * t) ^ 3) ≤ (1 / (c ^ 3 * t ^ 3)) * (b / x ^ 4) := by
+  rcases eq_or_lt_of_le hx with hzero | hx₀
+  · simp [← hzero]
+  calc
+    _ ≤ b * x ^ 2 * (1 / (c * x ^ 2 * t) ^ 3) :=
+      mul_le_mul_of_nonneg_left (min_le_right _ _) (by positivity)
+    _ = _ := by field_simp [hc.ne', ht.ne', hx₀.ne']
+
+/-- A linear prefix bound controls the curvature profile of a weighted
+dilation sum with quadratic arguments and an inverse-cube kernel. -/
+theorem tsum_sq_mul_min_inv_cube_le_of_linear_prefix {a : ℕ → ℝ} (ha : ∀ n, 0 ≤ a n)
+    {C : ℝ} (hC : 0 ≤ C)
+    (hprefix : ∀ y : ℝ, 1 ≤ y → (∑ n ∈ Finset.Icc 0 ⌊y⌋₊, a n) ≤ C * y)
+    (hs : Summable (fun n : ℕ ↦ a n / (n : ℝ) ^ 4))
+    {c t : ℝ} (hc : 0 < c) (ht : 0 < t) :
+    (∑' n : ℕ, a n * (n : ℝ) ^ 2 * min 1 (1 / (c * (n : ℝ) ^ 2 * t) ^ 3))
+      ≤ (C + 3 * C / c ^ 3 + (∑' n : ℕ, a n / (n : ℝ) ^ 4) / c ^ 3) *
+        t ^ (-(3 / 2) : ℝ) := by
+  let w (n : ℕ) := a n * (n : ℝ) ^ 2 * min 1 (1 / (c * (n : ℝ) ^ 2 * t) ^ 3)
+  let A := ∑' n : ℕ, a n / (n : ℝ) ^ 4
+  have hA : 0 ≤ A := tsum_nonneg fun n ↦ div_nonneg (ha n) (by positivity)
+  have hw (n : ℕ) : 0 ≤ w n := by
+    exact mul_nonneg (mul_nonneg (ha n) (by positivity)) (le_min zero_le_one (by positivity))
+  change (∑' n, w n) ≤ (C + 3 * C / c ^ 3 + A / c ^ 3) * t ^ (-(3 / 2) : ℝ)
+  apply Real.tsum_le_of_sum_range_le hw
+  intro N
+  rcases le_or_gt t 1 with ht₁ | ht₁
+  · let X := t ^ (-(1 / 2) : ℝ)
+    have hX : 1 ≤ X := by
+      change 1 ≤ t ^ (-(1 / 2) : ℝ)
+      rw [← Real.rpow_zero t]
+      exact Real.rpow_le_rpow_of_exponent_ge ht ht₁ (by norm_num)
+    have hX₀ : 0 < X := zero_lt_one.trans_le hX
+    let low := (Finset.range N).filter (fun n : ℕ ↦ (n : ℝ) ≤ X)
+    let high := (Finset.range N).filter (fun n : ℕ ↦ X < (n : ℝ))
+    have hlo : (∑ n ∈ low, w n) ≤ C * X ^ 3 := by
+      have hsum : (∑ n ∈ low, a n) ≤ C * X := by
+        refine (Finset.sum_le_sum_of_subset_of_nonneg ?_ (fun n _ _ ↦ ha n)).trans (hprefix X hX)
+        intro n hn
+        have hnx := (Finset.mem_filter.mp hn).2
+        exact Finset.mem_Icc.mpr ⟨Nat.zero_le _, (Nat.le_floor_iff hX₀.le).mpr hnx⟩
+      calc
+        _ ≤ ∑ n ∈ low, X ^ 2 * a n := by
+          apply Finset.sum_le_sum
+          intro n hn
+          have hnx := (Finset.mem_filter.mp hn).2
+          calc
+            w n ≤ a n * (n : ℝ) ^ 2 * 1 :=
+              mul_le_mul_of_nonneg_left (min_le_left _ _) (mul_nonneg (ha n) (by positivity))
+            _ ≤ X ^ 2 * a n := by
+              rw [mul_one, mul_comm (a n)]
+              exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity) hnx 2) (ha n)
+        _ = X ^ 2 * (∑ n ∈ low, a n) := (Finset.mul_sum ..).symm
+        _ ≤ X ^ 2 * (C * X) := mul_le_mul_of_nonneg_left hsum (by positivity)
+        _ = _ := by ring
+    have hhi : (∑ n ∈ high, w n) ≤ (1 / (c ^ 3 * t ^ 3)) * (3 * C / X ^ 3) := by
+      let Y : ℝ := max X N
+      have hXY : X ≤ Y := le_max_left _ _
+      have hsum : (∑ n ∈ high, a n / (n : ℝ) ^ 4) ≤ 3 * C / X ^ 3 := by
+        refine (Finset.sum_le_sum_of_subset_of_nonneg ?_ (fun n _ _ ↦
+          div_nonneg (ha n) (by positivity))).trans
+            (sum_Ioc_div_pow_four_le_of_linear_prefix ha hC hprefix hX hXY)
+        intro n hn
+        obtain ⟨hn₁, hn₂⟩ := Finset.mem_filter.mp hn
+        exact Finset.mem_Ioc.mpr ⟨(Nat.floor_lt hX₀.le).mpr hn₂,
+          (Nat.le_floor_iff (hX₀.le.trans hXY)).mpr
+            ((Nat.cast_le.mpr (Finset.mem_range.mp hn₁).le).trans (le_max_right _ _))⟩
+      calc
+        _ ≤ ∑ n ∈ high, (1 / (c ^ 3 * t ^ 3)) * (a n / (n : ℝ) ^ 4) :=
+          Finset.sum_le_sum fun n _ ↦ sq_mul_min_inv_cube_le hc ht (by positivity) (ha n)
+        _ = (1 / (c ^ 3 * t ^ 3)) * (∑ n ∈ high, a n / (n : ℝ) ^ 4) :=
+          (Finset.mul_sum ..).symm
+        _ ≤ _ := mul_le_mul_of_nonneg_left hsum (by positivity)
+    have hxpow : X ^ 3 = t ^ (-(3 / 2) : ℝ) := by
+      rw [← Real.rpow_natCast X 3]
+      change (t ^ (-(1 / 2) : ℝ)) ^ ((3 : ℕ) : ℝ) = _
+      rw [← Real.rpow_mul ht.le]
+      norm_num
+    have hprod : t ^ 3 * X ^ 3 = t ^ (3 / 2 : ℝ) := by
+      rw [hxpow, ← Real.rpow_natCast t 3, ← Real.rpow_add ht]
+      norm_num
+    have hhi_eq : (1 / (c ^ 3 * t ^ 3)) * (3 * C / X ^ 3) =
+        (3 * C / c ^ 3) * t ^ (-(3 / 2) : ℝ) := by
+      calc
+        _ = (3 * C) / (c ^ 3 * (t ^ 3 * X ^ 3)) := by
+          field_simp [hc.ne', ht.ne', hX₀.ne']
+        _ = _ := by rw [hprod, Real.rpow_neg ht.le, ← div_div, div_eq_mul_inv]
+    have hsum_eq : (∑ n ∈ low, w n) + (∑ n ∈ high, w n) = ∑ n ∈ Finset.range N, w n := by
+      simpa only [low, high, not_le] using
+        (Finset.range N).sum_filter_add_sum_filter_not (fun n : ℕ ↦ (n : ℝ) ≤ X) w
+    rw [← hsum_eq]
+    calc
+      _ ≤ C * X ^ 3 + (1 / (c ^ 3 * t ^ 3)) * (3 * C / X ^ 3) := add_le_add hlo hhi
+      _ = (C + 3 * C / c ^ 3) * t ^ (-(3 / 2) : ℝ) := by rw [hhi_eq, hxpow, add_mul]
+      _ ≤ _ := mul_le_mul_of_nonneg_right (le_add_of_nonneg_right (by positivity)) (by positivity)
+  · have hpow : t ^ (-3 : ℝ) ≤ t ^ (-(3 / 2) : ℝ) :=
+      Real.rpow_le_rpow_of_exponent_le ht₁.le (by norm_num)
+    calc
+      _ ≤ ∑ n ∈ Finset.range N, (1 / (c ^ 3 * t ^ 3)) * (a n / (n : ℝ) ^ 4) :=
+        Finset.sum_le_sum fun n _ ↦ sq_mul_min_inv_cube_le hc ht (by positivity) (ha n)
+      _ = (1 / (c ^ 3 * t ^ 3)) * (∑ n ∈ Finset.range N, a n / (n : ℝ) ^ 4) :=
+        (Finset.mul_sum ..).symm
+      _ ≤ (1 / (c ^ 3 * t ^ 3)) * A := by
+        exact mul_le_mul_of_nonneg_left (hs.sum_le_tsum _ (fun n _ ↦ by
+          exact div_nonneg (ha n) (by positivity))) (by positivity)
+      _ = (A / c ^ 3) * t ^ (-3 : ℝ) := by
+        rw [Real.rpow_neg ht.le, show t ^ (3 : ℝ) = t ^ (3 : ℕ) by norm_num]
+        field_simp [hc.ne', ht.ne']
+      _ ≤ (A / c ^ 3) * t ^ (-(3 / 2) : ℝ) := mul_le_mul_of_nonneg_left hpow (by positivity)
+      _ ≤ _ := mul_le_mul_of_nonneg_right (le_add_of_nonneg_left (by positivity)) (by positivity)
+
+/-- A signed dilation profile inherits the curvature bound from a linear
+prefix bound on the absolute values of its coefficients. -/
+theorem norm_tsum_sq_mul_kernel_le_of_linear_prefix {a : ℕ → ℝ} {K : ℝ → ℝ}
+    {B C : ℝ} (hB : 0 ≤ B) (hC : 0 ≤ C)
+    (hK : ∀ u > 0, |K u| ≤ B * min 1 (1 / u ^ 3))
+    (hprefix : ∀ y : ℝ, 1 ≤ y → (∑ n ∈ Finset.Icc 0 ⌊y⌋₊, |a n|) ≤ C * y)
+    (hs : Summable (fun n : ℕ ↦ |a n| / (n : ℝ) ^ 4))
+    {c t : ℝ} (hc : 0 < c) (ht : 0 < t) :
+    ‖∑' n : ℕ, a n * (n : ℝ) ^ 2 * K (c * (n : ℝ) ^ 2 * t)‖ ≤
+      B * (C + 3 * C / c ^ 3 + (∑' n : ℕ, |a n| / (n : ℝ) ^ 4) / c ^ 3) *
+        t ^ (-(3 / 2) : ℝ) := by
+  let w (n : ℕ) := |a n| * (n : ℝ) ^ 2 * min 1 (1 / (c * (n : ℝ) ^ 2 * t) ^ 3)
+  let v (n : ℕ) := a n * (n : ℝ) ^ 2 * K (c * (n : ℝ) ^ 2 * t)
+  have hw (n : ℕ) : 0 ≤ w n :=
+    mul_nonneg (mul_nonneg (abs_nonneg _) (sq_nonneg _)) (le_min zero_le_one (by positivity))
+  have hsumw : Summable w := (hs.mul_left (1 / (c ^ 3 * t ^ 3))).of_nonneg_of_le hw
+    (fun n ↦ sq_mul_min_inv_cube_le hc ht (Nat.cast_nonneg n) (abs_nonneg _))
+  have hmaj (n : ℕ) : ‖v n‖ ≤ B * w n := by
+    cases n with
+    | zero => simp [w, v]
+    | succ n =>
+      have hpos : 0 < c * (n.succ : ℝ) ^ 2 * t := by positivity
+      have hh := mul_le_mul_of_nonneg_left (hK _ hpos)
+        (mul_nonneg (abs_nonneg (a n.succ)) (sq_nonneg (n.succ : ℝ)))
+      simpa only [w, v, Real.norm_eq_abs, abs_mul, abs_of_nonneg (sq_nonneg (n.succ : ℝ)),
+        mul_left_comm, mul_assoc] using hh
+  have hsumnorm : Summable (fun n ↦ ‖v n‖) :=
+    (hsumw.mul_left B).of_nonneg_of_le (fun _ ↦ norm_nonneg _) hmaj
+  calc
+    ‖∑' n, v n‖ ≤ ∑' n, ‖v n‖ := norm_tsum_le_tsum_norm hsumnorm
+    _ ≤ ∑' n, B * w n := hsumnorm.tsum_le_tsum hmaj (hsumw.mul_left B)
+    _ = B * (∑' n, w n) := tsum_mul_left
+    _ ≤ B * ((C + 3 * C / c ^ 3 + (∑' n : ℕ, |a n| / (n : ℝ) ^ 4) / c ^ 3) *
+          t ^ (-(3 / 2) : ℝ)) :=
+      mul_le_mul_of_nonneg_left
+        (tsum_sq_mul_min_inv_cube_le_of_linear_prefix (fun _ ↦ abs_nonneg _) hC hprefix hs hc ht) hB
+    _ = _ := (mul_assoc ..).symm
+
+end
+
+private theorem abs_fourSquarePrimeNormHeckeCoefficient_re_le (χ : U𝔽) (n : ℕ) :
+    |(fourSquarePrimeNormHeckeCoefficient χ n).re| ≤ (Module.finrank ℚ F : ℝ) * Λ n := by
+  by_cases hn : n.Prime
+  · rw [fourSquarePrimeNormHeckeCoefficient, ite_eq_left hn, Complex.ofReal_re]
+    exact (Complex.abs_re_le_norm _).trans (heckeLogDerivCoefficient_le_vonMangoldt χ n)
+  · rw [fourSquarePrimeNormHeckeCoefficient, ite_eq_right hn, Complex.zero_re, abs_zero]
+    exact mul_nonneg (by positivity) ArithmeticFunction.vonMangoldt_nonneg
+
+private theorem fourSquarePrimeNormHeckeCoefficient_re_zero (χ : U𝔽) :
+    (fourSquarePrimeNormHeckeCoefficient χ 0).re = 0 := by
+  simp [fourSquarePrimeNormHeckeCoefficient, Nat.not_prime_zero]
+
+private theorem summable_fourSquarePrimeNormHeckeCoefficient_abs_div_pow_four (χ : U𝔽) :
+    Summable (fun n ↦ |(fourSquarePrimeNormHeckeCoefficient χ n).re| / (n : ℝ) ^ (4 : ℕ)) := by
+  have H := (ArithmeticFunction.LSeriesSummable_vonMangoldt (s := 4) (by norm_num)).norm
+  have hs : Summable (fun n : ℕ ↦ Λ n / (n : ℝ) ^ (4 : ℕ)) := by
+    refine H.congr fun n ↦ ?_
+    rw [LSeries.norm_term_eq]
+    by_cases hn : n = 0
+    · simp [hn]
+    · rw [ite_eq_right hn, Complex.norm_real, Real.norm_of_nonneg ArithmeticFunction.vonMangoldt_nonneg,
+        ← Real.rpow_natCast]
+      norm_num
+  refine (hs.mul_left (Module.finrank ℚ F : ℝ)).of_nonneg_of_le (fun _ ↦ by positivity) fun n ↦ ?_
+  rw [← mul_div_assoc]
+  exact div_le_div_of_nonneg_right (abs_fourSquarePrimeNormHeckeCoefficient_re_le χ n) (by positivity)
+
+/-- The real principal coefficient subtracted from the prime primitive. -/
+def fourSquarePrimitivePoleConstant (χ : U𝔽) : ℝ :=
+  (heckePoissonPoleMultiplicity χ : ℝ) * (fourSquarePrimitiveMellinFactor (1 / 2)).re / 2
+
+private theorem fourSquareCompensatedPrimePrimitive_eq_centeredDilation (χ : U𝔽)
+    {t : ℝ} (ht : 0 < t) :
+    fourSquareCompensatedPrimePrimitive χ t =
+      8 * fourSquareDilationPrimitive (fun n ↦ (fourSquarePrimeNormHeckeCoefficient χ n).re) t -
+        fourSquarePrimitivePoleConstant χ * Real.sqrt t := by
+  let a := fourSquarePrimeNormHeckeCoefficient χ
+  let d := fourSquareDilationScale
+  let g (n : ℕ) := (a n).re * (fourSquareVolumePrimitive (d n * t) / (d n * t))
+  have ha (n : ℕ) : ((a n).re : ℂ) = a n := by
+    dsimp [a, fourSquarePrimeNormHeckeCoefficient]
+    split <;> simp
+  have hprofile : fourSquareMellinProfile fourSquareVolumePrimitive a t =
+      ((8 * ∑' n : ℕ, g n : ℝ) : ℂ) := by
+    rw [Complex.ofReal_mul, Complex.ofReal_tsum, Complex.ofReal_ofNat]
+    unfold fourSquareMellinProfile
+    congr 1
+    exact tsum_congr fun n ↦ by simp only [g, d, fourSquareDilationScale, Complex.ofReal_mul, ha]
+  have hS : t * (∑' n : ℕ, g n) = fourSquareDilationPrimitive (fun n ↦ (a n).re) t := by
+    rw [← tsum_mul_left, fourSquareDilationPrimitive]
+    refine tsum_congr fun n ↦ ?_
+    change t * ((a n).re * (fourSquareVolumePrimitive (d n * t) / (d n * t))) =
+      (a n).re / d n * fourSquareVolumePrimitive (d n * t)
+    by_cases hn : d n = 0
+    · simp [hn]
+    · field_simp [hn, ht.ne']
+  change t * (fourSquareMellinProfile fourSquareVolumePrimitive a t).re -
+    fourSquarePrimitivePoleConstant χ * Real.sqrt t = _
+  rw [hprofile, Complex.ofReal_re, mul_left_comm t 8, hS]
+
+/-- The arithmetic primitive is differentiable at every positive argument. -/
+theorem differentiableAt_fourSquareCompensatedPrimePrimitive (χ : U𝔽) {t : ℝ} (ht : 0 < t) :
+    DifferentiableAt ℝ (fourSquareCompensatedPrimePrimitive χ) t := by
+  have H := ((hasDerivAt_fourSquareDilationPrimitive (fourSquarePrimeNormHeckeCoefficient_re_zero χ)
+      (summable_fourSquarePrimeNormHeckeCoefficient_abs_div_pow_four χ) ht).const_mul 8).sub
+    ((Real.hasDerivAt_sqrt ht.ne').const_mul (fourSquarePrimitivePoleConstant χ))
+  apply (H.congr_of_eventuallyEq ?_).differentiableAt
+  filter_upwards [Ioi_mem_nhds ht] with v hv
+  exact fourSquareCompensatedPrimePrimitive_eq_centeredDilation χ hv
+
+/-- The curvature of the exact compensated prime-norm observable is the
+termwise second derivative plus the principal square-root correction. -/
+theorem hasDerivAt_deriv_fourSquareCompensatedPrimePrimitive (χ : U𝔽) {t : ℝ} (ht : 0 < t) :
+    HasDerivAt (deriv (fourSquareCompensatedPrimePrimitive χ))
+      (8 * (∑' n : ℕ, (fourSquarePrimeNormHeckeCoefficient χ n).re * fourSquareDilationScale n *
+        deriv (deriv fourSquareVolumePrimitive) (fourSquareDilationScale n * t)) +
+        (fourSquarePrimitivePoleConstant χ / 4) * t ^ (-(3 / 2) : ℝ)) t := by
+  have H := hasDerivAt_deriv_centeredFourSquareDilationPrimitive
+    (fourSquarePrimeNormHeckeCoefficient_re_zero χ)
+    (summable_fourSquarePrimeNormHeckeCoefficient_abs_div_pow_four χ)
+    (fourSquarePrimitivePoleConstant χ) ht
+  apply H.congr_of_eventuallyEq
+  apply Filter.EventuallyEq.deriv
+  filter_upwards [Ioi_mem_nhds ht] with v hv
+  exact fourSquareCompensatedPrimePrimitive_eq_centeredDilation χ hv
+
+/-- The compensated arithmetic primitive has the curvature required
+for lower interpolation across the reciprocal-square prime grid. -/
+theorem fourSquareCompensatedPrimePrimitive_secondDeriv_bound (χ : U𝔽) :
+    ∃ B ≥ (0 : ℝ), ∀ t > 0,
+      |deriv (deriv (fourSquareCompensatedPrimePrimitive χ)) t| ≤ B * t ^ (-(3 / 2) : ℝ) := by
+  let a (n : ℕ) := (fourSquarePrimeNormHeckeCoefficient χ n).re
+  let C : ℝ := 2 * (Module.finrank ℚ F : ℝ) * (Real.log 4 + 4)
+  have hC : 0 ≤ C := by dsimp [C]; positivity
+  have hprefix (X : ℝ) (hX : 1 ≤ X) : (∑ n ∈ Finset.Icc 0 ⌊X⌋₊, |a n|) ≤ C * X :=
+    sum_Icc_floor_le_of_vonMangoldt_bound (by positivity)
+      (abs_fourSquarePrimeNormHeckeCoefficient_re_le χ) hX
+  have hs := summable_fourSquarePrimeNormHeckeCoefficient_abs_div_pow_four χ
+  obtain ⟨B, hB, hK⟩ := fourSquareVolumePrimitive_secondDeriv_le_min
+  let M := B * (C + 3 * C / Real.pi ^ 3 + (∑' n : ℕ, |a n| / (n : ℝ) ^ 4) / Real.pi ^ 3)
+  have hM : 0 ≤ M := by
+    have H : 0 ≤ ∑' n : ℕ, |a n| / (n : ℝ) ^ 4 := tsum_nonneg fun _ ↦ by positivity
+    dsimp [M]
+    positivity
+  let c := fourSquarePrimitivePoleConstant χ
+  refine ⟨8 * Real.pi * M + |c| / 4, by positivity, fun t ht ↦ ?_⟩
+  let S := ∑' n : ℕ, a n * (n : ℝ) ^ 2 * deriv (deriv fourSquareVolumePrimitive)
+    (Real.pi * (n : ℝ) ^ 2 * t)
+  have hS : ‖S‖ ≤ M * t ^ (-(3 / 2) : ℝ) :=
+    norm_tsum_sq_mul_kernel_le_of_linear_prefix hB hC hK hprefix hs Real.pi_pos ht
+  have he : (∑' n : ℕ, a n * fourSquareDilationScale n *
+      deriv (deriv fourSquareVolumePrimitive) (fourSquareDilationScale n * t)) = Real.pi * S := by
+    dsimp [S]
+    rw [← tsum_mul_left]
+    exact tsum_congr fun n ↦ by unfold fourSquareDilationScale; ring
+  have hD := (hasDerivAt_deriv_fourSquareCompensatedPrimePrimitive χ ht).deriv
+  change deriv (deriv (fourSquareCompensatedPrimePrimitive χ)) t =
+    8 * (∑' n : ℕ, a n * fourSquareDilationScale n *
+      deriv (deriv fourSquareVolumePrimitive) (fourSquareDilationScale n * t)) +
+      (c / 4) * t ^ (-(3 / 2) : ℝ) at hD
+  rw [hD, he]
+  calc
+    _ ≤ |8 * (Real.pi * S)| + |(c / 4) * t ^ (-(3 / 2) : ℝ)| := abs_add_le _ _
+    _ = (8 * Real.pi) * ‖S‖ + |c| / 4 * t ^ (-(3 / 2) : ℝ) := by
+      rw [abs_mul, abs_mul, abs_mul, abs_div, abs_of_nonneg (Real.rpow_nonneg ht.le _),
+        abs_of_nonneg Real.pi_pos.le, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 8),
+        abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 4), Real.norm_eq_abs]
+      ring
+    _ ≤ (8 * Real.pi) * (M * t ^ (-(3 / 2) : ℝ)) + |c| / 4 * t ^ (-(3 / 2) : ℝ) :=
+      add_le_add (mul_le_mul_of_nonneg_left hS (by positivity)) le_rfl
+    _ = _ := by ring
+
+/-- Discarding norms below L and above H from the arithmetic primitive
+has a controlled loss, using the linear prefix bound in both tails. -/
+theorem abs_fourSquareDilationPrimitive_sub_grid_sum_le {a : ℕ → ℝ}
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ)))
+    {A : ℝ} (hA : 0 ≤ A)
+    (hprefix : ∀ X ≥ 1, (∑ n ∈ Finset.Icc 0 ⌊X⌋₊, |a n|) ≤ A * X)
+    {t L H : ℝ} (ht : 0 < t) (hL : 1 ≤ L) (hLH : L ≤ H) :
+    |fourSquareDilationPrimitive a t -
+      ∑ n ∈ Finset.Icc 0 ⌊H⌋₊, if L ≤ (n : ℝ) then
+        a n / fourSquareDilationScale n * fourSquareVolumePrimitive (fourSquareDilationScale n * t)
+        else 0| ≤ A * L * t + (3 / (4 * Real.pi ^ 2 * t)) * (3 * A / H ^ 3) := by
+  let d := fourSquareDilationScale
+  let g (n : ℕ) := a n / d n * fourSquareVolumePrimitive (d n * t)
+  let K := 3 / (4 * Real.pi ^ 2 * t)
+  have hK : 0 ≤ K := by dsimp [K]; positivity
+  have hsmall (n : ℕ) : ‖g n‖ ≤ |a n| * t := by
+    by_cases hn : d n = 0
+    · simp [g, hn]
+      positivity
+    · have hp : 0 < d n := lt_of_le_of_ne (fourSquareDilationScale_nonneg n) (Ne.symm hn)
+      dsimp only [g]
+      rw [norm_mul, Real.norm_eq_abs, Real.norm_eq_abs, abs_div, abs_of_nonneg hp.le]
+      calc
+        _ ≤ |a n| / d n * (d n * t) := mul_le_mul_of_nonneg_left
+          (abs_fourSquareVolumePrimitive_le_self (mul_pos hp ht)) (by positivity)
+        _ = _ := by field_simp [hn]
+  have hlarge (n : ℕ) : ‖g n‖ ≤ K * (|a n| / (n : ℝ) ^ (4 : ℕ)) := by
+    by_cases hn : n = 0
+    · simp [g, d, fourSquareDilationScale, hn]
+    · have hp : 0 < (n : ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)
+      have hd : 0 < d n := by dsimp [d, fourSquareDilationScale]; positivity
+      dsimp only [g]
+      rw [norm_mul, Real.norm_eq_abs, Real.norm_eq_abs, abs_div, abs_of_nonneg hd.le]
+      calc
+        _ ≤ |a n| / d n * (3 / (4 * (d n * t))) := mul_le_mul_of_nonneg_left
+          (abs_fourSquareVolumePrimitive_le_three_div (mul_pos hd ht)) (by positivity)
+        _ = _ := by
+          dsimp [d, fourSquareDilationScale, K]
+          field_simp [hp.ne', Real.pi_ne_zero, ht.ne']
+  have hsum : Summable (fun n ↦ ‖g n‖) :=
+    (hs.mul_left K).of_nonneg_of_le (fun _ ↦ norm_nonneg _) hlarge
+  let S : Finset ℕ := (Finset.Icc 0 ⌊H⌋₊).filter (fun n ↦ L ≤ (n : ℝ))
+  have hH : 1 ≤ H := hL.trans hLH
+  have hLo (N : ℕ) :
+      (∑ n ∈ Finset.range N, if (n : ℝ) < L then |a n| * t else 0) ≤ A * L * t := by
+    rw [← Finset.sum_filter, ← Finset.sum_mul]
+    apply mul_le_mul_of_nonneg_right _ ht.le
+    refine (Finset.sum_le_sum_of_subset_of_nonneg ?_ (fun _ _ _ ↦ abs_nonneg _)).trans (hprefix L hL)
+    intro n hn
+    exact Finset.mem_Icc.mpr ⟨Nat.zero_le _, (Nat.le_floor_iff (zero_le_one.trans hL)).mpr
+      (Finset.mem_filter.mp hn).2.le⟩
+  let b (n : ℕ) := if H < (n : ℝ) then |a n| / (n : ℝ) ^ (4 : ℕ) else 0
+  have hb₀ (n : ℕ) : 0 ≤ b n := by
+    unfold b
+    split <;> positivity
+  have hb : Summable b := hs.of_nonneg_of_le hb₀ fun n ↦ by
+    unfold b
+    split
+    · exact le_rfl
+    · positivity
+  have hHi (N : ℕ) : (∑ n ∈ Finset.range N, K * b n) ≤ K * (3 * A / H ^ 3) := by
+    rw [← Finset.mul_sum]
+    apply mul_le_mul_of_nonneg_left _ hK
+    exact (hb.sum_le_tsum (Finset.range N) fun n _ ↦ hb₀ n).trans
+      (tsum_div_pow_four_tail_le_of_linear_prefix (fun _ ↦ abs_nonneg _) hA hprefix hH)
+  have hpoint (n : ℕ) : (if n ∈ S then 0 else ‖g n‖) ≤
+      (if (n : ℝ) < L then |a n| * t else 0) + K * b n := by
+    have H₀ := hb₀ n
+    by_cases hn : n ∈ S
+    · rw [ite_eq_left hn]
+      positivity
+    · rw [ite_eq_right hn]
+      by_cases hl : (n : ℝ) < L
+      · rw [ite_eq_left hl]
+        exact (hsmall n).trans (le_add_of_nonneg_right (mul_nonneg hK H₀))
+      · have hh : H < (n : ℝ) := by
+          by_contra! hhh
+          apply hn
+          refine Finset.mem_filter.mpr ⟨?_, le_of_not_gt hl⟩
+          exact Finset.mem_Icc.mpr ⟨Nat.zero_le _, (Nat.le_floor_iff (zero_le_one.trans hH)).mpr hhh⟩
+        rw [ite_eq_right hl, zero_add]
+        dsimp only [b]
+        rw [ite_eq_left hh]
+        exact hlarge n
+  have hTail :
+      (∑' n : ℕ, if n ∈ S then 0 else ‖g n‖) ≤ A * L * t + K * (3 * A / H ^ 3) := by
+    apply Real.tsum_le_of_sum_range_le
+    · intro n
+      split <;> positivity
+    · intro N
+      refine (Finset.sum_le_sum (fun n _ ↦ hpoint n)).trans ?_
+      rw [Finset.sum_add_distrib]
+      exact add_le_add (hLo N) (hHi N)
+  change |(∑' n, g n) - ∑ n ∈ Finset.Icc 0 ⌊H⌋₊,
+    if L ≤ (n : ℝ) then g n else 0| ≤ _
+  rw [← Finset.sum_filter]
+  change |(∑' n, g n) - ∑ n ∈ S, g n| ≤ _
+  rw [← hsum.of_norm.sum_add_tsum_compl (s := S), add_sub_cancel_left, ← Real.norm_eq_abs]
+  refine (norm_tsum_le_tsum_norm (hsum.subtype _)).trans ?_
+  rw [_root_.tsum_subtype ((S : Set ℕ)ᶜ) (fun n ↦ ‖g n‖)]
+  refine le_trans (le_of_eq (tsum_congr fun n ↦ ?_)) hTail
+  by_cases hn : n ∈ S <;> simp [hn]
+
+/-- The upper curvature bound propagates lower bounds at the two endpoints
+through the interval, with the exact quadratic interpolation error. -/
+theorem lower_envelope_of_endpoint_curvature {f f' f'' : ℝ → ℝ} {a b x B K : ℝ}
+    (hx : x ∈ Icc a b) (hcont : ContinuousOn f (Icc a b))
+    (hderiv : ∀ t ∈ Ioo a b, HasDerivAt f (f' t) t)
+    (hcurv : ∀ t ∈ Ioo a b, HasDerivAt f' (f'' t) t)
+    (hbnd : ∀ t ∈ Ioo a b, f'' t ≤ K) (ha : B ≤ f a) (hb : B ≤ f b) :
+    B - K / 2 * ((x - a) * (b - x)) ≤ f x := by
+  rcases eq_or_lt_of_le (hx.1.trans hx.2) with hab | hab
+  · have hxa : x = a := le_antisymm (hx.2.trans_eq hab.symm) hx.1
+    simpa [hxa] using ha
+  let g (t : ℝ) := f t - K / 2 * t ^ 2
+  let g' (t : ℝ) := f' t - K * t
+  let g'' (t : ℝ) := f'' t - K
+  have hconc : ConcaveOn ℝ (Icc a b) g := by
+    apply concaveOn_of_hasDerivWithinAt2_nonpos (f' := g') (f'' := g'') (convex_Icc a b)
+    · exact hcont.sub ((continuous_const.mul (continuous_id.pow 2)).continuousOn)
+    · rw [interior_Icc]
+      intro t ht
+      have hd := (hderiv t ht).sub (((hasDerivAt_id t).pow 2).const_mul (K / 2))
+      convert hd.hasDerivWithinAt using 1
+      · ext y
+        simp [g, Pi.sub_apply, Pi.pow_apply]
+      · simp [g']
+        ring
+    · rw [interior_Icc]
+      intro t ht
+      have hd := (hcurv t ht).sub ((hasDerivAt_id t).const_mul K)
+      convert hd.hasDerivWithinAt using 1
+      · ext y
+        simp [g', Pi.sub_apply]
+      · simp [g'']
+    · rw [interior_Icc]
+      exact fun t ht ↦ sub_nonpos.mpr (hbnd t ht)
+  let u := (b - x) / (b - a)
+  let v := (x - a) / (b - a)
+  have hd : 0 < b - a := sub_pos.mpr hab
+  have hu : 0 ≤ u := div_nonneg (sub_nonneg.mpr hx.2) hd.le
+  have hv : 0 ≤ v := div_nonneg (sub_nonneg.mpr hx.1) hd.le
+  have huv : u + v = 1 := by
+    dsimp [u, v]
+    field_simp [hd.ne']
+    ring
+  have hloc : u * a + v * b = x := by
+    dsimp [u, v]
+    field_simp [hd.ne']
+    ring
+  have hquad : u * a ^ 2 + v * b ^ 2 - x ^ 2 = (x - a) * (b - x) := by
+    dsimp [u, v]
+    field_simp [hd.ne']
+    ring
+  have H := hconc.2 (left_mem_Icc.mpr hab.le) (right_mem_Icc.mpr hab.le) hu hv huv
+  simp only [smul_eq_mul, hloc, g] at H
+  have habB : B ≤ u * f a + v * f b := by
+    calc
+      B = u * B + v * B := by rw [← add_mul, huv, one_mul]
+      _ ≤ u * f a + v * f b := add_le_add (mul_le_mul_of_nonneg_left ha hu)
+        (mul_le_mul_of_nonneg_left hb hv)
+  have hq := congrArg (fun y : ℝ ↦ K / 2 * y) hquad
+  linarith
+
+/-- The short-interval prime hypothesis supplies primes on both sides of
+each sufficiently large real scale, with exactly the same gap exponent. -/
+theorem primeBracket_of_shortInterval
+    (hshort : ∀ᶠ Y : ℝ in atTop, ∃ P : ℕ, P.Prime ∧
+      Y - Y ^ (21 / 40 : ℝ) ≤ (P : ℝ) ∧ (P : ℝ) ≤ Y) :
+    ∀ᶠ Y : ℝ in atTop, ∃ P Q : ℕ, P.Prime ∧ Q.Prime ∧
+      Y / 2 ≤ (P : ℝ) ∧ (P : ℝ) ≤ Y ∧ Y ≤ (Q : ℝ) ∧ (Q : ℝ) ≤ 2 * Y ∧
+      (Q : ℝ) - (P : ℝ) ≤ 3 * Y ^ (21 / 40 : ℝ) := by
+  let k : ℝ := 21 / 40
+  have hsmall : ∀ᶠ Y : ℝ in atTop, Y ^ k ≤ Y / 2 := by
+    have H := (tendsto_rpow_neg_atTop (y := 1 - k) (by norm_num [k])).eventually
+      (Iio_mem_nhds (show (0 : ℝ) < 1 / 2 by norm_num))
+    filter_upwards [H, eventually_ge_atTop (1 : ℝ)] with Y hY hm
+    have hpos : 0 < Y := zero_lt_one.trans_le hm
+    change Y ^ (-(1 - k)) < 1 / 2 at hY
+    rw [show -(1 - k) = k - 1 by ring, Real.rpow_sub hpos, Real.rpow_one] at hY
+    linarith [(div_lt_iff₀ hpos).mp hY]
+  have hshift : Tendsto (fun Y : ℝ ↦ Y + 2 * Y ^ k) atTop atTop := by
+    apply tendsto_atTop.mpr
+    intro N
+    filter_upwards [eventually_ge_atTop N, eventually_ge_atTop (0 : ℝ)] with Y hY hY₀
+    exact hY.trans (le_add_of_nonneg_right (by positivity))
+  filter_upwards [hshort, hshift.eventually hshort, hsmall, eventually_ge_atTop (1 : ℝ)]
+    with Y hY hY' hs hy
+  obtain ⟨P, hP, hP₀, hP₁⟩ := hY
+  obtain ⟨Q, hQ, hQ₀, hQ₁⟩ := hY'
+  have hy₀ : 0 ≤ Y := zero_le_one.trans hy
+  have hY₂ : Y + 2 * Y ^ k ≤ 2 * Y := by linarith
+  have hYpow : (Y + 2 * Y ^ k) ^ k ≤ 2 * Y ^ k := by
+    calc
+      _ ≤ (2 * Y) ^ k := Real.rpow_le_rpow (by positivity) hY₂ (by norm_num [k])
+      _ = 2 ^ k * Y ^ k := Real.mul_rpow (by norm_num) hy₀
+      _ ≤ _ := mul_le_mul_of_nonneg_right (by
+        calc
+          (2 : ℝ) ^ k ≤ 2 ^ (1 : ℝ) :=
+            Real.rpow_le_rpow_of_exponent_le (by norm_num) (by norm_num [k])
+          _ = 2 := Real.rpow_one 2) (by positivity)
+  change Y - Y ^ k ≤ (P : ℝ) at hP₀
+  change Y + 2 * Y ^ k - (Y + 2 * Y ^ k) ^ k ≤ (Q : ℝ) at hQ₀
+  change (Q : ℝ) ≤ Y + 2 * Y ^ k at hQ₁
+  exact ⟨P, Q, hP, hQ, by linarith, hP₁, by linarith, hQ₁.trans hY₂, by linarith⟩
+
+private theorem grid_endpoint_weight_le {Y q d : ℝ} (hY : 0 < Y) (hq : Y / 2 ≤ q)
+    (hd₁ : -(3 / 2) ≤ d) (hd₂ : d ≤ 0) : q ^ d ≤ 4 * Y ^ d := by
+  have hY' : 0 < Y / 2 := by positivity
+  calc
+    q ^ d ≤ (Y / 2) ^ d := Real.rpow_le_rpow_of_nonpos hY' hq hd₂
+    _ = Y ^ d * (2 : ℝ) ^ (-d) := by
+      rw [Real.div_rpow hY.le (by norm_num), Real.rpow_neg (by norm_num : (0 : ℝ) ≤ 2), div_eq_mul_inv]
+    _ ≤ _ := by
+      rw [mul_comm (Y ^ d)]
+      exact mul_le_mul_of_nonneg_right (by
+        calc
+          (2 : ℝ) ^ (-d) ≤ 2 ^ (2 : ℝ) :=
+            Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith)
+          _ = 4 := by norm_num) (by positivity)
+
+private theorem inv_sq_gap_le {p Y q : ℝ} (hY : 0 < Y)
+    (hp₀ : Y / 2 ≤ p) (hp₁ : p ≤ Y) (hq₀ : Y ≤ q) (hq₁ : q ≤ 2 * Y)
+    (hgap : q - p ≤ 3 * Y ^ (21 / 40 : ℝ)) :
+    1 / p ^ 2 - 1 / q ^ 2 ≤ 36 * Y ^ (-(99 / 40) : ℝ) := by
+  have hp : 0 < p := (by positivity : 0 < Y / 2).trans_le hp₀
+  have hq : 0 < q := hY.trans_le hq₀
+  have hsum : p + q ≤ 3 * Y := by linarith
+  have hd₁ : Y ^ 2 / 4 ≤ p ^ 2 := by
+    have := pow_le_pow_left₀ (show 0 ≤ Y / 2 by positivity) hp₀ 2
+    nlinarith
+  have hd₂ : Y ^ 2 ≤ q ^ 2 := pow_le_pow_left₀ hY.le hq₀ 2
+  have hden : Y ^ 4 / 4 ≤ p ^ 2 * q ^ 2 := by
+    have := mul_le_mul hd₁ hd₂ (sq_nonneg Y) (sq_nonneg p)
+    nlinarith
+  have hnum : (q - p) * (p + q) ≤ (3 * Y ^ (21 / 40 : ℝ)) * (3 * Y) :=
+    mul_le_mul hgap hsum (by positivity) (by positivity)
+  have he : Y ^ (-(99 / 40) : ℝ) = Y ^ (21 / 40 : ℝ) * Y / Y ^ 4 := by
+    calc
+      _ = Y ^ (21 / 40 + 1 - 4 : ℝ) := by congr 1; norm_num
+      _ = _ := by
+        rw [Real.rpow_sub hY, Real.rpow_add hY, Real.rpow_one]
+        norm_num
+  calc
+    _ = ((q - p) * (p + q)) / (p ^ 2 * q ^ 2) := by field_simp [hp.ne', hq.ne']; ring
+    _ ≤ ((3 * Y ^ (21 / 40 : ℝ)) * (3 * Y)) / (p ^ 2 * q ^ 2) :=
+      div_le_div_of_nonneg_right hnum (by positivity)
+    _ ≤ ((3 * Y ^ (21 / 40 : ℝ)) * (3 * Y)) / (Y ^ 4 / 4) :=
+      div_le_div_of_nonneg_left (by positivity) (by positivity) hden
+    _ = _ := by rw [he]; ring
+
+private theorem inv_sq_curvature_le {Y q s : ℝ} (hY : 0 < Y)
+    (hq₀ : Y ≤ q) (hq₁ : q ≤ 2 * Y) (hs : 1 / q ^ 2 ≤ s) :
+    s ^ (-(3 / 2) : ℝ) ≤ 8 * Y ^ 3 := by
+  have hq : 0 < q := hY.trans_le hq₀
+  have he : (1 / q ^ 2) ^ (-(3 / 2) : ℝ) = q ^ 3 := by
+    rw [one_div, ← Real.rpow_two, ← Real.rpow_neg hq.le,
+      ← Real.rpow_mul hq.le, show -(2 : ℝ) * -(3 / 2) = 3 by norm_num]
+    norm_num
+  calc
+    _ ≤ (1 / q ^ 2) ^ (-(3 / 2) : ℝ) :=
+      Real.rpow_le_rpow_of_nonpos (by positivity) hs (by norm_num)
+    _ = q ^ 3 := he
+    _ ≤ (2 * Y) ^ 3 := pow_le_pow_left₀ hq.le hq₁ 3
+    _ = _ := by ring
+
+/-- A lower bound on a bracketed reciprocal-square grid extends to all small
+positive arguments when the curvature is at most a constant times
+the inverse three-halves power of the argument. -/
+theorem eventually_lower_of_bracketedGrid
+    {f f' f'' : ℝ → ℝ} {M : ℝ} {index : ℕ → Prop} (hM : 0 ≤ M)
+    (hcont : ContinuousOn f (Ioi 0))
+    (hderiv : ∀ t > 0, HasDerivAt f (f' t) t)
+    (hderiv₂ : ∀ t > 0, HasDerivAt f' (f'' t) t)
+    (hcurv : ∀ t > 0, f'' t ≤ M * t ^ (-(3 / 2) : ℝ))
+    (hbracket : ∀ᶠ Y : ℝ in atTop, ∃ P Q : ℕ, index P ∧ index Q ∧
+      Y / 2 ≤ (P : ℝ) ∧ (P : ℝ) ≤ Y ∧ Y ≤ (Q : ℝ) ∧ (Q : ℝ) ≤ 2 * Y ∧
+      (Q : ℝ) - (P : ℝ) ≤ 3 * Y ^ (21 / 40 : ℝ))
+    (hgrid : ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ P : ℕ in atTop,
+      index P → -K * (P : ℝ) ^ (-(3 / 2) + 2 * ε) ≤ f (1 / (P : ℝ) ^ 2)) :
+    ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ t : ℝ in 𝓝[>] 0,
+      -K * t ^ (3 / 4 - ε) ≤ f t := by
+  intro ε hε
+  let e := min ε (1 / 4)
+  have he : 0 < e := lt_min hε (by norm_num)
+  have he' : e ≤ 1 / 4 := min_le_right _ _
+  let d : ℝ := -(3 / 2) + 2 * e
+  have hd₁ : -(3 / 2) ≤ d := by dsimp [d]; linarith
+  have hd₂ : d ≤ 0 := by dsimp [d]; linarith
+  obtain ⟨K, hK, hKgrid⟩ := hgrid e he
+  obtain ⟨P₀, hP₀⟩ := eventually_atTop.mp hKgrid
+  have hYev : ∀ᶠ Y : ℝ in atTop, -(4 * K + 1296 * M) * Y ^ (-(3 / 2) + 2 * ε) ≤
+      f (1 / Y ^ 2) := by
+    filter_upwards [hbracket, eventually_ge_atTop (1 : ℝ),
+      eventually_ge_atTop (2 * (P₀ : ℝ))] with Y hY hy hy₀
+    obtain ⟨P, Q, hP, hQ, hPlo, hPhi, hQlo, hQhi, hgap⟩ := hY
+    have hY₀ : 0 < Y := zero_lt_one.trans_le hy
+    have hPn : P₀ ≤ P := by exact_mod_cast (show (P₀ : ℝ) ≤ (P : ℝ) by linarith)
+    have hQn : P₀ ≤ Q := by
+      exact_mod_cast ((show (P₀ : ℝ) ≤ (P : ℝ) by exact_mod_cast hPn).trans (hPhi.trans hQlo))
+    let a : ℝ := 1 / (Q : ℝ) ^ 2
+    let b : ℝ := 1 / (P : ℝ) ^ 2
+    let x : ℝ := 1 / Y ^ 2
+    have ha : 0 < a := by
+      dsimp [a]
+      exact div_pos zero_lt_one (pow_pos (hY₀.trans_le hQlo) 2)
+    have hPx : 0 < (P : ℝ) := (by positivity : 0 < Y / 2).trans_le hPlo
+    have hax : a ≤ x := one_div_le_one_div_of_le (pow_pos hY₀ 2) (pow_le_pow_left₀ hY₀.le hQlo 2)
+    have hxb : x ≤ b := one_div_le_one_div_of_le (pow_pos hPx 2) (pow_le_pow_left₀ hPx.le hPhi 2)
+    have ha' : -4 * K * Y ^ d ≤ f a := by
+      refine le_trans ?_ (hP₀ Q hQn hQ)
+      have := mul_le_mul_of_nonpos_left
+        (grid_endpoint_weight_le hY₀ (show Y / 2 ≤ (Q : ℝ) by linarith) hd₁ hd₂) (neg_nonpos.mpr hK)
+      linarith
+    have hb' : -4 * K * Y ^ d ≤ f b := by
+      refine le_trans ?_ (hP₀ P hPn hP)
+      have := mul_le_mul_of_nonpos_left
+        (grid_endpoint_weight_le hY₀ hPlo hd₁ hd₂) (neg_nonpos.mpr hK)
+      linarith
+    have hU := lower_envelope_of_endpoint_curvature
+      (f := f) (f' := f') (f'' := f'') (K := 8 * M * Y ^ 3) (x := x)
+      ⟨hax, hxb⟩ (hcont.mono (fun _ ht ↦ ha.trans_le ht.1))
+      (fun s hs ↦ hderiv s (ha.trans hs.1)) (fun s hs ↦ hderiv₂ s (ha.trans hs.1))
+      (fun s hs ↦ (hcurv s (ha.trans hs.1)).trans (by
+        have := mul_le_mul_of_nonneg_left (inv_sq_curvature_le hY₀ hQlo hQhi hs.1.le) hM
+        linarith))
+      ha' hb'
+    have hL : b - a ≤ 36 * Y ^ (-(99 / 40) : ℝ) := inv_sq_gap_le hY₀ hPlo hPhi hQlo hQhi hgap
+    have hLsq := (sq_le_sq₀ (sub_nonneg.mpr (hax.trans hxb))
+      (by positivity : 0 ≤ 36 * Y ^ (-(99 / 40) : ℝ))).mpr hL
+    have hprod : (x - a) * (b - x) ≤ (36 * Y ^ (-(99 / 40) : ℝ)) ^ 2 / 4 := by
+      nlinarith [sq_nonneg ((x - a) - (b - x))]
+    have hpow : Y ^ 3 * (Y ^ (-(99 / 40) : ℝ)) ^ 2 = Y ^ (-(39 / 20) : ℝ) := by
+      rw [← Real.rpow_two, ← Real.rpow_mul hY₀.le, show -(99 / 40 : ℝ) * 2 = -(99 / 20) by norm_num]
+      rw [← Real.rpow_natCast Y 3, ← Real.rpow_add hY₀]
+      congr 1
+      norm_num
+    have her : (8 * M * Y ^ 3) / 2 * ((x - a) * (b - x)) ≤ 1296 * M * Y ^ d := by
+      calc
+        _ ≤ (8 * M * Y ^ 3) / 2 * ((36 * Y ^ (-(99 / 40) : ℝ)) ^ 2 / 4) :=
+          mul_le_mul_of_nonneg_left hprod (by positivity)
+        _ = 1296 * M * (Y ^ 3 * (Y ^ (-(99 / 40) : ℝ)) ^ 2) := by ring
+        _ = 1296 * M * Y ^ (-(39 / 20) : ℝ) := by rw [hpow]
+        _ ≤ _ := mul_le_mul_of_nonneg_left
+          (Real.rpow_le_rpow_of_exponent_le hy (by linarith)) (by positivity)
+    have hge : -(4 * K + 1296 * M) * Y ^ d ≤ f x := by linarith
+    refine le_trans ?_ hge
+    exact mul_le_mul_of_nonpos_left (Real.rpow_le_rpow_of_exponent_le hy
+      (by dsimp [d]; linarith [min_le_left ε (1 / 4 : ℝ)])) (neg_nonpos.mpr (by positivity))
+  refine ⟨4 * K + 1296 * M, by positivity, ?_⟩
+  have htend : Tendsto (fun t : ℝ ↦ t ^ (-(1 / 2) : ℝ)) (𝓝[>] 0) atTop :=
+    tendsto_rpow_neg_nhdsGT_zero (by norm_num)
+  filter_upwards [htend.eventually hYev, self_mem_nhdsWithin] with t ht ht₀
+  have hp : 0 < t := ht₀
+  have heq : 1 / (t ^ (-(1 / 2) : ℝ)) ^ 2 = t := by
+    rw [one_div, ← Real.rpow_two, ← Real.rpow_mul hp.le,
+      show -(1 / 2 : ℝ) * 2 = -1 by norm_num, Real.rpow_neg_one, inv_inv]
+  rw [← Real.rpow_mul hp.le, show -(1 / 2 : ℝ) * (-(3 / 2) + 2 * ε) = 3 / 4 - ε by ring,
+    heq] at ht
+  exact ht
+
+/-- The floor and its successor bracket every sufficiently large
+real scale and have unit gap. -/
+theorem integerBracket :
+    ∀ᶠ Y : ℝ in atTop, ∃ P Q : ℕ, True ∧ True ∧
+      Y / 2 ≤ (P : ℝ) ∧ (P : ℝ) ≤ Y ∧ Y ≤ (Q : ℝ) ∧ (Q : ℝ) ≤ 2 * Y ∧
+      (Q : ℝ) - (P : ℝ) ≤ 3 * Y ^ (21 / 40 : ℝ) := by
+  filter_upwards [eventually_ge_atTop (2 : ℝ)] with Y hY
+  have hY₀ : 0 ≤ Y := by linarith
+  have hfloor : (⌊Y⌋₊ : ℝ) ≤ Y := Nat.floor_le hY₀
+  have hnext : Y < (⌊Y⌋₊ : ℝ) + 1 := Nat.lt_floor_add_one Y
+  refine ⟨⌊Y⌋₊, ⌊Y⌋₊ + 1, trivial, trivial, by linarith, hfloor, ?_, ?_, ?_⟩
+  · simpa only [Nat.cast_add, Nat.cast_one] using hnext.le
+  · rw [Nat.cast_add, Nat.cast_one]
+    linarith
+  · rw [Nat.cast_add, Nat.cast_one, add_sub_cancel_left]
+    have hpow : 1 ≤ Y ^ (21 / 40 : ℝ) :=
+      Real.one_le_rpow (by linarith) (by norm_num)
+    linarith
+
+/-- An eventual lower bound on the reciprocal-square integer grid
+propagates to every sufficiently small positive argument. -/
+theorem eventually_lower_of_integerGrid
+    {f f' f'' : ℝ → ℝ} {M : ℝ} (hM : 0 ≤ M)
+    (hcont : ContinuousOn f (Ioi 0))
+    (hderiv : ∀ t > 0, HasDerivAt f (f' t) t)
+    (hderiv₂ : ∀ t > 0, HasDerivAt f' (f'' t) t)
+    (hcurv : ∀ t > 0, f'' t ≤ M * t ^ (-(3 / 2) : ℝ))
+    (hgrid : ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ P : ℕ in atTop,
+      -K * (P : ℝ) ^ (-(3 / 2) + 2 * ε) ≤ f (1 / (P : ℝ) ^ 2)) :
+    ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ t : ℝ in 𝓝[>] 0,
+      -K * t ^ (3 / 4 - ε) ≤ f t := by
+  apply eventually_lower_of_bracketedGrid (index := fun _ ↦ True) hM hcont hderiv hderiv₂
+    hcurv integerBracket
+  intro ε hε
+  obtain ⟨K, hK, h⟩ := hgrid ε hε
+  exact ⟨K, hK, h.mono (fun _ bound _ ↦ bound)⟩
+
+/-- A lower bound on the reciprocal-square prime grid extends to all small
+positive arguments when the curvature is at most a constant times
+the inverse three-halves power of the argument. -/
+theorem eventually_lower_of_primeGrid
+    {f f' f'' : ℝ → ℝ} {M : ℝ} (hM : 0 ≤ M)
+    (hcont : ContinuousOn f (Ioi 0))
+    (hderiv : ∀ t > 0, HasDerivAt f (f' t) t)
+    (hderiv₂ : ∀ t > 0, HasDerivAt f' (f'' t) t)
+    (hcurv : ∀ t > 0, f'' t ≤ M * t ^ (-(3 / 2) : ℝ))
+    (hshort : ∀ᶠ Y : ℝ in atTop, ∃ P : ℕ, P.Prime ∧
+      Y - Y ^ (21 / 40 : ℝ) ≤ (P : ℝ) ∧ (P : ℝ) ≤ Y)
+    (hgrid : ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ P : ℕ in atTop,
+      P.Prime → -K * (P : ℝ) ^ (-(3 / 2) + 2 * ε) ≤ f (1 / (P : ℝ) ^ 2)) :
+    ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ t : ℝ in 𝓝[>] 0,
+      -K * t ^ (3 / 4 - ε) ≤ f t :=
+  eventually_lower_of_bracketedGrid hM hcont hderiv hderiv₂ hcurv
+    (primeBracket_of_shortInterval hshort) hgrid
+
+/-- The finite prime-grid sum in the four-square reconstruction. -/
+noncomputable def fourSquareFinitePrimeGrid (χ : U𝔽) (P : ℕ) : ℝ :=
+  (8 / Real.pi) * ∑ p ∈ Finset.Icc 1 ⌊(P : ℝ) ^ (7 / 6 : ℝ)⌋₊,
+    if p.Prime ∧ (P : ℝ) ^ (1 / 2 : ℝ) ≤ p then
+      (fourSquarePrimeNormHeckeCoefficient χ p).re / (p : ℝ) ^ 2 *
+        fourSquareVolumePrimitive (Real.pi * ((p : ℝ) / P) ^ 2)
+    else 0
+
+/-- The finite prime-window lower bound at scales in the chosen index set. -/
+def HasFourSquareGridBoundOn (χ : U𝔽) (index : ℕ → Prop) : Prop :=
+  ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∃ P₀ : ℕ, ∀ P : ℕ, P₀ ≤ P → index P →
+    fourSquarePrimitivePoleConstant χ / (P : ℝ) - K * (P : ℝ) ^ (-(3 / 2) + 2 * ε) ≤
+      fourSquareFinitePrimeGrid χ P
+
+/-- Arithmetic input for Masullo (12.5.1.4), p. 520, at rational prime
+scales. The finite prime window has the one-sided critical error. -/
+def HasFourSquarePrimeGridBound (χ : U𝔽) : Prop :=
+  HasFourSquareGridBoundOn χ Nat.Prime
+
+/-- The arithmetic bound on the same finite prime window at integer
+scales. The integer grid admits elementary bracketing. -/
+def HasFourSquareIntegerGridBound (χ : U𝔽) : Prop :=
+  HasFourSquareGridBoundOn χ (fun _ ↦ True)
+
+private theorem fourSquareFinitePrimeGrid_eq_window (χ : U𝔽) {P : ℕ} (hP : 1 ≤ P) :
+    fourSquareFinitePrimeGrid χ P =
+      8 * ∑ n ∈ Finset.Icc 0 ⌊(P : ℝ) ^ (7 / 6 : ℝ)⌋₊,
+        if (P : ℝ) ^ (1 / 2 : ℝ) ≤ (n : ℝ) then
+          (fourSquarePrimeNormHeckeCoefficient χ n).re / fourSquareDilationScale n *
+            fourSquareVolumePrimitive (fourSquareDilationScale n * (1 / (P : ℝ) ^ 2))
+        else 0 := by
+  let L : ℝ := (P : ℝ) ^ (1 / 2 : ℝ)
+  let H : ℝ := (P : ℝ) ^ (7 / 6 : ℝ)
+  have hP' : (1 : ℝ) ≤ P := by exact_mod_cast hP
+  have hp : (0 : ℝ) < P := zero_lt_one.trans_le hP'
+  have hL : 0 < L := by dsimp [L]; positivity
+  have hS : Finset.Icc 0 ⌊H⌋₊ = insert 0 (Finset.Icc 1 ⌊H⌋₊) := by
+    ext n
+    simp only [Finset.mem_Icc, Finset.mem_insert, Nat.zero_le, true_and]
+    omega
+  unfold fourSquareFinitePrimeGrid
+  change _ = 8 * ∑ n ∈ Finset.Icc 0 ⌊H⌋₊, if L ≤ (n : ℝ) then _ else 0
+  rw [hS, Finset.sum_insert (by simp)]
+  simp only [Nat.cast_zero, ite_eq_right (not_le_of_gt hL), zero_add, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun n hn ↦ ?_
+  by_cases hn' : n.Prime
+  · by_cases hLn : L ≤ (n : ℝ)
+    · have hpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn'.pos
+      rw [ite_eq_left (show n.Prime ∧ L ≤ (n : ℝ) from ⟨hn', hLn⟩),
+        ite_eq_left hLn, fourSquareDilationScale]
+      rw [show Real.pi * ((n : ℝ) / P) ^ 2 =
+        Real.pi * (n : ℝ) ^ 2 * (1 / (P : ℝ) ^ 2) by
+          rw [div_pow]; ring]
+      field_simp [Real.pi_ne_zero, hpos.ne']
+    · rw [ite_eq_right (show ¬(n.Prime ∧ L ≤ (n : ℝ)) from fun h ↦ hLn h.2),
+        ite_eq_right hLn]
+      simp
+  · rw [ite_eq_right (show ¬(n.Prime ∧ L ≤ (n : ℝ)) from fun h ↦ hn' h.1)]
+    simp [fourSquarePrimeNormHeckeCoefficient, hn']
+
+/-- The gap between the full compensated value and the finite prime
+window is of order P to the power minus three halves. -/
+theorem fourSquarePrimeGrid_cutoff_error (χ : U𝔽) :
+    ∃ B ≥ (0 : ℝ), ∀ P : ℕ, 1 ≤ P →
+      |fourSquareCompensatedPrimePrimitive χ (1 / (P : ℝ) ^ 2) -
+        (fourSquareFinitePrimeGrid χ P - fourSquarePrimitivePoleConstant χ / (P : ℝ))| ≤
+          B * (P : ℝ) ^ (-(3 / 2) : ℝ) := by
+  let A : ℝ := 2 * (Module.finrank ℚ F : ℝ) * (Real.log 4 + 4)
+  have hA : 0 ≤ A := by dsimp [A]; positivity
+  let a (n : ℕ) := (fourSquarePrimeNormHeckeCoefficient χ n).re
+  have hprefix (X : ℝ) (hX : 1 ≤ X) : (∑ n ∈ Finset.Icc 0 ⌊X⌋₊, |a n|) ≤ A * X :=
+    sum_Icc_floor_le_of_vonMangoldt_bound (by positivity)
+      (abs_fourSquarePrimeNormHeckeCoefficient_re_le χ) hX
+  refine ⟨8 * (A + 9 * A / (4 * Real.pi ^ 2)), by positivity, fun P hP ↦ ?_⟩
+  have hP' : (1 : ℝ) ≤ P := by exact_mod_cast hP
+  have hp : (0 : ℝ) < P := zero_lt_one.trans_le hP'
+  let t : ℝ := 1 / (P : ℝ) ^ 2
+  let L : ℝ := (P : ℝ) ^ (1 / 2 : ℝ)
+  let H : ℝ := (P : ℝ) ^ (7 / 6 : ℝ)
+  let c := fourSquarePrimitivePoleConstant χ
+  have ht : 0 < t := by dsimp [t]; positivity
+  have hL : 1 ≤ L := Real.one_le_rpow hP' (by norm_num)
+  have hLH : L ≤ H := Real.rpow_le_rpow_of_exponent_le hP' (by norm_num)
+  have h := abs_fourSquareDilationPrimitive_sub_grid_sum_le
+    (summable_fourSquarePrimeNormHeckeCoefficient_abs_div_pow_four χ) hA hprefix ht hL hLH
+  have hs : Real.sqrt t = 1 / (P : ℝ) := by
+    dsimp [t]
+    rw [Real.sqrt_div zero_le_one, Real.sqrt_one, Real.sqrt_sq hp.le]
+  have hLt : L * t = (P : ℝ) ^ (-(3 / 2) : ℝ) := by
+    dsimp [L, t]
+    rw [mul_one_div, ← Real.rpow_two, ← Real.rpow_sub hp]
+    congr 1
+    norm_num
+  have hHt : t * H ^ 3 = (P : ℝ) ^ (3 / 2 : ℝ) := by
+    dsimp [H, t]
+    rw [one_div_mul_eq_div, ← Real.rpow_two (P : ℝ), ← Real.rpow_natCast _ 3,
+      ← Real.rpow_mul hp.le, ← Real.rpow_sub hp]
+    congr 1
+    norm_num
+  have hT : A * L * t + (3 / (4 * Real.pi ^ 2 * t)) * (3 * A / H ^ 3) =
+      (A + 9 * A / (4 * Real.pi ^ 2)) * (P : ℝ) ^ (-(3 / 2) : ℝ) := by
+    have hInv : (P : ℝ) ^ (-(3 / 2) : ℝ) = (t * H ^ 3)⁻¹ := by
+      rw [Real.rpow_neg hp.le, hHt]
+    have hH₀ : 0 < H := by dsimp [H]; positivity
+    rw [mul_assoc A, hLt, hInv]
+    field_simp [ht.ne', hH₀.ne', Real.pi_ne_zero] <;> ring
+  change |fourSquareCompensatedPrimePrimitive χ t - (fourSquareFinitePrimeGrid χ P - c / P)| ≤ _
+  rw [fourSquareCompensatedPrimePrimitive_eq_centeredDilation χ ht, hs,
+    fourSquareFinitePrimeGrid_eq_window χ hP]
+  have hc : c * (1 / (P : ℝ)) = c / P := mul_one_div _ _
+  rw [hc, sub_sub_sub_cancel_right, ← mul_sub, abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 8)]
+  simpa only [mul_assoc] using
+    mul_le_mul_of_nonneg_left (h.trans_eq hT) (show (0 : ℝ) ≤ 8 by norm_num)
+
+/-- A finite-window bound on a bracketed grid yields the exact
+negative-part integrability hypothesis for zero exclusion. -/
+private theorem hasFourSquarePrimeNegativePartBound_of_bracketedGrid
+    (χ : U𝔽) {index : ℕ → Prop} (hgrid : HasFourSquareGridBoundOn χ index)
+    (hbracket : ∀ᶠ Y : ℝ in atTop, ∃ P Q : ℕ, index P ∧ index Q ∧
+      Y / 2 ≤ (P : ℝ) ∧ (P : ℝ) ≤ Y ∧ Y ≤ (Q : ℝ) ∧ (Q : ℝ) ≤ 2 * Y ∧
+      (Q : ℝ) - (P : ℝ) ≤ 3 * Y ^ (21 / 40 : ℝ)) :
+    HasFourSquarePrimeNegativePartBound χ := by
+  obtain ⟨B, hB, hcurv⟩ := fourSquareCompensatedPrimePrimitive_secondDeriv_bound χ
+  obtain ⟨E, hE, herror⟩ := fourSquarePrimeGrid_cutoff_error χ
+  let f := fourSquareCompensatedPrimePrimitive χ
+  have hf (t : ℝ) (ht : 0 < t) : HasDerivAt f (deriv f t) t :=
+    (differentiableAt_fourSquareCompensatedPrimePrimitive χ ht).hasDerivAt
+  have hF (t : ℝ) (ht : 0 < t) : HasDerivAt (deriv f) (deriv (deriv f) t) t := by
+    have H := hasDerivAt_deriv_fourSquareCompensatedPrimePrimitive χ ht
+    change HasDerivAt (deriv f) (deriv (deriv f) t) t
+    rw [H.deriv]
+    exact H
+  apply hasFourSquarePrimeNegativePartBound_of_eventually_lower χ
+  apply eventually_lower_of_bracketedGrid hB
+    (fun t ht ↦ (hf t ht).continuousAt.continuousWithinAt) hf hF
+    (fun t ht ↦ (le_abs_self _).trans (hcurv t ht)) hbracket
+  intro ε hε
+  obtain ⟨K, hK, P₀, hP₀⟩ := hgrid ε hε
+  refine ⟨E + K, by positivity, ?_⟩
+  filter_upwards [eventually_ge_atTop (max 1 P₀)] with P hP hp
+  have hP₁ : 1 ≤ P := (le_max_left _ _).trans hP
+  have hr : (1 : ℝ) ≤ P := by exact_mod_cast hP₁
+  have hEP : E * (P : ℝ) ^ (-(3 / 2) : ℝ) ≤ E * (P : ℝ) ^ (-(3 / 2) + 2 * ε) :=
+    mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hr (by linarith)) hE
+  have hlow := hP₀ P ((le_max_right _ _).trans hP) hp
+  have hcut := (abs_le.mp (herror P hP₁)).1
+  change -(E + K) * (P : ℝ) ^ (-(3 / 2) + 2 * ε) ≤
+    fourSquareCompensatedPrimePrimitive χ (1 / (P : ℝ) ^ 2)
+  linarith
+
+
+/-- The prime grid gives the negative-part condition under the
+short-interval prime hypothesis of Baker–Harman–Pintz, Theorem 1, p. 532
+(https://doi.org/10.1112/plms/83.3.532). -/
+theorem hasFourSquarePrimeNegativePartBound_of_primeGrid
+    (χ : U𝔽) (hgrid : HasFourSquarePrimeGridBound χ)
+    (hshort : ∀ᶠ Y : ℝ in atTop, ∃ P : ℕ, P.Prime ∧
+      Y - Y ^ (21 / 40 : ℝ) ≤ (P : ℝ) ∧ (P : ℝ) ≤ Y) :
+    HasFourSquarePrimeNegativePartBound χ :=
+  hasFourSquarePrimeNegativePartBound_of_bracketedGrid χ hgrid (primeBracket_of_shortInterval hshort)
+
+/-- The integer grid gives the negative-part condition by floor and
+successor bracketing. -/
+theorem hasFourSquarePrimeNegativePartBound_of_integerGrid
+    (χ : U𝔽) (hgrid : HasFourSquareIntegerGridBound χ) : HasFourSquarePrimeNegativePartBound χ :=
+  hasFourSquarePrimeNegativePartBound_of_bracketedGrid χ hgrid integerBracket
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+/-- Masullo, Theorem 12.5.1.1 and (12.5.1.4), pp. 519–520.
+The finite prime-window inequality on the integer scale grid suffices
+for the exterior-zero cancellation in the trace formula. -/
+theorem traceFormula_exteriorZeros_of_fourSquareIntegerGrid
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport (IdeleClassGroup (𝓞 F) F))
+    (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0) {α : ℝ} (hα : 0 < α)
+    (hbound : ∀ χ : U𝔽, (∀ t, χ (τ t) = 1) → HasFourSquareIntegerGridBound χ) :
+    let Z := {z : {χ : U𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.1.val) univ z.2 ∧
+        α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.val.1.val) univ z.val.2 : ℂ) *
+        modulatedFourierMellin (continuousIdeleClassNorm F) univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩
+          (ideleClassTamagawaMeasure F) φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 :=
+  traceFormula_exteriorZeros_of_fourSquarePrimeNegativePart τ hτ φ hφ hα
+    (fun χ hχ ↦ hasFourSquarePrimeNegativePartBound_of_integerGrid χ (hbound χ hχ))
+
+end FourSquareFiniteGrid
 
 end FourSquarePrimeZeroExclusion
 
