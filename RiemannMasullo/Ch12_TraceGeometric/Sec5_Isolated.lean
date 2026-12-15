@@ -33,6 +33,8 @@ import Mathlib.Analysis.InnerProductSpace.Trace
 import Mathlib.Analysis.Matrix.PosDef
 import Mathlib.Analysis.MeanInequalitiesPow
 import Mathlib.Analysis.Meromorphic.IsolatedZeros
+import Mathlib.NumberTheory.LSeries.Deriv
+import Mathlib.NumberTheory.LSeries.SumCoeff
 import Mathlib.Analysis.Normed.Group.Tannery
 import Mathlib.Analysis.Normed.Operator.Extend
 import Mathlib.Analysis.Real.Cardinality
@@ -54504,7 +54506,7 @@ private theorem heckeCayley_analyticAt {z : ℂ} (hz : 1 - z ≠ 0) : AnalyticAt
   ((analyticAt_const.add analyticAt_id).div
     (analyticAt_const.sub analyticAt_id) hz).add analyticAt_const
 
-private theorem heckeCayley_re_pos {z : ℂ} (hz : ‖z‖ < 1) : 0 < (S z).re := by
+private theorem heckeCayley_re_gt_half {z : ℂ} (hz : ‖z‖ < 1) : 1 / 2 < (S z).re := by
   have hnorm := (sq_lt_sq₀ (norm_nonneg z) (by norm_num : (0 : ℝ) ≤ 1)).mpr hz
   rw [Complex.sq_norm, Complex.normSq_apply] at hnorm
   have hpos : 0 < (supportedEulerCayley z).re := by
@@ -54515,6 +54517,9 @@ private theorem heckeCayley_re_pos {z : ℂ} (hz : ‖z‖ < 1) : 0 < (S z).re :
     nlinarith
   simp only [Complex.add_re, Complex.div_ofNat_re, Complex.one_re]
   linarith
+
+private theorem heckeCayley_re_pos {z : ℂ} (hz : ‖z‖ < 1) : 0 < (S z).re :=
+  (by norm_num : (0 : ℝ) < 1 / 2).trans (heckeCayley_re_gt_half hz)
 
 private theorem heckeCayley_re_of_real (t : ℝ) (ht : t ∈ Ioo (0 : ℝ) 1) :
     1 < (S (t : ℂ)).re := by
@@ -54875,6 +54880,496 @@ theorem traceFormula_exteriorZeros_of_centeredHeckeLaguerre_bound
   exact (not_lt_of_ge (WithTop.untop₀_le_untop₀ (by simp : (0 : WithTop ℤ) ≠ ⊤) h)) hz
 
 end FixedCayleyHeckeLaguerre
+
+section PrimeNormHeckeLaguerre
+
+private theorem heckePoissonClockSeed_tsum_absNormFiber
+    (χ : PontryaginDual (IdeleClassGroup (𝓞 F) F)) (s : ℂ) (m : ℕ) :
+    (∑' I : ↑((fun I : NonzeroHeckeIdeal F ↦ I.val.absNorm) ⁻¹' {m}),
+      heckePoissonClockSeed χ s I.val) =
+      LSeries.term (heckeLogDerivCoefficient (ideleClassNormTwist χ 0)) s m := by
+  classical
+  rcases eq_or_ne m 0 with rfl | hm
+  · have : IsEmpty ↑((fun I : NonzeroHeckeIdeal F ↦ I.val.absNorm) ⁻¹' {0}) :=
+      ⟨fun I ↦ I.val.property (Ideal.absNorm_eq_zero_iff.mp I.property)⟩
+    rw [tsum_empty, LSeries.term_zero]
+  · let S := {I : Ideal (𝓞 F) // I ≠ ⊥ ∧ I.absNorm = m}
+    have hfin : {I : Ideal (𝓞 F) | I ≠ ⊥ ∧ I.absNorm = m}.Finite :=
+      (Ring.HasFiniteQuotients.finite_absNorm_eq (S := 𝓞 F) m).subset fun _ h ↦ h.2
+    have : Finite S := hfin.to_subtype
+    let : Fintype S := Fintype.ofFinite _
+    let e : ↑((fun I : NonzeroHeckeIdeal F ↦ I.val.absNorm) ⁻¹' {m}) ≃ S :=
+      { toFun := fun I ↦ ⟨I.val.val, I.val.property, I.property⟩
+        invFun := fun I ↦ ⟨⟨I.val, I.property.1⟩, I.property.2⟩
+        left_inv := fun _ ↦ rfl
+        right_inv := fun _ ↦ rfl }
+    rw [← e.symm.tsum_eq, tsum_fintype, LSeries.term_of_ne_zero hm, heckeLogDerivCoefficient,
+      finsum_eq_sum_of_fintype, Finset.sum_div]
+    refine Finset.sum_congr rfl fun I _ ↦ ?_
+    change heckeIdealVonMangoldt (ideleClassNormTwist χ 0) I.val / (I.val.absNorm : ℂ) ^ s = _
+    rw [I.property.2]
+
+/-- Grouping the Laguerre-weighted ideal terms by their absolute norm preserves the sum. -/
+theorem hasSum_heckeLaguerreNormTerm
+    (χ : PontryaginDual (IdeleClassGroup (𝓞 F) F)) (n : ℕ) :
+    HasSum (fun m : ℕ ↦ LSeries.term (heckeLogDerivCoefficient (ideleClassNormTwist χ 0)) (3 / 2) m *
+      heckeLaguerrePolynomial n (2 * (Real.log m : ℂ)))
+      (∑' I : NonzeroHeckeIdeal F, heckePoissonClockSeed χ (3 / 2) I *
+        heckeLaguerrePolynomial n (2 * (Real.log I.val.absNorm : ℂ))) := by
+  have h := (summable_heckeLaguerreIdealTerm χ n).hasSum.tsum_fiberwise
+    (fun I : NonzeroHeckeIdeal F ↦ I.val.absNorm)
+  refine h.congr_fun fun m ↦ ?_
+  rw [← heckePoissonClockSeed_tsum_absNormFiber χ (3 / 2) m, ← tsum_mul_right]
+  refine tsum_congr fun I ↦ ?_
+  have hnorm : I.val.val.absNorm = m := I.property
+  simp only [hnorm]
+
+/-- The ideal-indexed Laguerre moment is the integer-norm Dirichlet moment. -/
+private theorem heckeLaguerreIdealSum_eq_normSum
+    (χ : PontryaginDual (IdeleClassGroup (𝓞 F) F)) (n : ℕ) :
+    (∑' I : NonzeroHeckeIdeal F, heckePoissonClockSeed χ (3 / 2) I *
+      heckeLaguerrePolynomial n (2 * (Real.log I.val.absNorm : ℂ))) =
+    (∑' m : ℕ, LSeries.term (heckeLogDerivCoefficient (ideleClassNormTwist χ 0)) (3 / 2) m *
+      heckeLaguerrePolynomial n (2 * (Real.log m : ℂ))) :=
+  (hasSum_heckeLaguerreNormTerm χ n).tsum_eq.symm
+
+local notation "U𝔽" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+local notation "S" => (fun z : ℂ ↦ supportedEulerCayley z + (1 / 2 : ℂ))
+
+open Asymptotics
+
+private theorem compensatedHeckeClockProduct_order_eq_zero
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1)
+    (hzero : ∀ ⦃w : ℂ⦄, (1 / 2 : ℝ) < w.re →
+      meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose w ≤ 0)
+    {w : ℂ} (hw : (1 / 2 : ℝ) < w.re) :
+    meromorphicOrderAt (compensatedHeckeClockProduct χ) w = 0 := by
+  let L := (finiteHeckeL_exists_continuation χ).choose
+  let Lr := conj ∘ L ∘ conj
+  let P : ℂ → ℂ := fun u ↦ (u - 1) ^ (2 * heckePoissonPoleMultiplicity χ)
+  have hL := (finiteHeckeL_exists_continuation χ).choose_spec.1
+  have hP : AnalyticAt ℂ P w := by dsimp [P]; fun_prop
+  have ⟨hLr, hr⟩ := conjugate_germ_order L w (hL (mem_univ (conj w)))
+  have hsum : meromorphicOrderAt (compensatedHeckeClockProduct χ) w =
+      meromorphicOrderAt P w + meromorphicOrderAt L w + meromorphicOrderAt L (conj w) := by
+    change meromorphicOrderAt ((P * L) * Lr) w = _
+    have hm := (hL (mem_univ w)).meromorphicAt
+    rw [meromorphicOrderAt_mul (hP.meromorphicAt.mul hm) hLr.meromorphicAt,
+      meromorphicOrderAt_mul hP.meromorphicAt hm, hr]
+  by_cases hp : χ = 1 ∧ w = 1
+  · rcases hp with ⟨rfl, rfl⟩
+    have hL₁ : meromorphicOrderAt ((finiteHeckeL_exists_continuation (1 : U𝔽)).choose)
+        (1 : ℂ) = -1 :=
+      (LogModulusDivisor.finite_order_eq_completed (1 : U𝔽) 1 (by norm_num)).trans
+        LogModulusDivisor.completed_trivial_order_one
+    have h2 : meromorphicOrderAt P (1 : ℂ) = 2 := by
+      change meromorphicOrderAt ((fun u : ℂ ↦ u - 1) ^
+        (2 * heckePoissonPoleMultiplicity (1 : U𝔽))) (1 : ℂ) = _
+      rw [meromorphicOrderAt_pow_id_sub_const]
+      simp [heckePoissonPoleMultiplicity]
+    rw [hsum, h2]
+    simp only [L, map_one, hL₁]
+    change ((2 : ℤ) : WithTop ℤ) + ((-1 : ℤ) : WithTop ℤ) + ((-1 : ℤ) : WithTop ℤ) =
+      ((0 : ℤ) : WithTop ℤ)
+    rw [← WithTop.coe_add, ← WithTop.coe_add]
+    norm_num
+  · have hPne : P w ≠ 0 := by
+      by_cases hw1 : w = 1
+      · have hχ1 : χ ≠ 1 := fun h ↦ hp ⟨h, hw1⟩
+        simp [P, heckePoissonPoleMultiplicity, hχ1]
+      · exact pow_ne_zero _ (sub_ne_zero.mpr hw1)
+    have hP0 := hP.meromorphicNFAt.meromorphicOrderAt_eq_zero_iff.mpr hPne
+    refine le_antisymm ?_
+      (compensatedHeckeClockProduct_order_at τ hτ χ hχ w (by linarith)).1
+    rw [hsum, hP0, zero_add]
+    exact (add_le_add (hzero hw) (hzero (w := conj w) (by simpa using hw))).trans_eq (add_zero 0)
+
+private theorem taylor_norm_summable_of_analytic_germ
+    (a : ℕ → ℂ) {G₀ G : ℂ → ℂ} (hG : AnalyticOnNhd ℂ G (Metric.ball 0 1))
+    (heq : G₀ =ᶠ[𝓝 0] G)
+    (hlocal : ∀ z : ℂ, ‖z‖ < 1 / 10 → HasSum (fun n ↦ a n * z ^ n) (G₀ z))
+    {r : ℝ} (hr : 0 < r) (hr1 : r < 1) :
+    Summable (fun n ↦ ‖a n‖ * r ^ n) := by
+  let p := ofScalars ℂ a
+  let t : ℝ≥0 := 1 / 20
+  have ht : 0 < t := by norm_num [t]
+  have ht₀ : (t : ℝ) < 1 / 10 := by norm_num [t]
+  have ht₁ : ‖((t : ℝ) : ℂ)‖ < 1 / 10 := by
+    simpa [Complex.norm_real, abs_of_nonneg t.coe_nonneg] using ht₀
+  have hb : (t : ℝ≥0∞) ≤ p.radius := by
+    apply p.le_radius_of_summable_norm
+    simpa only [p, ofScalars_norm, norm_mul, norm_pow, Complex.norm_real,
+      Real.norm_of_nonneg t.coe_nonneg] using (hlocal _ ht₁).summable.norm
+  have hl : HasFPowerSeriesOnBall G₀ p 0 (t : ℝ≥0∞) := by
+    refine ⟨hb, ENNReal.coe_pos.mpr ht, ?_⟩
+    intro z hz
+    have hz' : ‖z‖ < (t : ℝ) := by
+      simpa [← ENNReal.ofReal_coe_nnreal, Metric.eball_ofReal, Metric.mem_ball, dist_zero_right]
+        using hz
+    simpa only [p, ofScalars_apply_eq, smul_eq_mul, zero_add] using hlocal z (hz'.trans ht₀)
+  obtain ⟨s, hrs, hs1⟩ := exists_between hr1
+  let R : ℝ≥0 := ⟨s, hr.le.trans hrs.le⟩
+  have hR : 0 < R := hr.trans hrs
+  have hdiff : DifferentiableOn ℂ G (Metric.closedBall 0 (R : ℝ)) :=
+    hG.differentiableOn.mono (Metric.closedBall_subset_ball hs1)
+  have hps := hdiff.hasFPowerSeriesOnBall hR
+  have hp := hl.hasFPowerSeriesAt.eq_formalMultilinearSeries_of_eventually
+    hps.hasFPowerSeriesAt heq
+  have hps' : HasFPowerSeriesOnBall G p 0 (R : ℝ≥0∞) := hp ▸ hps
+  have hzr : (r : ℂ) ∈ Metric.eball (0 : ℂ) (R : ℝ≥0∞) := by
+    rw [← ENNReal.ofReal_coe_nnreal, Metric.eball_ofReal, Metric.mem_ball, dist_zero_right,
+      Complex.norm_real, Real.norm_of_nonneg hr.le]
+    exact hrs
+  simpa only [p, ofScalars_apply_eq, smul_eq_mul, sub_zero, norm_mul, norm_pow, Complex.norm_real,
+    Real.norm_of_nonneg hr.le] using (hps'.hasSum_sub hzr).summable.norm
+
+/-- Absence of positive orders to the right of the critical line makes the compensated Laguerre
+Taylor coefficients absolutely summable on every smaller Cayley disk. -/
+theorem summable_norm_centeredHeckeLaguerreCoefficient_of_finiteHeckeL_order_nonpos
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1)
+    (hzero : ∀ ⦃w : ℂ⦄, (1 / 2 : ℝ) < w.re →
+      meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose w ≤ 0)
+    {r : ℝ} (hr : 0 < r) (hr1 : r < 1) :
+    Summable (fun n ↦ |centeredHeckeLaguerreCoefficient χ n| * r ^ n) := by
+  let U := Metric.ball (0 : ℂ) 1
+  let H := compensatedHeckeClockProduct χ ∘ S
+  let N := toMeromorphicNFOn H U
+  have hUa (z : ℂ) (hz : z ∈ U) : ‖z‖ < 1 := by
+    simpa [U, Metric.mem_ball, dist_zero_right] using hz
+  have hH : MeromorphicOn H U := by
+    intro z hz
+    exact (compensatedHeckeClockProduct_meromorphicAt χ (S z)).comp_analyticAt
+      (g := S) (x := z) (heckeCayley_analyticAt (heckeCayley_den_ne_zero (hUa z hz)))
+  have horder (z : ℂ) (hz : z ∈ U) : meromorphicOrderAt N z = 0 := by
+    have hd := heckeCayley_den_ne_zero (hUa z hz)
+    rw [meromorphicOrderAt_toMeromorphicNFOn hH hz]
+    have hder := heckeCayley_hasDerivAt hd
+    have hder_ne : deriv S z ≠ 0 := by
+      rw [hder.deriv]
+      exact mul_ne_zero (by norm_num) (pow_ne_zero _ (inv_ne_zero hd))
+    rw [show meromorphicOrderAt H z = _ from
+      meromorphicOrderAt_comp_of_deriv_ne_zero (heckeCayley_analyticAt hd) hder_ne]
+    exact compensatedHeckeClockProduct_order_eq_zero τ hτ χ hχ hzero
+      (heckeCayley_re_gt_half (hUa z hz))
+  let G₀ := fun z ↦ -(1 / 4 : ℂ) * logDeriv H z
+  let G := fun z ↦ -(1 / 4 : ℂ) * logDeriv N z
+  have hG : AnalyticOnNhd ℂ G U := by
+    intro z hz
+    have hNF : MeromorphicNFAt N z := meromorphicNFOn_toMeromorphicNFOn H U hz
+    have hNa := hNF.meromorphicOrderAt_nonneg_iff_analyticAt.mp (le_of_eq (horder z hz).symm)
+    have hne := hNF.meromorphicOrderAt_eq_zero_iff.mp (horder z hz)
+    exact analyticAt_const.mul (hNa.deriv.div hNa hne)
+  have hH0 : AnalyticAt ℂ H 0 := by
+    have hS0 : 1 < (S (0 : ℂ)).re := by norm_num [supportedEulerCayley, Complex.add_re]
+    exact (compensatedHeckeClockProduct_analyticAt_of_one_lt χ hS0).1.comp
+      (f := S) (x := (0 : ℂ)) (heckeCayley_analyticAt (by simp))
+  have hN0 : N =ᶠ[𝓝 (0 : ℂ)] H := by
+    have hn := toMeromorphicNFOn_eq_toMeromorphicNFAt_on_nhds hH
+      (show (0 : ℂ) ∈ U by simp [U])
+    rwa [toMeromorphicNFAt_eq_self.mpr hH0.meromorphicNFAt] at hn
+  have heq : G₀ =ᶠ[𝓝 (0 : ℂ)] G := by
+    filter_upwards [logDeriv_congr_nhds hN0.symm] with z hz
+    simp only [G₀, G, hz]
+  simpa only [Complex.norm_real, Real.norm_eq_abs] using
+    taylor_norm_summable_of_analytic_germ
+      (fun n ↦ (centeredHeckeLaguerreCoefficient χ n : ℂ)) hG heq
+      (fun _ hz ↦ hasSum_centeredHeckeLaguerreCoefficient χ hz) hr hr1
+
+/-- Zero exclusion to the right of the critical line implies the signed arithmetic bound. -/
+theorem centeredHeckeLaguerre_bound_of_finiteHeckeL_order_nonpos
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1)
+    (hzero : ∀ ⦃w : ℂ⦄, (1 / 2 : ℝ) < w.re →
+      meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose w ≤ 0) :
+    HasOneSidedHeckeLaguerreBound χ := by
+  refine ⟨1, one_ne_zero, fun r hr hr1 ↦ ?_⟩
+  have hs := summable_norm_centeredHeckeLaguerreCoefficient_of_finiteHeckeL_order_nonpos
+    τ hτ χ hχ hzero hr hr1
+  let C := ∑' n, |centeredHeckeLaguerreCoefficient χ n| * r ^ n
+  refine ⟨C, fun n ↦ ?_⟩
+  have hC := hs.le_tsum n (fun j _ ↦ mul_nonneg (abs_nonneg _) (pow_nonneg hr.le j))
+  rw [one_mul, ← neg_le_neg_iff, neg_neg, ← neg_mul]
+  exact (mul_le_mul_of_nonneg_right (neg_le_abs _) (pow_nonneg hr.le n)).trans hC
+
+private def compositeNormHeckeCoefficient (χ : U𝔽) (m : ℕ) : ℂ :=
+  if m.Prime then 0 else heckeLogDerivCoefficient (ideleClassNormTwist χ 0) m
+
+private theorem compositeNormHecke_summable (χ : U𝔽) {s : ℂ} (hs : 1 / 2 < s.re) :
+    LSeriesSummable (compositeNormHeckeCoefficient χ) s := by
+  apply LSeriesSummable_of_sum_norm_bigO (r := 1 / 2) _ (by norm_num) hs
+  obtain ⟨C, hC⟩ := Chebyshev.psi_sub_theta_le_mul_sqrt
+  refine Asymptotics.isBigO_of_le' atTop (c := (Module.finrank ℚ F : ℝ) * max C 0) fun n ↦ ?_
+  have hsum : ∑ m ∈ Finset.Icc 1 n, ‖compositeNormHeckeCoefficient χ m‖ ≤
+      Module.finrank ℚ F * (Chebyshev.psi n - Chebyshev.theta n) := by
+    rw [Chebyshev.psi_sub_theta_eq_sum_not_prime, Finset.mul_sum, Finset.sum_filter]
+    have hn : Finset.Ioc 0 ⌊(n : ℝ)⌋₊ = Finset.Icc 1 n := by
+      ext m
+      simp only [Nat.floor_natCast, Finset.mem_Ioc, Finset.mem_Icc]
+      omega
+    rw [hn]
+    apply Finset.sum_le_sum
+    intro m hm
+    by_cases hp : m.Prime
+    · simp [compositeNormHeckeCoefficient, hp]
+    · simpa only [compositeNormHeckeCoefficient, ite_eq_right hp, ite_eq_left (show ¬m.Prime from hp)] using
+        heckeLogDerivCoefficient_le_vonMangoldt χ m
+  rw [Real.norm_of_nonneg (Finset.sum_nonneg fun _ _ ↦ norm_nonneg _),
+    Real.norm_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg _) _), ← Real.sqrt_eq_rpow]
+  exact hsum.trans ((mul_le_mul_of_nonneg_left (hC n) (Nat.cast_nonneg _)).trans (by
+    rw [mul_assoc]
+    exact mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right (le_max_left _ _)
+      (Real.sqrt_nonneg _)) (Nat.cast_nonneg _)))
+
+private theorem compositeNormHecke_abscissa_le (χ : U𝔽) :
+    LSeries.abscissaOfAbsConv (compositeNormHeckeCoefficient χ) ≤ ((1 / 2 : ℝ) : EReal) :=
+  LSeries.abscissaOfAbsConv_le_of_forall_lt_LSeriesSummable
+    fun _ hs ↦ compositeNormHecke_summable χ (by simpa using hs)
+
+private def normHeckeLaguerreTerm (a : ℕ → ℂ) (n m : ℕ) : ℂ :=
+  LSeries.term a (3 / 2) m * heckeLaguerrePolynomial n (2 * (Real.log m : ℂ))
+
+private theorem summable_normHeckeLaguerreColumn {a : ℕ → ℂ}
+    (ha : LSeriesSummable a (5 / 4)) (k : ℕ) :
+    Summable fun m : ℕ ↦ LSeries.term a (3 / 2) m *
+      ((Real.log m : ℂ)^k / k.factorial) := by
+  refine (ha.norm.mul_right ((4 : ℝ)^k)).of_norm_bounded fun m ↦ ?_
+  let u := Real.log m
+  have hu : 0 ≤ u := Real.log_natCast_nonneg m
+  have hshift := term_mul_clockExp a (3 / 2) (5 / 4) 1 m
+  have he : ‖LSeries.term a (3 / 2) m‖ * Real.exp (u / 4) =
+      ‖LSeries.term a (5 / 4) m‖ := by
+    norm_num only [one_mul, Complex.ofReal_one] at hshift
+    rw [← hshift, norm_mul, Complex.norm_exp]
+    congr 2
+    rw [show (1 / 4 : ℂ) = ((1 / 4 : ℝ) : ℂ) by push_cast; rfl,
+      ← Complex.ofReal_mul, Complex.ofReal_re]
+    dsimp [u]
+    ring
+  change ‖LSeries.term a (3 / 2) m * ((u : ℂ)^k / k.factorial)‖ ≤ _
+  rw [norm_mul, norm_div, norm_pow, Complex.norm_real, Real.norm_of_nonneg hu, Complex.norm_natCast,
+    ← he, mul_assoc]
+  apply mul_le_mul_of_nonneg_left _ (norm_nonneg _)
+  calc
+    u ^ k / (k.factorial : ℝ) = (u / 4)^k / (k.factorial : ℝ) * 4^k := by
+      rw [div_mul_eq_mul_div, ← mul_pow, div_mul_cancel₀ _ (by norm_num : (4 : ℝ) ≠ 0)]
+    _ ≤ Real.exp (u / 4) * 4^k :=
+      mul_le_mul_of_nonneg_right (Real.pow_div_factorial_le_exp _ (by positivity) k) (by positivity)
+
+private theorem normHeckeLaguerreClock_eq (a : ℕ → ℂ) (k : ℕ) :
+    poissonClockCoefficient (LSeries.term a (1 / 2)) (fun m ↦ Real.log m) k =
+      ∑' m, LSeries.term a (3 / 2) m * ((Real.log m : ℂ)^k / k.factorial) := by
+  unfold poissonClockCoefficient
+  apply tsum_congr
+  intro m
+  simp only [Complex.ofReal_div, Complex.ofReal_mul, Complex.ofReal_pow, Complex.ofReal_natCast,
+    Complex.ofReal_exp, Complex.ofReal_neg]
+  have hshift := term_mul_clockExp a (1 / 2) 0 1 m
+  simp only [one_mul, zero_sub, Complex.ofReal_one, mul_neg, mul_one, sub_zero] at hshift
+  rw [show (1 / 2 : ℂ) + 1 = 3 / 2 by norm_num] at hshift
+  rw [← hshift]
+  ring
+
+private theorem normHeckeLaguerreTerm_eq (a : ℕ → ℂ) (n m : ℕ) :
+    normHeckeLaguerreTerm a n m =
+      ∑ k ∈ Finset.range (n + 1), (((n + 1).choose (k + 1) : ℂ) * (-2)^k) *
+        (LSeries.term a (3 / 2) m * ((Real.log m : ℂ)^k / k.factorial)) := by
+  unfold normHeckeLaguerreTerm heckeLaguerrePolynomial
+  rw [Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro k _
+  rw [← neg_mul, mul_pow]
+  ring
+
+private theorem summable_normHeckeLaguerreTerm {a : ℕ → ℂ} (ha : LSeriesSummable a (5 / 4))
+    (n : ℕ) : Summable (normHeckeLaguerreTerm a n) := by
+  change Summable (fun m ↦ normHeckeLaguerreTerm a n m)
+  simp only [normHeckeLaguerreTerm_eq]
+  exact summable_sum fun k _ ↦ (summable_normHeckeLaguerreColumn ha k).mul_left _
+
+private theorem normHeckeLaguerreSum_eq_clockTransform {a : ℕ → ℂ}
+    (ha : LSeriesSummable a (5 / 4)) (n : ℕ) :
+    (∑' m, normHeckeLaguerreTerm a n m) =
+      cayleyLaguerreTransform
+        (poissonClockCoefficient (LSeries.term a (1 / 2)) (fun m ↦ Real.log m)) n := by
+  simp only [normHeckeLaguerreTerm_eq, cayleyLaguerreTransform, normHeckeLaguerreClock_eq]
+  rw [Summable.tsum_finsetSum (fun k _ ↦ (summable_normHeckeLaguerreColumn ha k).mul_left _)]
+  simp only [tsum_mul_left]
+
+private theorem hasSum_normHeckeLaguerreSum {a : ℕ → ℂ} (ha : LSeriesSummable a (5 / 4))
+    {z : ℂ} (hz : ‖z‖ < 1 / 10) :
+    HasSum (fun n ↦ (∑' m, normHeckeLaguerreTerm a n m) * z ^ n)
+      ((1 - z)⁻¹ ^ 2 * LSeries a (S z)) := by
+  let c := poissonClockCoefficient (LSeries.term a (1 / 2)) (fun m ↦ Real.log m)
+  let y : ℂ := -2 * z / (1 - z)
+  have hz' : ‖z‖ < 1 := hz.trans (by norm_num)
+  have hden := heckeCayley_den_ne_zero hz'
+  have hyNorm : ‖y‖ ≤ 1 / 4 := by
+    have h₁ : 1 - ‖z‖ ≤ ‖1 - z‖ := by simpa using norm_sub_norm_le (1 : ℂ) z
+    dsimp [y]
+    rw [norm_div, norm_mul, norm_neg, show ‖(2 : ℂ)‖ = 2 by norm_num,
+      div_le_iff₀ (norm_pos_iff.mpr hden)]
+    linarith
+  have hscale : 2 * ‖z‖ / (1 - ‖z‖) ≤ 1 / 4 := by
+    rw [div_le_iff₀ (sub_pos.mpr hz')]
+    linarith
+  have ha' : LSeriesSummable a (1 / 2 + ((1 : ℝ) : ℂ) * (1 - ((1 / 4 : ℝ) : ℂ))) := by
+    convert ha using 1
+    norm_num
+  have endpoint := hasSum_poissonClock_lSeries a (1 / 2) 1 zero_le_one
+    (R := 1 / 4) (by norm_num) (z := (1 / 4 : ℂ)) (by norm_num) ha'
+  have he : Summable (fun k : ℕ ↦ ‖c k‖ * (1 / 4 : ℝ) ^ k) := by
+    simpa only [c, one_mul, norm_mul, norm_pow, norm_div, norm_one,
+      show ‖(4 : ℂ)‖ = 4 by norm_num] using endpoint.summable.norm
+  have hs : Summable (fun k : ℕ ↦ ‖c k‖ * (2 * ‖z‖ / (1 - ‖z‖)) ^ k) :=
+    he.of_nonneg_of_le (fun _ ↦ by positivity)
+      (fun k ↦ mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hscale k) (norm_nonneg _))
+  have hsum := hasSum_cayleyLaguerreTransform c hz' hs
+  have hlocal := hasSum_poissonClock_lSeries a (1 / 2) 1 zero_le_one
+    (R := 1 / 4) (by norm_num) hyNorm ha'
+  simp only [one_mul, Complex.ofReal_one] at hlocal
+  change HasSum _ ((1 - z)⁻¹ ^ 2 * ∑' k, c k * y ^ k) at hsum
+  rw [hlocal.tsum_eq, show (1 / 2 : ℂ) + (1 - y) = S z by
+    rw [heckeCayley_eq hden]
+    simp [y, neg_mul, neg_div]
+    ring] at hsum
+  simpa only [normHeckeLaguerreSum_eq_clockTransform ha, c] using hsum
+
+/-- Terms with composite rational norm give a summable Taylor correction on
+every smaller Cayley disk. -/
+private theorem summable_norm_compositeHeckeLaguerre (χ : U𝔽) {r : ℝ} (hr : 0 < r) (hr₁ : r < 1) :
+    Summable (fun n ↦ ‖∑' m, normHeckeLaguerreTerm (compositeNormHeckeCoefficient χ) n m‖ * r ^ n) := by
+  let a := compositeNormHeckeCoefficient χ
+  let G (z : ℂ) := (1 - z)⁻¹ ^ 2 * LSeries a (S z)
+  have ha : LSeriesSummable a (5 / 4) := compositeNormHecke_summable χ (by norm_num)
+  have hG : AnalyticOnNhd ℂ G (Metric.ball 0 1) := by
+    intro z hz
+    have hz' : ‖z‖ < 1 := by simpa [Metric.mem_ball, dist_zero_right] using hz
+    have hden := heckeCayley_den_ne_zero hz'
+    have hS : LSeries.abscissaOfAbsConv a < (S z).re :=
+      (compositeNormHecke_abscissa_le χ).trans_lt (by exact_mod_cast heckeCayley_re_gt_half hz')
+    have hL : AnalyticAt ℂ (LSeries a) (S z) := LSeries_analyticOnNhd a _ hS
+    exact (((analyticAt_const.sub analyticAt_id).inv hden).pow 2).mul
+      (hL.comp (f := S) (x := z) (heckeCayley_analyticAt hden))
+  exact taylor_norm_summable_of_analytic_germ _ hG Filter.EventuallyEq.rfl
+    (fun z hz ↦ hasSum_normHeckeLaguerreSum ha hz) hr hr₁
+
+/-- The compensated Laguerre moment restricted to rational prime norms. -/
+def primeNormHeckeLaguerreCoefficient (χ : U𝔽) (n : ℕ) : ℝ :=
+  (∑' m : ℕ, if m.Prime then
+    LSeries.term (heckeLogDerivCoefficient (ideleClassNormTwist χ 0)) (3 / 2) m *
+      heckeLaguerrePolynomial n (2 * (Real.log m : ℂ))
+    else 0).re -
+    (heckePoissonPoleMultiplicity χ : ℝ) * ((1 + 3 * (-3 : ℝ) ^ n) / 2)
+
+private theorem centeredHeckeLaguerreCoefficient_sub_primeNorm (χ : U𝔽) (n : ℕ) :
+    centeredHeckeLaguerreCoefficient χ n - primeNormHeckeLaguerreCoefficient χ n =
+      (∑' m, normHeckeLaguerreTerm (compositeNormHeckeCoefficient χ) n m).re := by
+  let f := heckeLogDerivCoefficient (ideleClassNormTwist χ 0)
+  let a := fun m ↦ if m.Prime then normHeckeLaguerreTerm f n m else 0
+  let b := normHeckeLaguerreTerm (compositeNormHeckeCoefficient χ) n
+  have ha : Summable a := by
+    classical
+    refine ((hasSum_heckeLaguerreNormTerm χ n).summable.indicator {m : ℕ | m.Prime}).congr ?_
+    intro m
+    by_cases hm : m.Prime <;> simp [a, f, normHeckeLaguerreTerm, hm]
+  have hb : Summable b := summable_normHeckeLaguerreTerm
+    (compositeNormHecke_summable χ (s := 5 / 4) (by norm_num)) n
+  have hsplit : ∀ m, a m + b m = normHeckeLaguerreTerm f n m := by
+    intro m
+    by_cases hm : m.Prime <;>
+      simp [a, b, normHeckeLaguerreTerm, compositeNormHeckeCoefficient, f, hm, LSeries.term_def]
+  have hsum : (∑' m, normHeckeLaguerreTerm f n m) = (∑' m, a m) + ∑' m, b m := by
+    rw [← ha.tsum_add hb]
+    exact tsum_congr fun m ↦ (hsplit m).symm
+  rw [centeredHeckeLaguerreCoefficient_eq_idealSum, heckeLaguerreIdealSum_eq_normSum]
+  change ((∑' m, normHeckeLaguerreTerm f n m).re - _) - ((∑' m, a m).re - _) = (∑' m, b m).re
+  rw [hsum, Complex.add_re]
+  ring
+
+/-- Reconstruction for Theorem 12.5.1.1, pp. 519–520. The missing
+one-sided bound can be imposed on the moments with rational prime norm,
+with the same principal subtraction. -/
+def HasOneSidedPrimeNormHeckeLaguerreBound (χ : U𝔽) : Prop :=
+  ∃ sign : ℝ, sign ≠ 0 ∧ ∀ r : ℝ, 0 < r → r < 1 → ∃ C : ℝ, ∀ n,
+    -C ≤ sign * primeNormHeckeLaguerreCoefficient χ n * r ^ n
+
+private theorem oneSided_weightedBound_of_sub_bounded {a b : ℕ → ℝ}
+    (hsub : ∀ r : ℝ, 0 < r → r < 1 → ∃ C : ℝ, ∀ n, |a n - b n| * r ^ n ≤ C)
+    (ha : ∃ sign : ℝ, sign ≠ 0 ∧ ∀ r : ℝ, 0 < r → r < 1 → ∃ C : ℝ, ∀ n,
+      -C ≤ sign * a n * r ^ n) :
+    ∃ sign : ℝ, sign ≠ 0 ∧ ∀ r : ℝ, 0 < r → r < 1 → ∃ C : ℝ, ∀ n,
+      -C ≤ sign * b n * r ^ n := by
+  obtain ⟨sg, hsg, ha⟩ := ha
+  refine ⟨sg, hsg, fun r hr hr' ↦ ?_⟩
+  obtain ⟨A, hA⟩ := ha r hr hr'
+  obtain ⟨B, hB⟩ := hsub r hr hr'
+  refine ⟨A + |sg| * B, fun n ↦ ?_⟩
+  have he : |sg * (a n - b n) * r ^ n| ≤ |sg| * B := by
+    rw [abs_mul, abs_mul, abs_of_nonneg (pow_nonneg hr.le _), mul_assoc]
+    exact mul_le_mul_of_nonneg_left (hB n) (abs_nonneg _)
+  have he' := (le_abs_self (sg * (a n - b n) * r ^ n)).trans he
+  linear_combination hA n + he'
+
+/-- The composite-norm terms are an analytic correction and do not change
+the one-sided bound. The same side can be used in both directions. -/
+theorem hasOneSidedPrimeNormHeckeLaguerreBound_iff (χ : U𝔽) :
+    HasOneSidedPrimeNormHeckeLaguerreBound χ ↔ HasOneSidedHeckeLaguerreBound χ := by
+  have hdiff : ∀ r : ℝ, 0 < r → r < 1 → ∃ C : ℝ, ∀ n,
+      |centeredHeckeLaguerreCoefficient χ n - primeNormHeckeLaguerreCoefficient χ n| *
+        r ^ n ≤ C := by
+    intro r hr hr'
+    let b (n : ℕ) := ‖∑' m, normHeckeLaguerreTerm (compositeNormHeckeCoefficient χ) n m‖ * r ^ n
+    have hs : Summable b := summable_norm_compositeHeckeLaguerre χ hr hr'
+    obtain ⟨C, hC⟩ := hs.tendsto_atTop_zero.bddAbove_range
+    refine ⟨C, fun n ↦ ?_⟩
+    rw [centeredHeckeLaguerreCoefficient_sub_primeNorm]
+    exact (mul_le_mul_of_nonneg_right (Complex.abs_re_le_norm _) (pow_nonneg hr.le _)).trans
+      (hC (mem_range_self n))
+  constructor
+  · intro h
+    apply oneSided_weightedBound_of_sub_bounded _ h
+    intro r hr hr'
+    obtain ⟨C, hc⟩ := hdiff r hr hr'
+    exact ⟨C, fun n ↦ by rw [abs_sub_comm]; exact hc n⟩
+  · intro h
+    exact oneSided_weightedBound_of_sub_bounded hdiff h
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: One signed subexponential bound on the real compensated
+Laguerre sums over rational prime norms per normalized type suffices for
+exterior-zero cancellation. -/
+theorem traceFormula_exteriorZeros_of_primeNormHeckeLaguerre_bound
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport (IdeleClassGroup (𝓞 F) F))
+    (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0) {α : ℝ} (hα : 0 < α)
+    (hbound : ∀ χ : U𝔽, (∀ t, χ (τ t) = 1) → HasOneSidedPrimeNormHeckeLaguerreBound χ) :
+    let Z := {z : {χ : U𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.1.val) univ z.2 ∧
+        α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.val.1.val) univ z.val.2 : ℂ) *
+        modulatedFourierMellin (continuousIdeleClassNorm F) univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩
+          (ideleClassTamagawaMeasure F) φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 :=
+  traceFormula_exteriorZeros_of_centeredHeckeLaguerre_bound τ hτ φ hφ hα
+    (fun χ hχ ↦ (hasOneSidedPrimeNormHeckeLaguerreBound_iff χ).mp (hbound χ hχ))
+
+/-- The signed arithmetic condition on rational prime norms is equivalent to
+exclusion of positive orders to the right of the critical line. -/
+theorem hasOneSidedPrimeNormHeckeLaguerreBound_iff_finiteHeckeL_order_nonpos
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1) :
+    HasOneSidedPrimeNormHeckeLaguerreBound χ ↔
+      ∀ ⦃w : ℂ⦄, (1 / 2 : ℝ) < w.re →
+        meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose w ≤ 0 := by
+  rw [hasOneSidedPrimeNormHeckeLaguerreBound_iff]
+  exact ⟨fun h _ hw ↦ finiteHeckeL_order_nonpos_of_centeredHeckeLaguerre_bound τ hτ χ hχ h hw,
+    centeredHeckeLaguerre_bound_of_finiteHeckeL_order_nonpos τ hτ χ hχ⟩
+
+end PrimeNormHeckeLaguerre
 
 end PoissonClock
 
