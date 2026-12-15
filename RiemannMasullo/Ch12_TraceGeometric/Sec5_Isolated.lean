@@ -32640,6 +32640,94 @@ theorem traceFormula_exteriorZeros_of_fixed_supportedPoissonProbe_order
   by_contra! hright
   exact hEmpty.false ⟨z, hz, by linarith⟩
 
+/-- Minus the logarithm of the squared modulus of a half-plane Blaschke factor
+at a probe to the right of the site. The gap is in the frequency variable. -/
+def supportedLogBlaschkeLoss (probe inward gap : ℝ) : ℝ :=
+  Real.log (((probe + inward) ^ 2 + gap ^ 2) / ((probe - inward) ^ 2 + gap ^ 2))
+
+private theorem supportedLogBlaschkeLoss_lt {probe a b gap : ℝ}
+    (ha : 0 < a) (hab : a < b) (hb : b < probe) :
+    supportedLogBlaschkeLoss probe a gap < supportedLogBlaschkeLoss probe b gap := by
+  have hp : 0 < probe := ha.trans (hab.trans hb)
+  have hpa : 0 < probe - a := sub_pos.mpr (hab.trans hb)
+  have hpb : 0 < probe - b := sub_pos.mpr hb
+  have hden : 0 < (probe - b) ^ 2 + gap ^ 2 := by positivity
+  have hden' : 0 < (probe - a) ^ 2 + gap ^ 2 := by positivity
+  have hn : (probe + a) ^ 2 + gap ^ 2 < (probe + b) ^ 2 + gap ^ 2 := by
+    nlinarith only [mul_pos (sub_pos.mpr hab) (by linarith : 0 < 2 * probe + a + b)]
+  have hd : (probe - b) ^ 2 + gap ^ 2 ≤ (probe - a) ^ 2 + gap ^ 2 := by
+    nlinarith only [mul_pos (sub_pos.mpr hab) (add_pos hpa hpb)]
+  apply Real.log_lt_log (div_pos (by positivity) hden')
+  exact (div_lt_div_of_pos_right hn hden').trans_le
+    (div_le_div_of_nonneg_left (by positivity) hden hd)
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: An exterior site gives a strict increase in logarithmic loss
+from the moving defect to the native defect after removing the admitted factor.
+The reverse order at one interior probe excludes these sites. -/
+theorem isEmpty_of_supportedInteriorProbe_order
+    {ι : Type*} (offset ordinate weight : ι → ℝ) {α probe : ℝ} (center : ℝ)
+    (hα : 0 < α) (hαmax : α < 1 / 2) (hprobe : 1 ≤ probe)
+    (hwidth : ∀ i, α < offset i ∧ offset i < 1 / 2)
+    (hweight : ∀ i, 0 < weight i)
+    (hmove : Summable fun i =>
+      weight i * supportedLogBlaschkeLoss probe (offset i - α) (center - ordinate i))
+    (hnative : Summable fun i =>
+      weight i * supportedLogBlaschkeLoss probe (offset i + α) (center - ordinate i))
+    (horder : (∑' i, weight i * supportedLogBlaschkeLoss probe (offset i + α)
+      (center - ordinate i)) ≤
+      ∑' i, weight i * supportedLogBlaschkeLoss probe (offset i - α) (center - ordinate i)) :
+    IsEmpty ι := by
+  have hstrict (i : ι) :
+      weight i * supportedLogBlaschkeLoss probe (offset i - α) (center - ordinate i) <
+        weight i * supportedLogBlaschkeLoss probe (offset i + α) (center - ordinate i) := by
+    apply mul_lt_mul_of_pos_left _ (hweight i)
+    apply supportedLogBlaschkeLoss_lt (sub_pos.mpr (hwidth i).1)
+    · linarith
+    · linarith [(hwidth i).2]
+  exact ⟨fun i => (not_lt_of_ge horder) <|
+    Summable.tsum_lt_tsum (fun j => (hstrict j).le) (hstrict i) hmove hnative⟩
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: The reverse logarithmic loss order of the finite interior
+probe at a smaller positive half-width gives exterior cancellation, including
+the edges of the target strip. -/
+theorem traceFormula_exteriorZeros_of_supportedInteriorProbe_order
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : Function.RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport C𝔽) (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0)
+    {α width probe : ℝ} (hwidth : 0 < width) (hwmax : width < 1 / 2)
+    (hwtarget : width < α) (hprobe : 1 ≤ probe) (center : ℝ)
+    (hcomparison : ∀ χ : PontryaginDual C𝔽, (∀ t, χ (τ t) = 1) →
+      let Z := {z : ℂ // 0 < poissonDivisor(χ, z) ∧ width < z.re - 1 / 2}
+      let move (z : Z) := (poissonDivisor(χ, z.val) : ℝ) *
+        supportedLogBlaschkeLoss probe (z.val.re - 1 / 2 - width) (center - z.val.im)
+      let native (z : Z) := (poissonDivisor(χ, z.val) : ℝ) *
+        supportedLogBlaschkeLoss probe (z.val.re - 1 / 2 + width) (center - z.val.im)
+      Summable move ∧ Summable native ∧ (∑' z, native z) ≤ ∑' z, move z) :
+    let Z := {z : {χ : PontryaginDual C𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < poissonDivisor(z.1.val, z.2) ∧ α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (poissonDivisor(z.val.1.val, z.val.2) : ℂ) *
+        modulatedFourierMellin m𝔽 univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩ μ𝔽 φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_normalized_right_bound τ hτ φ hφ
+  intro χ hχ z hz
+  obtain ⟨hmove, hnative, horder⟩ := hcomparison χ hχ
+  let Z := {w : ℂ // 0 < poissonDivisor(χ, w) ∧ width < w.re - 1 / 2}
+  have hEmpty : IsEmpty Z := by
+    refine isEmpty_of_supportedInteriorProbe_order
+      (fun w : Z => w.val.re - 1 / 2) (fun w => w.val.im)
+      (fun w => (poissonDivisor(χ, w.val) : ℝ))
+      center hwidth hwmax hprobe ?_ ?_ hmove hnative horder
+    · intro w
+      exact ⟨w.property.2, by
+        linarith [inversionOddExterior_re_lt_one χ w.val w.property.1]⟩
+    · intro w
+      exact_mod_cast w.property.1
+  by_contra! hright
+  exact hEmpty.false ⟨z, hz, hwtarget.trans_le hright⟩
+
 end SupportedPoissonProbe
 
 section CausalUpperWall
