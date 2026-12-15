@@ -53,6 +53,7 @@ import Mathlib.Analysis.SpecialFunctions.Complex.LogDeriv
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Gamma.Basic
 import Mathlib.Analysis.SpecialFunctions.Gamma.Deriv
+import Mathlib.Analysis.SpecialFunctions.Gaussian.FourierTransform
 import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 import Mathlib.Analysis.SpecialFunctions.Gaussian.PoissonSummation
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
@@ -62897,6 +62898,1078 @@ end PositiveJacobiPrimeWindow
 
 end FourSquarePrimeZeroExclusion
 
+
+section GaussianJacobiPrimeSmoothing
+
+open Complex Filter MeasureTheory NumberField Set
+open scoped ArithmeticFunction Convolution NNReal Real Topology
+
+/-- The bilateral Laplace multiplier of the Gaussian used in anchor interpolation. -/
+noncomputable def gaussianAnchorMultiplier (s : ℂ) : ℂ :=
+  (Real.pi : ℂ) ^ (1 / 2 : ℂ) * Complex.exp (s ^ 2 / 4)
+
+private theorem gaussianAnchor_exp_mul (s : ℂ) (v : ℝ) :
+    Complex.exp (s * v) * Complex.exp (-(v : ℂ) ^ 2) =
+      Complex.exp ((-1 : ℂ) * (v : ℂ) ^ 2 + s * v + 0) := by
+  rw [← Complex.exp_add]
+  congr 1
+  ring
+
+theorem gaussianAnchor_integrable (s : ℂ) :
+    Integrable (fun v : ℝ ↦ Complex.exp (s * v) * Complex.exp (-(v : ℂ) ^ 2)) := by
+  simp_rw [gaussianAnchor_exp_mul]
+  exact integrable_cexp_quadratic' (b := (-1 : ℂ)) (by simp) s 0
+
+theorem gaussianAnchor_bilateralLaplace (s : ℂ) :
+    ∫ v : ℝ, Complex.exp (s * v) * Complex.exp (-(v : ℂ) ^ 2) =
+      gaussianAnchorMultiplier s := by
+  simp_rw [gaussianAnchor_exp_mul]
+  rw [integral_cexp_quadratic (b := (-1 : ℂ)) (by simp) s 0]
+  simp only [gaussianAnchorMultiplier, neg_neg, div_one, mul_neg, mul_one, div_neg, zero_sub]
+
+theorem gaussianAnchorMultiplier_ne_zero (s : ℂ) : gaussianAnchorMultiplier s ≠ 0 := by
+  exact mul_ne_zero (Complex.cpow_ne_zero_iff.mpr (Or.inl (by simp [Real.pi_ne_zero])))
+    (Complex.exp_ne_zero _)
+
+theorem gaussianAnchorMultiplier_ofReal (s : ℝ) :
+    gaussianAnchorMultiplier s =
+      ((Real.pi ^ (1 / 2 : ℝ) * Real.exp (s ^ 2 / 4) : ℝ) : ℂ) := by
+  rw [gaussianAnchorMultiplier, Complex.ofReal_mul, Complex.ofReal_cpow Real.pi_pos.le,
+    Complex.ofReal_exp]
+  push_cast
+  rfl
+
+theorem gaussianAnchorMultiplier_pos_ofReal (s : ℝ) :
+    0 < (gaussianAnchorMultiplier s).re := by
+  rw [gaussianAnchorMultiplier_ofReal, Complex.ofReal_re]
+  positivity
+
+/-- The positive Gaussian log-scale smoothing, as a complex convolution. -/
+noncomputable def gaussianAnchorConvolution (f : ℝ → ℂ) : ℝ → ℂ :=
+  (fun t : ℝ ↦ Complex.exp (-(t : ℂ) ^ 2)) ⋆[ContinuousLinearMap.mul ℝ ℂ, volume] f
+
+theorem gaussianAnchorConvolution_ofReal (f : ℝ → ℝ) (u : ℝ) :
+    gaussianAnchorConvolution (fun t ↦ (f t : ℂ)) u =
+      (((∫ v : ℝ, Real.exp (-v ^ 2) * f (u + v)) : ℝ) : ℂ) := by
+  change (∫ v : ℝ, Complex.exp (-(v : ℂ) ^ 2) * (f (u - v) : ℂ)) = _
+  calc
+    _ = ∫ v : ℝ, Complex.exp (-((-v : ℝ) : ℂ) ^ 2) * (f (u - -v) : ℂ) := by
+      exact (integral_neg_eq_self (fun v : ℝ ↦
+        Complex.exp (-(v : ℂ) ^ 2) * (f (u - v) : ℂ)) volume).symm
+    _ = ∫ v : ℝ, ((Real.exp (-v ^ 2) * f (u + v) : ℝ) : ℂ) := by
+      refine integral_congr_ae (Filter.Eventually.of_forall fun v ↦ ?_)
+      simp only [sub_neg_eq_add, Complex.ofReal_mul, Complex.ofReal_exp,
+        Complex.ofReal_neg, Complex.ofReal_pow, neg_sq]
+    _ = _ := integral_ofReal
+
+/-- The Gaussian convolution preserves exponential integrability and multiplies
+ the bilateral Laplace transform by its nonvanishing entire multiplier. -/
+theorem gaussianAnchorConvolution_weighted {f : ℝ → ℂ} (s : ℂ)
+    (hf : Integrable (fun t : ℝ ↦ Complex.exp (s * t) * f t)) :
+    Integrable (fun t : ℝ ↦ Complex.exp (s * t) * gaussianAnchorConvolution f t) ∧
+      bilateralLaplace (gaussianAnchorConvolution f) s =
+        gaussianAnchorMultiplier s * bilateralLaplace f s := by
+  let k (t : ℝ) := Complex.exp (-(t : ℂ) ^ 2)
+  let W (g : ℝ → ℂ) (t : ℝ) := Complex.exp (s * t) * g t
+  have hk : Integrable (W k) := gaussianAnchor_integrable s
+  have hW (t : ℝ) : W (gaussianAnchorConvolution f) t =
+      (W k ⋆[ContinuousLinearMap.mul ℝ ℂ, volume] W f) t := by
+    change Complex.exp (s * t) * (∫ x : ℝ, k x * f (t - x)) =
+      ∫ x : ℝ, (Complex.exp (s * x) * k x) * (Complex.exp (s * ((t - x : ℝ) : ℂ)) * f (t - x))
+    rw [← MeasureTheory.integral_const_mul]
+    refine MeasureTheory.integral_congr_ae (Filter.Eventually.of_forall fun x ↦ ?_)
+    have he : Complex.exp (s * (t : ℂ)) =
+        Complex.exp (s * (x : ℂ)) * Complex.exp (s * ((t - x : ℝ) : ℂ)) := by
+      rw [← Complex.exp_add]
+      push_cast
+      congr 1
+      ring
+    simp only [k, he]
+    ring
+  constructor
+  · change Integrable (W (gaussianAnchorConvolution f))
+    rw [funext hW]
+    exact hk.integrable_convolution (L := ContinuousLinearMap.mul ℝ ℂ) hf
+  · simp_rw [bilateralLaplace, mul_comm _ (Complex.exp (s * (_ : ℂ)))]
+    rw [gaussianAnchorConvolution, integral_cexp_mul_convolution _ _ _ hk hf,
+      gaussianAnchor_bilateralLaplace]
+
+/-- The Gaussian multiplier preserves the negative sign of a real-axis residue. -/
+theorem gaussianAnchorMultiplier_mul_re_neg {a : ℂ} (ha : a.re < 0) (s : ℝ) :
+    (gaussianAnchorMultiplier (s : ℂ) * a).re < 0 := by
+  have hpos := gaussianAnchorMultiplier_pos_ofReal s
+  rw [gaussianAnchorMultiplier_ofReal, Complex.ofReal_re] at hpos
+  rw [gaussianAnchorMultiplier_ofReal]
+  simp only [Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero]
+  exact mul_neg_of_pos_of_neg hpos ha
+
+/-- The convolution multiplier leaves a simple pole, up to its nonzero
+analytic value, even after adding the analytic correction from a cutoff. -/
+theorem gaussianAnchor_principalPart {F G T : ℂ → ℂ} {s a c : ℂ}
+    (hG : AnalyticAt ℂ G s) (hT : AnalyticAt ℂ T s)
+    (hF : F =ᶠ[𝓝[≠] s] fun w ↦ a / (w - s) + G w) :
+    ∃ R : ℂ → ℂ, AnalyticAt ℂ R s ∧
+      (fun w ↦ gaussianAnchorMultiplier (w - c) * F w + T w) =ᶠ[𝓝[≠] s]
+        fun w ↦ (gaussianAnchorMultiplier (s - c) * a) / (w - s) + R w := by
+  let M (w : ℂ) := gaussianAnchorMultiplier (w - c)
+  have hM : AnalyticAt ℂ M s := by
+    dsimp [M, gaussianAnchorMultiplier]
+    fun_prop (disch := norm_num)
+  let R (w : ℂ) := M w * G w + a * dslope M s w + T w
+  refine ⟨R, ((hM.mul hG).add (analyticAt_const.mul (hM.dslope s))).add hT, ?_⟩
+  filter_upwards [hF, self_mem_nhdsWithin] with w hw hws
+  change M w * F w + T w = M s * a / (w - s) + R w
+  rw [hw]
+  dsimp only [R]
+  rw [dslope_of_ne _ hws, slope_def_field]
+  ring
+
+/-- Smoothing an integrably damped positive-half-line profile gives Gaussian
+  decay on the negative half-line. The constant uses a single line of convergence. -/
+theorem gaussianAnchor_negative_bound (f : ℝ → ℂ) (c : ℝ)
+    (hf : IntegrableOn (fun t : ℝ ↦ Complex.exp (-(c : ℂ) * t) * f t) (Ioi 0))
+    (u : ℝ) (hu : u ≤ 0) :
+    ‖gaussianAnchorConvolution ((Ioi (0 : ℝ)).indicator f) u‖ ≤
+      (Real.exp (c ^ 2 / 4) * ∫ t in Ioi (0 : ℝ), ‖Complex.exp (-(c : ℂ) * t) * f t‖) *
+        Real.exp (-u ^ 2) := by
+  have he (t : ℝ) :
+      Complex.exp (-((u - t : ℝ) : ℂ) ^ 2) * (Ioi (0 : ℝ)).indicator f t =
+        (Ioi (0 : ℝ)).indicator
+          (fun v : ℝ ↦ Complex.exp (-((u - v : ℝ) : ℂ) ^ 2) * f v) t := by
+    by_cases h : t ∈ Ioi (0 : ℝ) <;> simp [h]
+  rw [gaussianAnchorConvolution, MeasureTheory.convolution_eq_swap]
+  change ‖∫ t : ℝ, Complex.exp (-((u - t : ℝ) : ℂ) ^ 2) * (Ioi (0 : ℝ)).indicator f t‖ ≤ _
+  simp_rw [he]
+  rw [integral_indicator measurableSet_Ioi]
+  refine (norm_integral_le_integral_norm _).trans ?_
+  calc
+    _ ≤ ∫ t in Ioi (0 : ℝ), Real.exp (c ^ 2 / 4 - u ^ 2) *
+        ‖Complex.exp (-(c : ℂ) * t) * f t‖ := by
+      apply integral_mono_of_nonneg
+      · exact Filter.Eventually.of_forall fun _ ↦ norm_nonneg _
+      · exact hf.norm.const_mul _
+      · filter_upwards [ae_restrict_mem measurableSet_Ioi] with t ht
+        have ht₀ : 0 < t := ht
+        have hkernel : -(u - t) ^ 2 ≤ c ^ 2 / 4 - u ^ 2 - c * t := by
+          nlinarith [sq_nonneg (t - c / 2), mul_nonpos_of_nonpos_of_nonneg hu ht₀.le]
+        calc
+          _ = Real.exp (-(u - t) ^ 2) * ‖f t‖ := by
+            rw [norm_mul, ← Complex.ofReal_pow, ← Complex.ofReal_neg, Complex.norm_exp,
+              Complex.ofReal_re]
+          _ ≤ Real.exp (c ^ 2 / 4 - u ^ 2 - c * t) * ‖f t‖ :=
+            mul_le_mul_of_nonneg_right (Real.exp_le_exp.mpr hkernel) (norm_nonneg _)
+          _ = _ := by
+            rw [sub_eq_add_neg, Real.exp_add, norm_mul, Complex.norm_exp]
+            simp only [neg_mul, ← Complex.ofReal_mul, ← Complex.ofReal_neg,
+              Complex.ofReal_re, mul_assoc]
+    _ = _ := by
+      rw [integral_const_mul, sub_eq_add_neg, Real.exp_add]
+      ring
+
+/-- A Gaussian pointwise majorant makes the bilateral Laplace transform entire. -/
+theorem analyticAt_bilateralLaplace_of_gaussian {g : ℝ → ℂ}
+    (hg : AEStronglyMeasurable g volume) {K : ℝ} (hK : 0 ≤ K)
+    (hbound : ∀ u, ‖g u‖ ≤ K * Real.exp (-u ^ 2)) (s : ℂ) :
+    AnalyticAt ℂ (bilateralLaplace g) s := by
+  let α := |s.re| + 1
+  have hw : AEStronglyMeasurable (fun u : ℝ ↦ Real.exp (α * |u|) • g u) volume :=
+    (by fun_prop : Continuous fun u : ℝ ↦ Real.exp (α * |u|)).aestronglyMeasurable.smul hg
+  have hL : MemLp (fun u : ℝ ↦ Real.exp (α * |u|) • g u) 2 := by
+    apply (memLp_two_iff_integrable_sq_norm hw).mpr
+    have hb := (integrable_exp_neg_mul_sq (b := 1) zero_lt_one).const_mul
+      ((K * Real.exp (α ^ 2 / 2)) ^ 2)
+    refine hb.mono' ((by fun_prop : Continuous fun x : ℝ ↦ x ^ 2).comp_aestronglyMeasurable hw.norm)
+      (Filter.Eventually.of_forall fun u ↦ ?_)
+    rw [Real.norm_of_nonneg (sq_nonneg _), norm_smul, Real.norm_of_nonneg (Real.exp_nonneg _)]
+    have he : α * |u| - u ^ 2 ≤ α ^ 2 / 2 - u ^ 2 / 2 := by
+      nlinarith [sq_nonneg (|u| - α), sq_abs u]
+    calc
+      _ ≤ (Real.exp (α * |u|) * (K * Real.exp (-u ^ 2))) ^ 2 :=
+        pow_le_pow_left₀ (by positivity)
+          (mul_le_mul_of_nonneg_left (hbound u) (Real.exp_nonneg _)) 2
+      _ = (K * Real.exp (α * |u| - u ^ 2)) ^ 2 := by
+        rw [sub_eq_add_neg, Real.exp_add, mul_left_comm]
+      _ ≤ (K * Real.exp (α ^ 2 / 2 - u ^ 2 / 2)) ^ 2 :=
+        pow_le_pow_left₀ (by positivity) (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr he) hK) 2
+      _ = _ := by
+        rw [sub_eq_add_neg, Real.exp_add, ← mul_assoc, mul_pow,
+          pow_two (Real.exp _), ← Real.exp_add]
+        congr 3
+        ring
+  have hopen : IsOpen {z : ℂ | |z.re| < α} :=
+    isOpen_lt Complex.continuous_re.abs continuous_const
+  apply (Complex.analyticOnNhd_iff_differentiableOn hopen).mpr
+    (differentiableOn_bilateralLaplace hL) s
+  change |s.re| < |s.re| + 1
+  exact lt_add_of_pos_right _ zero_lt_one
+
+/-- The negative-time tail discarded after Gaussian convolution is entire. -/
+theorem gaussianAnchor_negative_analytic (f : ℝ → ℂ) (c : ℝ)
+    (hf : IntegrableOn (fun t : ℝ ↦ Complex.exp (-(c : ℂ) * t) * f t) (Ioi 0))
+    (s : ℂ) : AnalyticAt ℂ (fun z : ℂ ↦ ∫ t in Iic (0 : ℝ),
+      Complex.exp (-z * t) * gaussianAnchorConvolution ((Ioi (0 : ℝ)).indicator f) t) s := by
+  let g := gaussianAnchorConvolution ((Ioi (0 : ℝ)).indicator f)
+  let C := Real.exp (c ^ 2 / 4) * ∫ t in Ioi (0 : ℝ), ‖Complex.exp (-(c : ℂ) * t) * f t‖
+  have hC : 0 ≤ C := mul_nonneg (Real.exp_nonneg _) (integral_nonneg fun _ ↦ norm_nonneg _)
+  have hf' : Integrable (fun t : ℝ ↦ Complex.exp (-(c : ℂ) * t) * (Ioi (0 : ℝ)).indicator f t) := by
+    have he (t : ℝ) :
+        Complex.exp (-(c : ℂ) * t) * (Ioi (0 : ℝ)).indicator f t =
+          (Ioi (0 : ℝ)).indicator (fun u : ℝ ↦ Complex.exp (-(c : ℂ) * u) * f u) t := by
+      by_cases h : t ∈ Ioi (0 : ℝ) <;> simp [h]
+    rw [funext he, integrable_indicator_iff measurableSet_Ioi]
+    exact hf
+  have hgi := (gaussianAnchorConvolution_weighted (-(c : ℂ)) hf').1
+  have hgm : AEStronglyMeasurable g volume := by
+    refine ((by fun_prop : Continuous fun t : ℝ ↦ Complex.exp ((c : ℂ) * t)).aestronglyMeasurable.mul
+      hgi.aestronglyMeasurable).congr (Filter.Eventually.of_forall fun t ↦ ?_)
+    change Complex.exp ((c : ℂ) * t) * (Complex.exp (-(c : ℂ) * t) * g t) = g t
+    rw [← mul_assoc, ← Complex.exp_add, neg_mul, add_neg_cancel, Complex.exp_zero, one_mul]
+  let G := (Iic (0 : ℝ)).indicator g
+  have hGm : AEStronglyMeasurable G volume := hgm.indicator measurableSet_Iic
+  have hb (u : ℝ) : ‖G u‖ ≤ C * Real.exp (-u ^ 2) := by
+    by_cases h : u ∈ Iic (0 : ℝ)
+    · rw [show G u = g u by exact indicator_of_mem h g]
+      exact gaussianAnchor_negative_bound f c hf u h
+    · rw [show G u = 0 by exact indicator_of_notMem h g, norm_zero]
+      exact mul_nonneg hC (Real.exp_nonneg _)
+  have hAn := (analyticAt_bilateralLaplace_of_gaussian hGm hC hb (-s)).comp
+    (f := fun z : ℂ ↦ -z) analyticAt_id.neg
+  refine hAn.congr (Filter.Eventually.of_forall fun z ↦ ?_)
+  have he (t : ℝ) : G t * Complex.exp (-z * t) =
+      (Iic (0 : ℝ)).indicator (fun v : ℝ ↦ Complex.exp (-z * v) * g v) t := by
+    by_cases h : t ∈ Iic (0 : ℝ) <;> simp [G, h, mul_comm]
+  simp only [Function.comp_apply, bilateralLaplace, he, integral_indicator measurableSet_Iic, g]
+
+/-- The positive-half-line transform of the smoothed half-line profile.
+The part below zero is the correction incurred by cutting off after smoothing. -/
+theorem gaussianAnchor_halfline_laplace (f : ℝ → ℂ) (s : ℂ)
+    (hf : IntegrableOn (fun t : ℝ ↦ Complex.exp (-s * t) * f t) (Ioi 0)) :
+    let g := gaussianAnchorConvolution ((Ioi (0 : ℝ)).indicator f)
+    IntegrableOn (fun t : ℝ ↦ Complex.exp (-s * t) * g t) (Ioi 0) ∧
+      (∫ t in Ioi (0 : ℝ), Complex.exp (-s * t) * g t) =
+        gaussianAnchorMultiplier (-s) * (∫ t in Ioi (0 : ℝ), Complex.exp (-s * t) * f t) -
+          ∫ t in Iic (0 : ℝ), Complex.exp (-s * t) * g t := by
+  let g := gaussianAnchorConvolution ((Ioi (0 : ℝ)).indicator f)
+  have he (t : ℝ) :
+      Complex.exp (-s * t) * (Ioi (0 : ℝ)).indicator f t =
+        (Ioi (0 : ℝ)).indicator (fun u : ℝ ↦ Complex.exp (-s * u) * f u) t := by
+    by_cases h : t ∈ Ioi (0 : ℝ) <;> simp [h]
+  have hi : Integrable
+      (fun t : ℝ ↦ Complex.exp (-s * t) * (Ioi (0 : ℝ)).indicator f t) := by
+    rw [funext he, integrable_indicator_iff measurableSet_Ioi]
+    exact hf
+  obtain ⟨hg, hb⟩ := gaussianAnchorConvolution_weighted (-s) hi
+  have hfull : (∫ t : ℝ, Complex.exp (-s * t) * g t) =
+      gaussianAnchorMultiplier (-s) * (∫ t in Ioi (0 : ℝ), Complex.exp (-s * t) * f t) := by
+    rw [← show bilateralLaplace g (-s) = (∫ t : ℝ, Complex.exp (-s * t) * g t) by
+      simp only [bilateralLaplace, mul_comm (g _) (Complex.exp _)] ]
+    change bilateralLaplace (gaussianAnchorConvolution ((Ioi (0 : ℝ)).indicator f)) (-s) = _
+    rw [hb]
+    congr 1
+    simp only [bilateralLaplace, mul_comm ((Ioi (0 : ℝ)).indicator f _) (Complex.exp _),
+      he, integral_indicator measurableSet_Ioi]
+  refine ⟨hg.integrableOn, ?_⟩
+  have hadd := integral_add_compl (s := Ioi (0 : ℝ)) measurableSet_Ioi hg
+  rwa [compl_Ioi, hfull, ← eq_sub_iff_add_eq] at hadd
+
+/-- The exponentially damped input to the Gaussian anchor smoother. -/
+noncomputable def anchorDampedInput (a : ℝ) (f : ℝ → ℂ) (t : ℝ) : ℂ :=
+  Complex.exp (-(a : ℂ) * t) * f t
+
+/-- Smooth after damping and then restore the exponential scale. -/
+noncomputable def anchorDampedSmooth (a : ℝ) (f : ℝ → ℂ) (u : ℝ) : ℂ :=
+  Complex.exp ((a : ℂ) * u) * gaussianAnchorConvolution
+    ((Ioi (0 : ℝ)).indicator (anchorDampedInput a f)) u
+
+/-- The entire negative-time correction to the damped Gaussian transform. -/
+noncomputable def anchorDampedTail (a : ℝ) (f : ℝ → ℂ) (s : ℂ) : ℂ :=
+  ∫ u in Iic (0 : ℝ), Complex.exp (-(s - (a : ℂ)) * u) * gaussianAnchorConvolution
+    ((Ioi (0 : ℝ)).indicator (anchorDampedInput a f)) u
+
+private theorem anchor_damped_weight_eq (a : ℝ) (s : ℂ) (t : ℝ) (f : ℝ → ℂ) :
+    Complex.exp (-(s - (a : ℂ)) * t) * anchorDampedInput a f t =
+      Complex.exp (-s * t) * f t := by
+  rw [anchorDampedInput, ← mul_assoc, ← Complex.exp_add]
+  congr 2
+  ring
+
+private theorem anchor_smooth_weight_eq (a : ℝ) (s : ℂ) (u : ℝ) (f : ℝ → ℂ) :
+    Complex.exp (-s * u) * anchorDampedSmooth a f u =
+      Complex.exp (-(s - (a : ℂ)) * u) * gaussianAnchorConvolution
+        ((Ioi (0 : ℝ)).indicator (anchorDampedInput a f)) u := by
+  rw [anchorDampedSmooth, ← mul_assoc, ← Complex.exp_add]
+  congr 2
+  ring
+
+/-- The ordinary Laplace transform of damp, smooth, and undamp. -/
+theorem anchorDampedSmooth_laplace (a : ℝ) (f : ℝ → ℂ) (s : ℂ)
+    (hf : IntegrableOn (fun t : ℝ ↦ Complex.exp (-s * t) * f t) (Ioi 0)) :
+    IntegrableOn (fun u : ℝ ↦ Complex.exp (-s * u) * anchorDampedSmooth a f u) (Ioi 0) ∧
+      (∫ u in Ioi (0 : ℝ), Complex.exp (-s * u) * anchorDampedSmooth a f u) =
+        gaussianAnchorMultiplier (s - (a : ℂ)) *
+          (∫ t in Ioi (0 : ℝ), Complex.exp (-s * t) * f t) - anchorDampedTail a f s := by
+  have hw : IntegrableOn (fun t : ℝ ↦ Complex.exp (-(s - (a : ℂ)) * t) *
+      anchorDampedInput a f t) (Ioi 0) := by simpa only [anchor_damped_weight_eq] using hf
+  have hh := gaussianAnchor_halfline_laplace (anchorDampedInput a f) (s - (a : ℂ)) hw
+  dsimp only at hh
+  rw [show gaussianAnchorMultiplier (-(s - (a : ℂ))) = gaussianAnchorMultiplier (s - (a : ℂ)) by
+    simp only [gaussianAnchorMultiplier, neg_sq] ] at hh
+  simpa only [anchor_smooth_weight_eq, anchorDampedTail, anchor_damped_weight_eq] using hh
+
+/-- A single real absolute-convergence line implies the cutoff correction is entire. -/
+theorem analyticAt_anchorDampedTail (a c : ℝ) (f : ℝ → ℂ)
+    (hf : IntegrableOn (fun t : ℝ ↦ Complex.exp (-(c : ℂ) * t) * f t) (Ioi 0)) (s : ℂ) :
+    AnalyticAt ℂ (anchorDampedTail a f) s := by
+  have hh : IntegrableOn (fun t : ℝ ↦ Complex.exp (-((c - a : ℝ) : ℂ) * t) *
+      anchorDampedInput a f t) (Ioi 0) := by
+    simpa only [Complex.ofReal_sub, anchor_damped_weight_eq] using hf
+  have hAn := gaussianAnchor_negative_analytic (anchorDampedInput a f) (c - a) hh
+    (s - (a : ℂ))
+  exact hAn.comp (f := fun z : ℂ ↦ z - (a : ℂ)) (analyticAt_id.sub analyticAt_const)
+
+/-- In physical log coordinates the damped Gaussian profile is a real positive-kernel smoothing. -/
+theorem anchorDampedSmooth_ofReal (a : ℝ) (f : ℝ → ℝ) (u : ℝ) :
+    anchorDampedSmooth a (fun t ↦ (f t : ℂ)) u =
+      Complex.ofReal (Real.exp (a * u) * ∫ v : ℝ,
+        Real.exp (-v ^ 2) * (Ioi (0 : ℝ)).indicator (fun t ↦ Real.exp (-a * t) * f t) (u + v)) := by
+  have he : (Ioi (0 : ℝ)).indicator (anchorDampedInput a (fun t ↦ (f t : ℂ))) =
+      fun t ↦ Complex.ofReal ((Ioi (0 : ℝ)).indicator (fun x ↦ Real.exp (-a * x) * f x) t) := by
+    funext t
+    by_cases h : t ∈ Ioi (0 : ℝ) <;> simp [h, anchorDampedInput, Complex.ofReal_mul,
+      Complex.ofReal_exp, Complex.ofReal_neg]
+  rw [anchorDampedSmooth, he, gaussianAnchorConvolution_ofReal]
+  simp only [Complex.ofReal_mul, Complex.ofReal_exp]
+
+/-- The real smoothed profile used by the one-sided Landau criterion. -/
+noncomputable def anchorSmoothReal (a : ℝ) (f : ℝ → ℝ) (u : ℝ) : ℝ :=
+  (anchorDampedSmooth a (fun t ↦ (f t : ℂ)) u).re
+
+private theorem anchorSmoothReal_coe (a : ℝ) (f : ℝ → ℝ) (u : ℝ) :
+    (anchorSmoothReal a f u : ℂ) = anchorDampedSmooth a (fun t ↦ (f t : ℂ)) u := by
+  simp only [anchorSmoothReal, anchorDampedSmooth_ofReal, Complex.ofReal_re]
+
+theorem measurable_anchorSmoothReal (a : ℝ) {f : ℝ → ℝ} (hf : Measurable f) :
+    Measurable (anchorSmoothReal a f) := by
+  have hd : Measurable (fun t ↦ Real.exp (-a * t) * f t) := by fun_prop
+  have hi := hd.indicator (measurableSet_Ioi (a := (0 : ℝ)))
+  have hM : Measurable (fun p : ℝ × ℝ ↦ Real.exp (-p.2 ^ 2) *
+      (Ioi (0 : ℝ)).indicator (fun t ↦ Real.exp (-a * t) * f t) (p.1 + p.2)) := by
+    exact (by fun_prop : Measurable (fun p : ℝ × ℝ ↦ Real.exp (-p.2 ^ 2))).mul
+      (hi.comp (by fun_prop))
+  have hI := hM.stronglyMeasurable.integral_prod_right' (ν := volume)
+  have hE : Measurable (fun u : ℝ ↦ Real.exp (a * u)) := by fun_prop
+  convert hE.mul hI.measurable using 1
+  funext u
+  simp only [Pi.mul_apply, anchorSmoothReal, anchorDampedSmooth_ofReal, Complex.ofReal_re]
+
+private theorem weightedAbs_anchorSmoothReal {f : ℝ → ℝ} (a r : ℝ)
+    (hf : IntegrableOn (fun t : ℝ ↦ Complex.exp (-(r : ℂ) * t) * (f t : ℂ)) (Ioi 0)) :
+    IntegrableOn (fun t ↦ Real.exp (-r * t) * |anchorSmoothReal a f t|) (Ioi 0) := by
+  have hSm := (anchorDampedSmooth_laplace a (fun t ↦ (f t : ℂ)) (r : ℂ) hf).1
+  refine hSm.norm.congr (Filter.Eventually.of_forall fun t ↦ ?_)
+  change ‖Complex.exp (-(r : ℂ) * t) * anchorDampedSmooth a (fun u ↦ (f u : ℂ)) t‖ = _
+  rw [← anchorSmoothReal_coe, norm_mul, Complex.norm_exp, Complex.norm_real, Real.norm_eq_abs]
+  simp
+
+private theorem analyticAt_gaussianMultiplier_shift (a : ℝ) (s : ℂ) :
+    AnalyticAt ℂ (fun z : ℂ ↦ gaussianAnchorMultiplier (z - (a : ℂ))) s := by
+  unfold gaussianAnchorMultiplier
+  fun_prop (disch := norm_num)
+
+private theorem tendsto_add_nhdsNE (b z : ℂ) :
+    Tendsto (fun u : ℂ ↦ b + u) (𝓝[≠] z) (𝓝[≠] (b + z)) := by
+  refine tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within _ ?_ ?_
+  · exact ((continuous_const.add continuous_id).continuousAt.tendsto).mono_left nhdsWithin_le_nhds
+  · filter_upwards [self_mem_nhdsWithin] with u hu
+    exact fun h ↦ hu (add_left_cancel h)
+
+private theorem translate_principalPart {C G : ℂ → ℂ} {a b s : ℂ}
+    (hC : C =ᶠ[𝓝[≠] (b + s)] fun z ↦ a / (z - (b + s)) + G z) :
+    (fun z ↦ C (b + z)) =ᶠ[𝓝[≠] s] fun z ↦ a / (z - s) + G (b + z) := by
+  filter_upwards [(tendsto_add_nhdsNE b s).eventually hC] with z hz
+  change C (b + z) = a / (b + z - (b + s)) + G (b + z) at hz
+  rwa [show b + z - (b + s) = z - s by ring] at hz
+
+/-- A negative-part bound on Gaussian smoothing excludes every nonzero simple
+pole of the original Laplace continuation above that bound's exponent. -/
+theorem anchor_smoothing_excludes_principalPart {f : ℝ → ℝ} {C : ℂ → ℂ} {a β : ℝ}
+    (hβ : β < 1) (hf : Measurable f)
+    (hLaplace : ∀ s : ℂ, 1 < s.re → s.re < 2 →
+      IntegrableOn (fun t : ℝ ↦ Complex.exp (-s * t) * (f t : ℂ)) (Ioi 0) ∧
+        (∫ t in Ioi (0 : ℝ), Complex.exp (-s * t) * (f t : ℂ)) = C s)
+    (hC : ∀ s : ℂ, β < s.re → s.re < 2 → MeromorphicAt C s)
+    (hRe : ∀ p : ℝ, β < p → p < 2 → ∃ (c : ℂ) (G : ℂ → ℂ),
+      (c = 0 ∨ c.re < 0) ∧ AnalyticAt ℂ G (p : ℂ) ∧
+        C =ᶠ[𝓝[≠] (p : ℂ)] fun z ↦ c / (z - (p : ℂ)) + G z)
+    (hneg : ∀ x > (0 : ℝ), IntegrableOn (fun t ↦ Real.exp (-x * t) *
+      max (-(Real.exp (-β * t) * anchorSmoothReal a f t)) 0) (Ioi 0))
+    {s : ℂ} (hs₀ : β < s.re) (hs₁ : s.re < 7 / 4) {c : ℂ} {G : ℂ → ℂ}
+    (hc : c ≠ 0) (hG : AnalyticAt ℂ G s)
+    (hpole : C =ᶠ[𝓝[≠] s] fun z ↦ c / (z - s) + G z) : False := by
+  let S := anchorSmoothReal a f
+  let φ (t : ℝ) := Real.exp (-β * t) * S t
+  let a₀ : ℝ := 3 / 2 - β
+  let b₀ : ℝ := 7 / 4 - β
+  let d₀ : ℝ := 2 - β
+  let L (w : ℂ) := (β : ℂ) + w
+  let T := anchorDampedTail a (fun t ↦ (f t : ℂ))
+  let D (z : ℂ) := gaussianAnchorMultiplier (z - (a : ℂ)) * C z - T z
+  have hfix := hLaplace ((3 / 2 : ℝ) : ℂ) (by norm_num) (by norm_num)
+  have hT (z : ℂ) : AnalyticAt ℂ T z := analyticAt_anchorDampedTail a (3 / 2) _ hfix.1 z
+  have hL (w : ℂ) : AnalyticAt ℂ L w := by dsimp [L]; fun_prop
+  have hDW (z : ℂ) (hlo : β < z.re) (hhi : z.re < 2) : MeromorphicAt D z :=
+    (((analyticAt_gaussianMultiplier_shift a z).meromorphicAt.mul (hC z hlo hhi)).sub
+      (hT z).meromorphicAt)
+  have hW : MeromorphicOn (D ∘ L) {w : ℂ | 0 < w.re ∧ w.re < d₀} := by
+    intro w hw
+    have hw₀ : 0 < w.re := hw.1
+    have hw₁ : w.re < 2 - β := hw.2
+    have hr : (L w).re = β + w.re := by simp [L]
+    exact (hDW (L w) (by linarith) (by linarith)).comp_analyticAt (g := L) (hL w)
+  have hS : Measurable S := measurable_anchorSmoothReal a hf
+  have hφ : Measurable φ := by dsimp [φ]; fun_prop
+  have hSabs : IntegrableOn (fun t ↦ Real.exp (-(3 / 2 : ℝ) * t) * |S t|) (Ioi 0) :=
+    weightedAbs_anchorSmoothReal a (3 / 2) hfix.1
+  have habs : IntegrableOn (fun t ↦ Real.exp (-a₀ * t) * max (φ t) 0) (Ioi 0) := by
+    apply hSabs.mono'
+    · exact (by fun_prop : Measurable fun t ↦ Real.exp (-a₀ * t) * max (φ t) 0).aestronglyMeasurable
+    · refine Filter.Eventually.of_forall fun t ↦ ?_
+      rw [Real.norm_of_nonneg (mul_nonneg (Real.exp_nonneg _) (le_max_right _ _))]
+      calc
+        _ ≤ Real.exp (-a₀ * t) * |φ t| := mul_le_mul_of_nonneg_left
+          (max_le (le_abs_self _) (abs_nonneg _)) (Real.exp_nonneg _)
+        _ = _ := by
+          dsimp [φ]
+          rw [abs_mul, abs_of_nonneg (Real.exp_nonneg _), ← mul_assoc, ← Real.exp_add]
+          congr 2
+          dsimp [a₀]
+          ring
+  have hpos : ∀ x > a₀, IntegrableOn (fun t ↦ Real.exp (-x * t) * max (φ t) 0) (Ioi 0) := by
+    intro x hx
+    exact UpperGaussianAbel.integrableOn_exp_neg_mul_of_le
+      (fun t ↦ max (φ t) 0) (hφ.max measurable_const) hx.le habs
+  have hOrig (w : ℂ) (hw₀ : a₀ < w.re) (hw₁ : w.re < d₀) :
+      UpperGaussianAbel.laplace φ w = (D ∘ L) w := by
+    have hr : (L w).re = β + w.re := by simp [L]
+    have hb₀ : 3 / 2 - β < w.re := hw₀
+    have hb₁ : w.re < 2 - β := hw₁
+    have hw := hLaplace (L w) (by linarith) (by linarith)
+    have hh := (anchorDampedSmooth_laplace a (fun t ↦ (f t : ℂ)) (L w) hw.1).2
+    rw [hw.2] at hh
+    change _ = D (L w) at hh
+    change UpperGaussianAbel.laplace φ w = D (L w)
+    rw [← hh, UpperGaussianAbel.laplace]
+    refine setIntegral_congr_fun measurableSet_Ioi fun t _ ↦ ?_
+    change Complex.exp (-w * t) * Complex.ofReal (Real.exp (-β * t) * anchorSmoothReal a f t) =
+      Complex.exp (-L w * t) * anchorDampedSmooth a (fun t ↦ (f t : ℂ)) t
+    rw [Complex.ofReal_mul, Complex.ofReal_exp, Complex.ofReal_mul, Complex.ofReal_neg,
+      anchorSmoothReal_coe, ← mul_assoc, ← Complex.exp_add]
+    congr 2
+    dsimp [L]
+    ring
+  have hP (w : ℂ) {c₁ : ℂ} {G₁ : ℂ → ℂ} (hG₁ : AnalyticAt ℂ G₁ (L w))
+      (hC₁ : C =ᶠ[𝓝[≠] (L w)] fun z ↦ c₁ / (z - L w) + G₁ z) :
+      ∃ R : ℂ → ℂ, AnalyticAt ℂ R w ∧
+        (D ∘ L) =ᶠ[𝓝[≠] w] fun z ↦
+          (gaussianAnchorMultiplier (L w - (a : ℂ)) * c₁) / (z - w) + R z := by
+    obtain ⟨R, hR, hDR⟩ := gaussianAnchor_principalPart
+      (c := (a : ℂ)) hG₁ (hT (L w)).neg hC₁
+    change D =ᶠ[𝓝[≠] (L w)] fun z ↦ _ at hDR
+    exact ⟨R ∘ L, hR.comp (hL w), translate_principalPart hDR⟩
+  have hprincipal (p : ℝ) (hp₀ : 0 < p) (hp₁ : p < d₀) :
+      ∃ (c₁ : ℂ) (G₁ : ℂ → ℂ), (c₁ = 0 ∨ c₁.re < 0) ∧
+        AnalyticAt ℂ G₁ (p : ℂ) ∧
+        (D ∘ L) =ᶠ[𝓝[≠] (p : ℂ)] fun w ↦ c₁ / (w - (p : ℂ)) + G₁ w := by
+    have hp₂ : p < 2 - β := hp₁
+    obtain ⟨c₁, G₁, hc₁, hG₁, hh⟩ := hRe (β + p) (by linarith) (by linarith)
+    rw [Complex.ofReal_add] at hG₁ hh
+    obtain ⟨R, hR, he⟩ := hP (p : ℂ) hG₁ hh
+    refine ⟨_, R, ?_, hR, he⟩
+    rcases hc₁ with rfl | hc₁
+    · exact Or.inl (mul_zero _)
+    · right
+      change (gaussianAnchorMultiplier ((β : ℂ) + (p : ℂ) - (a : ℂ)) * c₁).re < 0
+      rw [← Complex.ofReal_add, ← Complex.ofReal_sub]
+      exact gaussianAnchorMultiplier_mul_re_neg hc₁ _
+  let w : ℂ := s - (β : ℂ)
+  have hw : w.re = s.re - β := by simp [w]
+  have hLw : L w = s := by dsimp [L, w]; ring
+  have hp0 : 0 < a₀ := by dsimp [a₀]; linarith only [hβ]
+  have hab : a₀ < b₀ := by dsimp [a₀, b₀]; linarith
+  have hbd : b₀ < d₀ := by dsimp [b₀,d₀]; linarith
+  have hw0 : 0 < w.re := by linarith
+  have hwb : w.re < b₀ := by dsimp [b₀]; linarith
+  have hWD := UpperGaussianAbel.laplace_order_nonneg_of_negativePart_integrable_on_strip
+    φ (D ∘ L) hp0.le hab hbd hφ hneg hpos hOrig hW hprincipal hw0 hwb
+  have hG' : AnalyticAt ℂ G (L w) := by rw [hLw]; exact hG
+  have hpole' : C =ᶠ[𝓝[≠] (L w)] fun z ↦ c / (z - L w) + G z := by
+    rw [hLw]; exact hpole
+  obtain ⟨R, hR, he⟩ := hP w hG' hpole'
+  have hM := hW w (show w ∈ {z : ℂ | 0 < z.re ∧ z.re < d₀} from ⟨hw0, hwb.trans hbd⟩)
+  rw [meromorphicOrderAt_eq_neg_one_of_principalPart hM hR
+    (mul_ne_zero (gaussianAnchorMultiplier_ne_zero _) hc) he] at hWD
+  exact (WithTop.coe_lt_coe.mpr (show (-1 : ℤ) < 0 by decide)).not_ge hWD
+
+
+/-- The compact Mellin transform of the linear principal term in prime scale. -/
+theorem hasMellin_Ioo_one_inv {s : ℂ} (hs : 1 < s.re) :
+    HasMellin ((Ioo (0 : ℝ) 1).indicator (fun t ↦ (t : ℂ)⁻¹)) s (1 / (s - 1)) := by
+  have h := hasMellin_cpow_Ioc (-1 : ℂ) (s := s) (by simp; linarith)
+  simp only [Complex.cpow_neg_one, ← sub_eq_add_neg] at h
+  have he : (Ioc (0 : ℝ) 1).indicator (fun t ↦ (t : ℂ)⁻¹) =ᵐ[volume]
+      (Ioo (0 : ℝ) 1).indicator (fun t ↦ (t : ℂ)⁻¹) :=
+    indicator_ae_eq_of_ae_eq_set Ioo_ae_eq_Ioc.symm
+  have he' := he.filter_mono (ae_mono (Measure.restrict_le_self (s := Ioi (0 : ℝ))))
+  refine ⟨h.1.congr (he'.mono (fun _ hw ↦ congrArg _ hw)), ?_⟩
+  rw [← h.2]
+  exact integral_congr_ae (he'.symm.mono (fun _ hw ↦ congrArg _ hw))
+
+/-- Compact compensation in prime scale removes the value of the pole at one. -/
+theorem jacobiAnchor_hasMellin_Ioo_one_compensated {f : ℝ → ℂ} {s a : ℂ}
+    (hf : HasMellin f s a) (hs : 1 < s.re) (c : ℂ) :
+    HasMellin ((Ioo (0 : ℝ) 1).indicator (fun t ↦ f t - c * (t : ℂ)⁻¹)) s
+      (a - c / (s - 1) - mellin ((Ici (1 : ℝ)).indicator f) s) := by
+  have ha := hasMellin_Ioo_one_of_hasMellin hf
+  have hp := hasMellin_Ioo_one_inv hs
+  have hh := hasMellin_sub ha.1 (hp.1.const_smul c)
+  have he : (Ioo (0 : ℝ) 1).indicator (fun t ↦ f t - c * (t : ℂ)⁻¹) =
+      fun t ↦ (Ioo (0 : ℝ) 1).indicator f t -
+        c • (Ioo (0 : ℝ) 1).indicator (fun t ↦ (t : ℂ)⁻¹) t := by
+    funext t
+    by_cases h : t ∈ Ioo (0 : ℝ) 1 <;> simp [h, smul_eq_mul]
+  rw [he]
+  refine ⟨hh.1, ?_⟩
+  rw [hh.2, ha.2, mellin_const_smul, hp.2]
+  simp only [smul_eq_mul, div_eq_mul_inv]
+  ring
+
+/-- The Jacobian of the negative exponential converts the Mellin weight. -/
+private theorem jacobiAnchor_exp_neg_mellin_weight (f : ℝ → ℂ) (s : ℂ) (u : ℝ) :
+    (Real.exp (-u) : ℝ) • ((Real.exp (-u) : ℂ) ^ (s - 1) • f (Real.exp (-u))) =
+      Complex.exp (-s * (u : ℂ)) * f (Real.exp (-u)) := by
+  have hp := Real.exp_pos (-u)
+  simp only [Complex.real_smul, smul_eq_mul]
+  rw [Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hp.ne'),
+    ← Complex.ofReal_log hp.le, Real.log_exp, Complex.ofReal_exp, ← mul_assoc,
+    ← Complex.exp_add, Complex.ofReal_neg]
+  congr 2
+  ring
+
+/-- Compact Mellin transform in prime scale is the positive-half-line Laplace transform. -/
+theorem jacobiAnchor_mellin_Ioo_one_eq_laplace_exp_neg (f : ℝ → ℂ) (s : ℂ) :
+    mellin ((Ioo (0 : ℝ) 1).indicator f) s =
+      ∫ u in Ioi (0 : ℝ), Complex.exp (-s * (u : ℂ)) * f (Real.exp (-u)) := by
+  rw [mellin, ← Set.indicator_smul, setIntegral_indicator measurableSet_Ioo,
+    inter_eq_right.mpr Ioo_subset_Ioi_self, integral_comp_exp_neg_Ioi_Ioo]
+  exact setIntegral_congr_fun measurableSet_Ioi fun u _ ↦ jacobiAnchor_exp_neg_mellin_weight f s u
+
+/-- The compact Mellin substitution also preserves absolute convergence. -/
+theorem jacobiAnchor_mellinConvergent_Ioo_one_iff_laplace_exp_neg (f : ℝ → ℂ) (s : ℂ) :
+    MellinConvergent ((Ioo (0 : ℝ) 1).indicator f) s ↔
+      IntegrableOn (fun u : ℝ ↦ Complex.exp (-s * (u : ℂ)) * f (Real.exp (-u))) (Ioi 0) := by
+  simp only [MellinConvergent, ← Set.indicator_smul, IntegrableOn,
+    integrable_indicator_iff measurableSet_Ioo, Measure.restrict_restrict_of_subset
+      (Ioo_subset_Ioi_self : Ioo (0 : ℝ) 1 ⊆ Ioi 0)]
+  change IntegrableOn (fun t : ℝ ↦ (t : ℂ) ^ (s - 1) • f t) (Ioo 0 1) ↔ _
+  rw [← integrableOn_comp_exp_neg_Ioi_Ioo]
+  exact integrableOn_congr_fun (fun u _ ↦ jacobiAnchor_exp_neg_mellin_weight f s u) measurableSet_Ioi
+
+
+/-- The factor converting the four-square Mellin multiplier to the Jacobi one in prime scale. -/
+noncomputable def jacobiAnchorToPrimitiveFactor (s : ℂ) : ℂ :=
+  ((1 - (2 : ℂ) ^ (s - 4)) * ((Real.pi : ℂ) / 16)) / Complex.Gamma (s / 4)
+
+theorem jacobiAnchor_mellin_eq_primitiveFactor {s : ℂ} (hs₀ : 0 < s.re) (hs₂ : s.re < 2) :
+    mellin fourSquareJacobiLocalizer s =
+      jacobiAnchorToPrimitiveFactor s * fourSquarePrimitiveMellinFactor (s / 2) := by
+  have hΓ : Complex.Gamma (s / 4) ≠ 0 :=
+    Complex.Gamma_ne_zero_of_re_pos (by simp [Complex.div_ofNat_re, hs₀])
+  calc
+    _ = mellin fourSquareJacobiLocalizer s * Complex.Gamma (s / 4) /
+        Complex.Gamma (s / 4) := by rw [mul_div_cancel_right₀ _ hΓ]
+    _ = _ := by
+      rw [fourSquareJacobiLocalizer_mellin_mul_gamma hs₂, jacobiAnchorToPrimitiveFactor]
+      ring
+
+private theorem jacobiLocalizer_mellin_ne_zero {s : ℂ}
+    (hs₀ : (1 / 2 : ℝ) < s.re) (hs₁ : s.re < 2) :
+    mellin fourSquareJacobiLocalizer s ≠ 0 := by
+  have hh := fourSquareJacobiLocalizer_mellin_mul_gamma (s := s) (by linarith)
+  have hlo : 0 < (s / 2).re := by
+    rw [Complex.div_ofNat_re]
+    linarith
+  have hhi : (s / 2).re < 1 := by
+    rw [Complex.div_ofNat_re]
+    linarith
+  have hf := fourSquarePrimitiveMellinFactor_ne_zero hlo hhi
+  have hnorm : ‖(2 : ℂ) ^ (s - 4)‖ < 1 := by
+    rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num,
+      Complex.norm_cpow_eq_rpow_re_of_pos (by norm_num)]
+    apply Real.rpow_lt_one_of_one_lt_of_neg (by norm_num)
+    norm_num [Complex.sub_re]
+    linarith
+  have hdiff : 1 - (2 : ℂ) ^ (s - 4) ≠ 0 := by
+    intro hz
+    rw [← sub_eq_zero.mp hz, norm_one] at hnorm
+    exact (lt_irrefl _ hnorm)
+  have hp : (Real.pi : ℂ) / 16 ≠ 0 :=
+    div_ne_zero (Complex.ofReal_ne_zero.mpr Real.pi_ne_zero) (by norm_num)
+  exact (mul_ne_zero_iff.mp
+    (hh.symm ▸ mul_ne_zero hdiff (mul_ne_zero hp hf))).1
+
+theorem analyticOnNhd_jacobiAnchorToPrimitiveFactor :
+    AnalyticOnNhd ℂ jacobiAnchorToPrimitiveFactor {s : ℂ | 0 < s.re} := by
+  apply DifferentiableOn.analyticOnNhd _ (isOpen_lt continuous_const Complex.continuous_re)
+  intro s hs
+  have hs₀ : 0 < s.re := hs
+  have hG₀ : 0 < (s / 4).re := by simp [Complex.div_ofNat_re, hs₀]
+  have hΓ : DifferentiableAt ℂ Complex.Gamma (s / 4) := by
+    apply Complex.differentiableAt_Gamma
+    intro n h
+    have H := congrArg Complex.re h
+    simp at H
+    linarith [Nat.cast_nonneg (α := ℝ) n]
+  have hG : DifferentiableAt ℂ (fun z : ℂ ↦ Complex.Gamma (z / 4)) s :=
+    hΓ.comp s (differentiableAt_id.div_const 4)
+  have hn : DifferentiableAt ℂ (fun z : ℂ ↦ (1 - (2 : ℂ) ^ (z - 4)) * ((Real.pi : ℂ) / 16)) s :=
+    ((((differentiableAt_id.sub_const 4).const_cpow (Or.inl (by norm_num))).const_sub 1).mul_const _)
+  exact (hn.div hG (Complex.Gamma_ne_zero_of_re_pos hG₀)).differentiableWithinAt
+
+theorem jacobiAnchorToPrimitiveFactor_ofReal (s : ℝ) :
+    jacobiAnchorToPrimitiveFactor (s : ℂ) =
+      (((((1 - (2 : ℝ) ^ (s - 4)) * (Real.pi / 16)) / Real.Gamma (s / 4)) : ℝ) : ℂ) := by
+  have hPow : (2 : ℂ) ^ ((s : ℂ) - (4 : ℂ)) = Complex.ofReal ((2 : ℝ) ^ (s - 4)) := by
+    simpa only [Complex.ofReal_sub, Complex.ofReal_ofNat] using
+      (Complex.ofReal_cpow (x := 2) (by norm_num) (s - 4)).symm
+  have hG := Complex.Gamma_ofReal (s / 4)
+  rw [Complex.ofReal_div, Complex.ofReal_ofNat] at hG
+  rw [jacobiAnchorToPrimitiveFactor, hPow, hG]
+  push_cast
+  rfl
+
+theorem jacobiAnchorToPrimitiveFactor_pos_ofReal {s : ℝ} (hs₀ : 0 < s) (hs₄ : s < 4) :
+    0 < (jacobiAnchorToPrimitiveFactor (s : ℂ)).re := by
+  rw [jacobiAnchorToPrimitiveFactor_ofReal, Complex.ofReal_re]
+  have hp : (2 : ℝ) ^ (s - 4) < 1 :=
+    Real.rpow_lt_one_of_one_lt_of_neg (by norm_num) (sub_neg.mpr hs₄)
+  exact div_pos (mul_pos (sub_pos.mpr hp) (by positivity)) (Real.Gamma_pos_of_pos (by positivity))
+
+variable {F : Type*} [Field F] [NumberField F]
+local notation "U𝔽" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+
+/-- The Jacobi Mellin factor is analytic on the strip where it detects zeros. -/
+theorem analyticAt_mellin_jacobi {s : ℂ} (hs₀ : 0 < s.re) (hs₂ : s.re < 2) :
+    AnalyticAt ℂ (mellin fourSquareJacobiLocalizer) s := by
+  have hK := analyticOnNhd_jacobiAnchorToPrimitiveFactor s hs₀
+  let D (z : ℂ) := z / 2
+  have hD : AnalyticAt ℂ D s := analyticAt_id.div analyticAt_const two_ne_zero
+  have hM : AnalyticAt ℂ fourSquarePrimitiveMellinFactor (D s) := by
+    apply analyticOnNhd_fourSquarePrimitiveMellinFactor
+    change 0 < (s / 2).re ∧ (s / 2).re < 1
+    rw [Complex.div_ofNat_re]
+    constructor <;> linarith
+  refine (hK.mul (hM.comp (f := D) hD)).congr ?_
+  have h₀ : ∀ᶠ z : ℂ in 𝓝 s, 0 < z.re :=
+    (isOpen_lt continuous_const Complex.continuous_re).mem_nhds hs₀
+  have h₂ : ∀ᶠ z : ℂ in 𝓝 s, z.re < 2 :=
+    (isOpen_lt Complex.continuous_re continuous_const).mem_nhds hs₂
+  filter_upwards [h₀, h₂] with z hz₀ hz₂
+  exact (jacobiAnchor_mellin_eq_primitiveFactor hz₀ hz₂).symm
+
+private theorem mellin_jacobi_ofReal (s : ℝ) :
+    ∃ a : ℝ, mellin fourSquareJacobiLocalizer (s : ℂ) = (a : ℂ) := by
+  refine ⟨∫ t in Ioi (0 : ℝ), t ^ (s - 1) * jacobiLocalizedDifference t, ?_⟩
+  calc
+    _ = ∫ t in Ioi (0 : ℝ), Complex.ofReal (t ^ (s - 1) * jacobiLocalizedDifference t) := by
+      rw [mellin]
+      apply setIntegral_congr_fun measurableSet_Ioi
+      intro t ht
+      change (t : ℂ) ^ ((s : ℂ) - 1) • fourSquareJacobiLocalizer t =
+        Complex.ofReal (t ^ (s - 1) * jacobiLocalizedDifference t)
+      rw [fourSquareJacobiLocalizer_eq_ofReal ht, Complex.ofReal_mul, Complex.ofReal_cpow ht.le,
+        Complex.ofReal_sub, Complex.ofReal_one, smul_eq_mul]
+    _ = _ := integral_ofReal
+
+/-- The compensated profile in the Mellin variable, before taking its logarithm. -/
+noncomputable def jacobiPrimeMellinProfile (χ : U𝔽) (t : ℝ) : ℂ :=
+  ∑' n : ℕ, fourSquarePrimeNormHeckeCoefficient χ n * fourSquareJacobiLocalizer (n * t)
+
+/-- The Mellin subtraction uses the same real pole coefficient as the finite window. -/
+theorem jacobiPrimePole_ofReal (χ : U𝔽) :
+    (fourSquareJacobiPrimePole χ : ℂ) =
+      (heckePoissonPoleMultiplicity χ : ℂ) * mellin fourSquareJacobiLocalizer 1 := by
+  obtain ⟨a, ha⟩ := mellin_jacobi_ofReal 1
+  rw [Complex.ofReal_one] at ha
+  rw [fourSquareJacobiPrimePole, ha, Complex.ofReal_re, Complex.ofReal_mul, Complex.ofReal_natCast]
+
+/-- Regular terms of the Jacobi prime transform, with a removable point at one. -/
+noncomputable def jacobiPrimeCorrection (χ : U𝔽) (T : ℂ → ℂ) (s : ℂ) : ℂ :=
+  (heckePoissonPoleMultiplicity χ : ℂ) * dslope (mellin fourSquareJacobiLocalizer) 1 s -
+    mellin fourSquareJacobiLocalizer s * LSeries (fourSquareCompositeNormHeckeCoefficient χ) s - T s
+
+/-- Ordinary prime scale continuation of the compactly compensated Jacobi profile. -/
+noncomputable def jacobiPrimeContinuation (χ : U𝔽) (T : ℂ → ℂ) (s : ℂ) : ℂ :=
+  -(mellin fourSquareJacobiLocalizer s / 2) * logDeriv (compensatedHeckeClockProduct χ) s +
+    jacobiPrimeCorrection χ T s
+
+theorem analyticAt_jacobiPrimeCorrection (χ : U𝔽) {T : ℂ → ℂ} {s : ℂ}
+    (hs₀ : 1 / 2 < s.re) (hs₂ : s.re < 2) (hT : AnalyticAt ℂ T s) :
+    AnalyticAt ℂ (jacobiPrimeCorrection χ T) s := by
+  have hM := analyticAt_mellin_jacobi (by linarith) hs₂
+  have hD := analyticAt_fourSquareCompositeNormHeckeLSeries χ hs₀
+  exact ((analyticAt_const.mul (hM.dslope 1)).sub (hM.mul hD)).sub hT
+
+theorem jacobiPrimeContinuation_meromorphicAt (χ : U𝔽) {T : ℂ → ℂ} {s : ℂ}
+    (hs₀ : 1 / 2 < s.re) (hs₂ : s.re < 2) (hT : AnalyticAt ℂ T s) :
+    MeromorphicAt (jacobiPrimeContinuation χ T) s := by
+  have hM := analyticAt_mellin_jacobi (by linarith) hs₂
+  have hH := compensatedHeckeClockProduct_meromorphicAt χ s
+  exact ((((hM.div analyticAt_const two_ne_zero).neg.meromorphicAt).mul hH.logDeriv).add
+    (analyticAt_jacobiPrimeCorrection χ hs₀ hs₂ hT).meromorphicAt)
+
+theorem jacobiPrimeContinuation_eq (χ : U𝔽) (T : ℂ → ℂ) {s : ℂ}
+    (hs : 1 < s.re) :
+    jacobiPrimeContinuation χ T s =
+      mellin fourSquareJacobiLocalizer s * LSeries (fourSquarePrimeNormHeckeCoefficient χ) s -
+        (fourSquareJacobiPrimePole χ : ℂ) / (s - 1) - T s := by
+  have hs₁ : s ≠ 1 := by
+    intro h
+    rw [h, Complex.one_re] at hs
+    exact (lt_irrefl (1 : ℝ) hs)
+  rw [jacobiPrimeContinuation, jacobiPrimeCorrection,
+    fourSquarePrimeNormHeckeLSeries_eq χ hs, jacobiPrimePole_ofReal,
+    dslope_of_ne _ hs₁, slope_def_field]
+  ring
+
+/-- The analytic correction leaves the simple prime-scale log-derivative residue. -/
+theorem jacobiPrimeContinuation_principalPart (χ : U𝔽) {T : ℂ → ℂ} {s : ℂ}
+    (hs₀ : 1 / 2 < s.re) (hs₂ : s.re < 2) (hT : AnalyticAt ℂ T s)
+    (hfin : meromorphicOrderAt (compensatedHeckeClockProduct χ) s ≠ ⊤) :
+    ∃ G : ℂ → ℂ, AnalyticAt ℂ G s ∧ jacobiPrimeContinuation χ T =ᶠ[𝓝[≠] s]
+      fun z ↦ (-(mellin fourSquareJacobiLocalizer s / 2) *
+        ((meromorphicOrderAt (compensatedHeckeClockProduct χ) s).untop₀ : ℂ)) / (z - s) + G z := by
+  have hM := analyticAt_mellin_jacobi (by linarith) hs₂
+  have hH := compensatedHeckeClockProduct_meromorphicAt χ s
+  let A (z : ℂ) := -(mellin fourSquareJacobiLocalizer z / 2)
+  have hA : AnalyticAt ℂ A s := (hM.div analyticAt_const two_ne_zero).neg
+  change ∃ G : ℂ → ℂ, AnalyticAt ℂ G s ∧
+    (fun z ↦ A z * logDeriv (compensatedHeckeClockProduct χ) z +
+      jacobiPrimeCorrection χ T z) =ᶠ[𝓝[≠] s]
+      (fun z ↦ (A s * ((meromorphicOrderAt (compensatedHeckeClockProduct χ) s).untop₀ : ℂ)) /
+        (z - s) + G z)
+  simpa only [zero_add, one_mul, div_one] using
+    (analytic_mul_affine_logDeriv_principalPart (b := 0) (c := 1) one_ne_zero
+      (by simpa only [zero_add, one_mul] using hH) (by simpa only [zero_add, one_mul] using hfin)
+      hA (analyticAt_jacobiPrimeCorrection χ hs₀ hs₂ hT))
+
+/-- The real Jacobi Mellin multiplier is positive where the Landau argument uses it. -/
+theorem mellin_jacobi_re_pos {p : ℝ} (hp₀ : 0 < p) (hp₂ : p < 2) :
+    0 < (mellin fourSquareJacobiLocalizer (p : ℂ)).re := by
+  have hp₄ : p < 4 := by linarith
+  have hK := jacobiAnchorToPrimitiveFactor_pos_ofReal hp₀ hp₄
+  have hT := fourSquarePrimitiveMellinFactor_re_pos (x := p / 2) (by linarith) (by linarith)
+  rw [Complex.ofReal_div, Complex.ofReal_ofNat] at hT
+  rw [jacobiAnchor_mellin_eq_primitiveFactor (by simpa using hp₀) (by simpa using hp₂),
+    jacobiAnchorToPrimitiveFactor_ofReal] at *
+  simp only [Complex.ofReal_re, Complex.ofReal_im, Complex.mul_re, zero_mul, sub_zero] at *
+  exact mul_pos hK hT
+
+/-- A real prime-scale residue is either absent or strictly negative. -/
+theorem jacobiPrimeResidue_zero_or_re_neg (χ : U𝔽) {p : ℝ}
+    (hp₀ : 1 / 2 < p) (hp₂ : p < 2)
+    (hfin : meromorphicOrderAt (compensatedHeckeClockProduct χ) (p : ℂ) ≠ ⊤)
+    (hm : 0 ≤ meromorphicOrderAt (compensatedHeckeClockProduct χ) (p : ℂ)) :
+    let A := -(mellin fourSquareJacobiLocalizer (p : ℂ) / 2) *
+      ((meromorphicOrderAt (compensatedHeckeClockProduct χ) (p : ℂ)).untop₀ : ℂ)
+    A = 0 ∨ A.re < 0 := by
+  let n := meromorphicOrderAt (compensatedHeckeClockProduct χ) (p : ℂ)
+  by_cases hn : n = 0
+  · exact Or.inl (by simp [← hn, n])
+  have hnpos : 0 < n.untop₀ := by
+    change n ≠ ⊤ at hfin
+    change 0 ≤ n at hm
+    have H := lt_of_le_of_ne hm (Ne.symm hn)
+    rwa [← WithTop.coe_untop₀_of_ne_top hfin, WithTop.coe_pos] at H
+  have hnr : 0 < (n.untop₀ : ℝ) := by exact_mod_cast hnpos
+  have hM := mellin_jacobi_re_pos (by linarith) hp₂
+  right
+  change ((-(mellin fourSquareJacobiLocalizer (p : ℂ) / 2) * (n.untop₀ : ℂ))).re < 0
+  simp only [Complex.div_ofNat_re, Complex.mul_re, Complex.neg_re, Complex.intCast_re,
+    Complex.intCast_im, mul_zero, sub_zero]
+  exact mul_neg_of_neg_of_pos (by linarith) hnr
+
+private theorem primeCoefficient_ofReal (χ : U𝔽) (n : ℕ) :
+    ((fourSquarePrimeNormHeckeCoefficient χ n).re : ℂ) = fourSquarePrimeNormHeckeCoefficient χ n := by
+  by_cases h : n.Prime <;> simp [fourSquarePrimeNormHeckeCoefficient, h]
+
+/-- The arithmetic profile evaluated at reciprocal scale is a real signed sum. -/
+noncomputable def jacobiPrimeProfileReal (χ : U𝔽) (t : ℝ) : ℝ :=
+  ∑' n : ℕ, (fourSquarePrimeNormHeckeCoefficient χ n).re * jacobiLocalizedDifference (n * t)
+
+theorem jacobiPrimeProfile_ofReal (χ : U𝔽) {t : ℝ} (ht : 0 < t) :
+    jacobiPrimeMellinProfile χ t = (jacobiPrimeProfileReal χ t : ℂ) := by
+  rw [jacobiPrimeMellinProfile, jacobiPrimeProfileReal, Complex.ofReal_tsum]
+  apply tsum_congr
+  intro n
+  by_cases hn : n.Prime
+  · have hn₀ : 0 < (n : ℝ) := by exact_mod_cast hn.pos
+    rw [fourSquareJacobiLocalizer_eq_ofReal (mul_pos hn₀ ht), Complex.ofReal_mul,
+      primeCoefficient_ofReal]
+  · simp [fourSquarePrimeNormHeckeCoefficient, hn]
+
+theorem measurable_jacobiPrimeProfileReal (χ : U𝔽) : Measurable (jacobiPrimeProfileReal χ) := by
+  have hG : Measurable gaussianPositive := by
+    unfold gaussianPositive
+    exact Measurable.tsum (fun _ ↦ by fun_prop)
+  have hK : Measurable jacobiLocalizedPrimitive := by
+    unfold jacobiLocalizedPrimitive
+    fun_prop
+  have hL : Measurable jacobiLocalizedDifference := by
+    unfold jacobiLocalizedDifference
+    fun_prop
+  unfold jacobiPrimeProfileReal
+  exact Measurable.tsum (fun _ ↦ by fun_prop)
+
+/-- The continuation subtracts the Mellin tail of the uncentered Jacobi profile. -/
+noncomputable def jacobiPrimeTail (χ : U𝔽) : ℂ → ℂ :=
+  mellin ((Ici (1 : ℝ)).indicator (jacobiPrimeMellinProfile χ))
+
+/-- The same centered Jacobi observable in ordinary logarithmic prime coordinates. -/
+noncomputable def jacobiPrimeLogProfile (χ : U𝔽) (u : ℝ) : ℝ :=
+  jacobiPrimeProfileReal χ (Real.exp (-u)) - fourSquareJacobiPrimePole χ * Real.exp u
+
+theorem measurable_jacobiPrimeLogProfile (χ : U𝔽) : Measurable (jacobiPrimeLogProfile χ) := by
+  unfold jacobiPrimeLogProfile
+  have hf := measurable_jacobiPrimeProfileReal χ
+  fun_prop
+
+/-- Exact error when the logarithmic profile is replaced by the finite prime window. -/
+theorem jacobiPrimeLogProfile_cutoff_error (χ : U𝔽) :
+    ∃ B ≥ 0, ∀ P ≥ 4, |jacobiPrimeLogProfile χ (Real.log P) -
+      fourSquareJacobiPrimeWindow χ P| ≤ B / P ^ (3 : ℕ) := by
+  obtain ⟨B, hB, hh⟩ := fourSquareJacobiPrimeWindow_cutoff_error χ
+  refine ⟨B, hB, fun P hP ↦ ?_⟩
+  have hp : 0 < P := by linarith
+  simpa only [jacobiPrimeLogProfile, jacobiPrimeProfileReal, Real.exp_neg,
+    Real.exp_log hp, div_eq_mul_inv] using hh P hP
+
+/-- The Jacobi continuation equals the absolutely convergent ordinary Laplace transform. -/
+theorem jacobiPrimeLogProfile_laplace (χ : U𝔽) {s : ℂ}
+    (hs₁ : 1 < s.re) (hs₂ : s.re < 2) :
+    let f (u : ℝ) := Complex.exp (-s * u) * (jacobiPrimeLogProfile χ u : ℂ)
+    IntegrableOn f (Ioi 0) ∧
+      (∫ u in Ioi (0 : ℝ), f u) = jacobiPrimeContinuation χ (jacobiPrimeTail χ) s := by
+  let g (t : ℝ) := jacobiPrimeMellinProfile χ t - (fourSquareJacobiPrimePole χ : ℂ) * (t : ℂ)⁻¹
+  have h := hasMellin_fourSquareJacobiPrimeProfile χ hs₁ hs₂
+  change HasMellin (jacobiPrimeMellinProfile χ) _ _ at h
+  rw [← (hasMellin_fourSquareJacobiLocalizer hs₂).2] at h
+  have hg := jacobiAnchor_hasMellin_Ioo_one_compensated h hs₁ (fourSquareJacobiPrimePole χ : ℂ)
+  have he (u : ℝ) : g (Real.exp (-u)) = (jacobiPrimeLogProfile χ u : ℂ) := by
+    dsimp only [g]
+    rw [jacobiPrimeProfile_ofReal χ (Real.exp_pos _)]
+    simp only [jacobiPrimeLogProfile, Complex.ofReal_sub, Complex.ofReal_mul, Real.exp_neg,
+      Complex.ofReal_inv, inv_inv]
+  constructor
+  · have hi := (jacobiAnchor_mellinConvergent_Ioo_one_iff_laplace_exp_neg g s).mp hg.1
+    exact hi.congr_fun (fun u _ ↦ congrArg (Complex.exp (-s * u) * ·) (he u)) measurableSet_Ioi
+  · have heq := hg.2
+    change mellin ((Ioo (0 : ℝ) 1).indicator g) s = _ at heq
+    rw [jacobiAnchor_mellin_Ioo_one_eq_laplace_exp_neg] at heq
+    simp_rw [he] at heq
+    exact heq.trans (jacobiPrimeContinuation_eq χ (jacobiPrimeTail χ) hs₁).symm
+
+private theorem summable_primeCoefficient_div_four (χ : U𝔽) :
+    Summable (fun n : ℕ ↦ ‖fourSquarePrimeNormHeckeCoefficient χ n‖ / (n : ℝ) ^ (4 : ℕ)) := by
+  have H := (ArithmeticFunction.LSeriesSummable_vonMangoldt (s := 4) (by norm_num)).norm
+  have hs : Summable (fun n : ℕ ↦ Λ n / (n : ℝ) ^ (4 : ℕ)) := by
+    refine H.congr fun n ↦ ?_
+    rw [LSeries.norm_term_eq]
+    by_cases hn : n = 0
+    · simp [hn]
+    · rw [ite_eq_right hn, Complex.norm_real, Real.norm_of_nonneg ArithmeticFunction.vonMangoldt_nonneg,
+        ← Real.rpow_natCast]
+      norm_num
+  refine (hs.mul_left (Module.finrank ℚ F : ℝ)).of_nonneg_of_le (fun _ ↦ by positivity) fun n ↦ ?_
+  rw [← mul_div_assoc]
+  apply div_le_div_of_nonneg_right _ (by positivity)
+  by_cases hn : n.Prime
+  · rw [fourSquarePrimeNormHeckeCoefficient, ite_eq_left hn, Complex.norm_real, Real.norm_eq_abs]
+    exact (Complex.abs_re_le_norm _).trans (heckeLogDerivCoefficient_le_vonMangoldt χ n)
+  · rw [fourSquarePrimeNormHeckeCoefficient, ite_eq_right hn, norm_zero]
+    exact mul_nonneg (by positivity) ArithmeticFunction.vonMangoldt_nonneg
+
+/-- The arithmetic Jacobi Mellin tail is already holomorphic in the entire
+strip of the pole analysis. -/
+theorem analyticOnNhd_jacobiPrimeTail (χ : U𝔽) :
+    AnalyticOnNhd ℂ (jacobiPrimeTail χ) {s : ℂ | s.re < 2} := by
+  let a := fourSquarePrimeNormHeckeCoefficient χ
+  let B : ℝ := 40 * Real.exp (-( (2 : ℝ) ^ 4 / 16))
+  let A (n : ℕ) := ‖a n‖ / (n : ℝ) ^ (4 : ℕ)
+  let C := B * ∑' n, A n
+  have hA : Summable A := summable_primeCoefficient_div_four χ
+  have hC : 0 ≤ C := mul_nonneg (by dsimp [B]; positivity)
+    (tsum_nonneg fun _ ↦ by dsimp [A]; positivity)
+  have he : (Ici (1 : ℝ)).indicator (jacobiPrimeMellinProfile χ) =
+      (Ici (1 : ℝ)).indicator (fun t ↦ (jacobiPrimeProfileReal χ t : ℂ)) :=
+    indicator_congr (fun t ht ↦ jacobiPrimeProfile_ofReal χ (zero_lt_one.trans_le ht))
+  unfold jacobiPrimeTail
+  rw [he]
+  refine analyticOnNhd_mellin_Ici_one_of_norm_le_div_sq (K := C)
+    (Complex.continuous_ofReal.measurable.comp (measurable_jacobiPrimeProfileReal χ)) ?_
+  intro t ht
+  rw [← jacobiPrimeProfile_ofReal χ (zero_lt_one.trans_le ht)]
+  have hm (n : ℕ) : ‖a n * fourSquareJacobiLocalizer (n * t)‖ ≤ (B / t ^ 4) * A n := by
+    by_cases hn : n.Prime
+    · have hnt : (2 : ℝ) ≤ (n : ℝ) * t := by
+        have hn₂ : (2 : ℝ) ≤ n := by exact_mod_cast hn.two_le
+        exact hn₂.trans (le_mul_of_one_le_right (by positivity) ht)
+      rw [norm_mul]
+      calc
+        _ ≤ ‖a n‖ * (B / ((n : ℝ) * t) ^ 4) :=
+          mul_le_mul_of_nonneg_left (norm_fourSquareJacobiLocalizer_above_window le_rfl hnt)
+            (norm_nonneg _)
+        _ = _ := by
+          dsimp only [A]
+          rw [mul_pow]
+          simp only [div_eq_mul_inv, mul_inv_rev]
+          ring
+    · simp [a, fourSquarePrimeNormHeckeCoefficient, hn, A]
+  have hw := hA.mul_left (B / t ^ 4)
+  have hv := hw.of_nonneg_of_le (fun n ↦ norm_nonneg _) hm
+  calc
+    _ ≤ ∑' n, ‖a n * fourSquareJacobiLocalizer (n * t)‖ := norm_tsum_le_tsum_norm hv
+    _ ≤ ∑' n, (B / t ^ 4) * A n := hv.tsum_le_tsum hm hw
+    _ = C / t ^ 4 := by rw [tsum_mul_left]; dsimp [C]; ring
+    _ ≤ C / t ^ 2 := by
+      apply div_le_div_of_nonneg_left hC (by positivity)
+      calc
+        t ^ 2 ≤ t ^ 2 * t ^ 2 := le_mul_of_one_le_right (sq_nonneg t) (one_le_pow₀ ht)
+        _ = t ^ 4 := by ring
+
+/-- The normalized smoothed negative part suffices to exclude a Jacobi exterior zero. -/
+theorem noExteriorZero_of_smoothedJacobiNegativePart
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : Function.RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1) {a β : ℝ} (hβ₀ : 1 / 2 < β) (hβ₁ : β < 1)
+    (hneg : ∀ x > (0 : ℝ), IntegrableOn (fun t ↦ Real.exp (-x * t) *
+      max (-(Real.exp (-β * t) * anchorSmoothReal a (jacobiPrimeLogProfile χ) t)) 0)
+        (Ioi 0))
+    {s : ℂ} (hs₀ : β < s.re) (hs₁ : s.re < 7 / 4) :
+    meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose s ≤ 0 := by
+  let T := jacobiPrimeTail χ
+  let C := jacobiPrimeContinuation χ T
+  have hT (z : ℂ) (hz : z.re < 2) : AnalyticAt ℂ T z := analyticOnNhd_jacobiPrimeTail χ z hz
+  have hC (z : ℂ) (hz₀ : β < z.re) (hz₂ : z.re < 2) : MeromorphicAt C z :=
+    jacobiPrimeContinuation_meromorphicAt χ (hβ₀.trans hz₀) hz₂ (hT z hz₂)
+  have hReal (p : ℝ) (hp₀ : β < p) (hp₂ : p < 2) : ∃ (c : ℂ) (G : ℂ → ℂ),
+      (c = 0 ∨ c.re < 0) ∧ AnalyticAt ℂ G (p : ℂ) ∧
+        C =ᶠ[𝓝[≠] (p : ℂ)] fun z ↦ c / (z - (p : ℂ)) + G z := by
+    have hl := hβ₀.trans hp₀
+    have hor := compensatedHeckeClockProduct_order_at τ hτ χ hχ (p : ℂ) (by simp; linarith)
+    obtain ⟨G, hG, hh⟩ := jacobiPrimeContinuation_principalPart χ
+      (by simpa using hl) (by simpa using hp₂) (hT (p : ℂ) (by simpa using hp₂)) hor.2.1
+    exact ⟨_, G, jacobiPrimeResidue_zero_or_re_neg χ hl hp₂ hor.2.1 hor.1, hG, hh⟩
+  by_contra hs
+  have hspos : 0 < s.re := by linarith
+  have horder := compensatedHeckeClockProduct_order_at τ hτ χ hχ s hspos
+  have hm := (lt_of_not_ge hs).trans_le horder.2.2
+  have hs₂ : s.re < 2 := by linarith
+  have hM := jacobiLocalizer_mellin_ne_zero (hβ₀.trans hs₀) hs₂
+  have hn : 0 < (meromorphicOrderAt (compensatedHeckeClockProduct χ) s).untop₀ := by
+    rwa [← WithTop.coe_untop₀_of_ne_top horder.2.1, WithTop.coe_pos] at hm
+  have hnc : ((meromorphicOrderAt (compensatedHeckeClockProduct χ) s).untop₀ : ℂ) ≠ 0 := by
+    exact_mod_cast hn.ne'
+  obtain ⟨G, hG, he⟩ := jacobiPrimeContinuation_principalPart χ (hβ₀.trans hs₀) hs₂
+    (hT s hs₂) horder.2.1
+  exact anchor_smoothing_excludes_principalPart hβ₁ (measurable_jacobiPrimeLogProfile χ)
+    (fun z hz₁ hz₂ ↦ jacobiPrimeLogProfile_laplace χ hz₁ hz₂) hC hReal hneg hs₀ hs₁
+    (mul_ne_zero (neg_ne_zero.mpr (div_ne_zero hM two_ne_zero)) hnc) hG he
+
+/-- An eventual exponential lower bound on the Gaussian-smoothed Jacobi profile
+excludes every exterior zero beyond its exponent. -/
+theorem noExteriorZero_of_smoothedJacobiEventuallyLower
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : Function.RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1) {a β D : ℝ} (hβ₀ : 1 / 2 < β) (hβ₁ : β < 1)
+    (hD : 0 ≤ D)
+    (hLower : ∀ᶠ t : ℝ in atTop,
+      -D * Real.exp (β * t) ≤ anchorSmoothReal a (jacobiPrimeLogProfile χ) t)
+    {s : ℂ} (hs₀ : β < s.re) (hs₁ : s.re < 7 / 4) :
+    meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose s ≤ 0 := by
+  apply noExteriorZero_of_smoothedJacobiNegativePart τ hτ χ hχ (a := a) hβ₀ hβ₁ _ hs₀ hs₁
+  intro x hx
+  let S := anchorSmoothReal a (jacobiPrimeLogProfile χ)
+  let φ (t : ℝ) := Real.exp (-β * t) * S t
+  have hS : Measurable S := measurable_anchorSmoothReal a (measurable_jacobiPrimeLogProfile χ)
+  have hφ : Measurable φ := by dsimp [φ]; fun_prop
+  change IntegrableOn (fun t ↦ Real.exp (-x * t) * max (-(φ t)) 0) (Ioi 0)
+  have hAbs : IntegrableOn (fun t ↦ Real.exp (-(3 / 2 : ℝ) * t) * |S t|) (Ioi 0) :=
+    weightedAbs_anchorSmoothReal a (3 / 2)
+      (jacobiPrimeLogProfile_laplace χ (s := ((3 / 2 : ℝ) : ℂ)) (by norm_num) (by norm_num)).1
+  have hI : IntegrableOn (fun t ↦ Real.exp (-((3 / 2 : ℝ) - β) * t) * max (-(φ t)) 0) (Ioi 0) := by
+    apply hAbs.mono'
+    · exact (by fun_prop : Measurable fun t ↦
+        Real.exp (-((3 / 2 : ℝ) - β) * t) * max (-(φ t)) 0).aestronglyMeasurable
+    · refine Filter.Eventually.of_forall fun t ↦ ?_
+      rw [Real.norm_of_nonneg (mul_nonneg (Real.exp_nonneg _) (le_max_right _ _))]
+      calc
+        _ ≤ Real.exp (-((3 / 2 : ℝ) - β) * t) * |φ t| := mul_le_mul_of_nonneg_left
+          (max_le (neg_le_abs _) (abs_nonneg _)) (Real.exp_nonneg _)
+        _ = _ := by
+          dsimp [φ]
+          rw [abs_mul, abs_of_nonneg (Real.exp_nonneg _), ← mul_assoc, ← Real.exp_add]
+          congr 2
+          ring
+  refine integrableOn_laplace_negative_part_of_eventually_lower_exp hφ hI (fun ε hε ↦ ?_) hx
+  refine ⟨D, hD, ?_⟩
+  filter_upwards [hLower, eventually_ge_atTop (0 : ℝ)] with t ht ht₀
+  have hφlow : -D ≤ φ t := by
+    have hh := mul_le_mul_of_nonneg_left ht (Real.exp_nonneg (-β * t))
+    change Real.exp (-β * t) * (-D * Real.exp (β * t)) ≤ φ t at hh
+    rwa [mul_left_comm, ← Real.exp_add, show -β * t + β * t = 0 by ring,
+      Real.exp_zero, mul_one] at hh
+  exact ((mul_le_mul_of_nonpos_left (Real.one_le_exp (mul_nonneg hε.le ht₀)) (neg_nonpos.mpr hD)).trans_eq
+    (mul_one _)).trans hφlow
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520. Eventual Gaussian-smoothed lower
+bounds for each normalized Jacobi prime profile remove all exterior terms. -/
+theorem traceFormula_exteriorZeros_of_smoothedJacobiEventuallyLower
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : Function.RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport (IdeleClassGroup (𝓞 F) F))
+    (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0) {α : ℝ} (hα : 0 < α)
+    (hbound : ∀ χ : U𝔽, (∀ t, χ (τ t) = 1) → ∀ β ∈ Ioo (1 / 2 : ℝ) 1,
+      ∃ (a D : ℝ), 0 ≤ D ∧ ∀ᶠ t : ℝ in atTop,
+        -D * Real.exp (β * t) ≤ anchorSmoothReal a (jacobiPrimeLogProfile χ) t) :
+    let Z := {z : {χ : U𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.1.val) univ z.2 ∧
+        α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.val.1.val) univ z.val.2 : ℂ) *
+        modulatedFourierMellin (continuousIdeleClassNorm F) univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩
+          (ideleClassTamagawaMeasure F) φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_normalized_right_bound τ hτ φ hφ
+  intro χ hχ w hz
+  by_contra! hfail
+  have hw₀ : (1 / 2 : ℝ) < w.re := by linarith
+  have horder : meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose w ≤ 0 := by
+    by_cases hw : 1 < w.re
+    · rw [LogModulusDivisor.finite_order_eq_zero_of_one_lt χ w hw]
+    · have hle : w.re ≤ 1 := le_of_not_gt hw
+      let β : ℝ := ((1 / 2 : ℝ) + w.re) / 2
+      have hβ₀ : 1 / 2 < β := by dsimp [β]; linarith
+      have hβ₁ : β < 1 := by dsimp [β]; linarith
+      obtain ⟨a, D, hD, hlow⟩ := hbound χ hχ β ⟨hβ₀, hβ₁⟩
+      exact noExteriorZero_of_smoothedJacobiEventuallyLower τ hτ χ hχ hβ₀ hβ₁ hD hlow
+        (by dsimp [β]; linarith) (by linarith)
+  rw [LogModulusDivisor.finite_order_eq_completed χ w (by linarith)] at horder
+  rw [MeromorphicOn.divisor_apply (continuedCompletedHeckeL_spec χ).1.meromorphicOn (mem_univ w)] at hz
+  exact (not_lt_of_ge (WithTop.untop₀_le_untop₀ (by simp : (0 : WithTop ℤ) ≠ ⊤) horder)) hz
+
+end GaussianJacobiPrimeSmoothing
 
 section ArithmeticPhaseEdgeCorrection
 
