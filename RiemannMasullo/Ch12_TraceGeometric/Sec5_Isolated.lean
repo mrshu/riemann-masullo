@@ -34,6 +34,7 @@ import Mathlib.Analysis.Matrix.PosDef
 import Mathlib.Analysis.MeanInequalitiesPow
 import Mathlib.Analysis.Meromorphic.IsolatedZeros
 import Mathlib.NumberTheory.LSeries.Deriv
+import Mathlib.NumberTheory.LSeries.Dirichlet
 import Mathlib.NumberTheory.LSeries.SumCoeff
 import Mathlib.Analysis.Normed.Group.Tannery
 import Mathlib.Analysis.Normed.Operator.Extend
@@ -45,6 +46,7 @@ import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
 import Mathlib.Analysis.SpecialFunctions.Complex.LogDeriv
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Gamma.Basic
+import Mathlib.Analysis.SpecialFunctions.Gamma.Deriv
 import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
 import Mathlib.Analysis.SpecialFunctions.Integrability.Log
@@ -55780,6 +55782,463 @@ theorem hasDerivAt_fourSquareVolumePrimitive {u : ℝ} (hu : 0 < u) :
     ring
 
 end RationalFourSquareKernel
+
+section FourSquareMellin
+
+open Complex MeasureTheory NumberField
+open scoped ArithmeticFunction ENNReal
+
+/-- The Mellin transform of a positive dilation of an exponential is the
+corresponding complex power times Gamma. -/
+private theorem hasMellin_real_exp_neg_mul {a : ℝ} (ha : 0 < a) {s : ℂ} (hs : 0 < s.re) :
+    HasMellin (fun t : ℝ ↦ (Real.exp (-(a * t)) : ℂ)) s
+      ((a : ℂ) ^ (-s) * Complex.Gamma s) := by
+  let g : ℝ → ℂ := fun t ↦ (Real.exp (-t) : ℂ)
+  have hg : MellinConvergent g s := by
+    simpa only [MellinConvergent, g, smul_eq_mul, mul_comm] using GammaIntegral_convergent hs
+  have he : mellin g s = Gamma s := by
+    rw [Gamma_eq_integral hs, GammaIntegral_eq_mellin]
+  refine ⟨(MellinConvergent.comp_mul_left ha).mpr hg, ?_⟩
+  change mellin (fun t ↦ g (a * t)) s = _
+  rw [mellin_comp_mul_left g s ha, he, smul_eq_mul]
+
+private theorem integral_norm_mellin_dilation (g : ℝ → ℂ) (s c : ℂ)
+    {d : ℝ} (hd : 0 < d) :
+    (∫ t in Ioi (0 : ℝ), ‖(t : ℂ) ^ (s - 1) * (c * g (d * t))‖) =
+      ‖c‖ * d ^ (-s.re) * (∫ t in Ioi (0 : ℝ), ‖(t : ℂ) ^ (s - 1) * g t‖) := by
+  let k : ℝ → ℝ := fun t ↦ ‖(t : ℂ) ^ (s - 1) * g t‖
+  calc
+    _ = (‖c‖ * d ^ (1 - s.re)) * (∫ t in Ioi (0 : ℝ), k (d * t)) := by
+      rw [← integral_const_mul]
+      apply setIntegral_congr_fun measurableSet_Ioi
+      intro t ht
+      have ht₀ : 0 < t := ht
+      have hdt := mul_pos hd ht₀
+      have hpow : d ^ (1 - s.re) * d ^ (s.re - 1) = 1 := by
+        rw [← Real.rpow_add hd, show 1 - s.re + (s.re - 1) = 0 by ring, Real.rpow_zero]
+      simp only [k, norm_mul, norm_cpow_eq_rpow_re_of_pos ht₀, norm_cpow_eq_rpow_re_of_pos hdt,
+        sub_re, one_re, Real.mul_rpow hd.le ht₀.le]
+      symm
+      calc
+        _ = (d ^ (1 - s.re) * d ^ (s.re - 1)) *
+            (t ^ (s.re - 1) * (‖c‖ * ‖g (d * t)‖)) := by ring
+        _ = _ := by rw [hpow, one_mul]
+    _ = _ := by
+      rw [integral_comp_mul_left_Ioi k 0 hd, mul_zero, smul_eq_mul, ← mul_assoc, mul_assoc ‖c‖,
+        ← Real.rpow_neg_one d, ← Real.rpow_add hd, show 1 - s.re + (-1) = -s.re by ring]
+
+/-- Summable absolute dilation weights permit termwise Mellin transformation.
+The weight condition is expressed at the real part of the Mellin argument. -/
+private theorem hasMellin_tsum_dilations {ι : Type*} [Countable ι] (g : ℝ → ℂ) {s : ℂ}
+    (hg : MellinConvergent g s) (a : ι → ℂ) (d : ι → ℝ) (hd : ∀ i, 0 < d i)
+    (hs : Summable (fun i ↦ ‖a i‖ * d i ^ (-s.re))) :
+    HasMellin (fun t ↦ ∑' i, a i * g (d i * t)) s
+      ((∑' i, a i * (d i : ℂ) ^ (-s)) * mellin g s) := by
+  let μ : Measure ℝ := volume.restrict (Ioi 0)
+  let F (i : ι) (t : ℝ) : ℂ := (t : ℂ) ^ (s - 1) * (a i * g (d i * t))
+  have hFi (i : ι) : Integrable (F i) μ := by
+    have hc := (MellinConvergent.comp_mul_left (hd i)).mpr hg
+    simpa only [MellinConvergent, IntegrableOn, smul_eq_mul, F, μ] using hc.const_smul (a i)
+  have hFs : Summable (fun i ↦ ∫ t, ‖F i t‖ ∂μ) := by
+    have h := hs.mul_right (∫ t in Ioi (0 : ℝ), ‖(t : ℂ) ^ (s - 1) * g t‖)
+    exact h.congr (fun i ↦ (integral_norm_mellin_dilation g s (a i) (hd i)).symm)
+  have hL : (∑' i, ∫⁻ t, ‖F i t‖ₑ ∂μ) ≠ ∞ := by
+    simp_rw [← ofReal_integral_norm_eq_lintegral_eNorm (hFi _)]
+    rw [← ENNReal.ofReal_tsum_of_nonneg (fun _ ↦ integral_nonneg (fun _ ↦ norm_nonneg _)) hFs]
+    exact ENNReal.ofReal_ne_top
+  have hsum : Integrable (fun t ↦ ∑' i, F i t) μ := by
+    refine ⟨AEStronglyMeasurable.tsum (fun i ↦ (hFi i).aestronglyMeasurable), ?_⟩
+    change (∫⁻ t, ‖∑' i, F i t‖ₑ ∂μ) < ∞
+    calc
+      _ ≤ ∫⁻ t, ∑' i, ‖F i t‖ₑ ∂μ := lintegral_mono fun _ ↦ eNorm_tsum_le_tsum_eNorm
+      _ < ∞ := by
+        rw [lintegral_tsum (fun i ↦ (hFi i).aestronglyMeasurable.eNorm)]
+        exact hL.lt_top
+  have hp (t : ℝ) : (t : ℂ) ^ (s - 1) • (∑' i, a i * g (d i * t)) = ∑' i, F i t := by
+    simp only [F, tsum_mul_left, smul_eq_mul]
+  have hterm (i : ι) :
+      (∫ t, F i t ∂μ) = a i * (d i : ℂ) ^ (-s) * mellin g s := by
+    change mellin (fun t ↦ a i * g (d i * t)) s = _
+    rw [show (fun t ↦ a i * g (d i * t)) = (fun t ↦ a i • g (d i * t)) by rfl,
+      mellin_const_smul, mellin_comp_mul_left g s (hd i)]
+    simp only [smul_eq_mul, mul_assoc]
+  refine ⟨?_, ?_⟩
+  · simpa only [MellinConvergent, IntegrableOn, hp, μ] using hsum
+  · change (∫ t, (t : ℂ) ^ (s - 1) • (∑' i, a i * g (d i * t)) ∂μ) = _
+    simp only [hp]
+    rw [← integral_tsum_of_summable_integral_norm hFi hFs]
+    simp only [hterm, tsum_mul_right]
+
+/-- The Lambert series whose dilation difference is the deconvolved four-square kernel. -/
+noncomputable def fourSquareLambert (t : ℝ) : ℂ :=
+  ∑' n : ℕ, ((n + 1 : ℕ) : ℂ) * (Real.exp (-(Real.pi * (((n + 1 : ℕ) : ℝ) * t))) : ℂ)
+
+private theorem hasMellin_fourSquareLambert {z : ℂ} (hz : 2 < z.re) :
+    HasMellin fourSquareLambert z
+      ((Real.pi : ℂ) ^ (-z) * Complex.Gamma z * riemannZeta (z - 1)) := by
+  let m (n : ℕ) : ℝ := ((n + 1 : ℕ) : ℝ)
+  let a (n : ℕ) : ℂ := m n
+  let g (t : ℝ) : ℂ := Real.exp (-(Real.pi * t))
+  have hm (n : ℕ) : 0 < m n := by
+    dsimp [m]
+    exact_mod_cast Nat.succ_pos n
+  have hrot (n : ℕ) : m n * m n ^ (-z.re) = m n ^ (1 - z.re) := by
+    calc
+      _ = m n ^ (1 : ℝ) * m n ^ (-z.re) := by rw [Real.rpow_one]
+      _ = _ := by rw [← Real.rpow_add (hm n), sub_eq_add_neg]
+  have hw : Summable (fun n ↦ ‖a n‖ * m n ^ (-z.re)) := by
+    have h := (Real.summable_nat_rpow.mpr (show 1 - z.re < -1 by linarith)).comp_injective
+      Nat.succ_injective
+    change Summable (fun n : ℕ ↦ m n ^ (1 - z.re)) at h
+    simpa only [a, Complex.norm_of_nonneg (hm _).le, hrot] using h
+  have hGamma : HasMellin g z ((Real.pi : ℂ) ^ (-z) * Complex.Gamma z) :=
+    hasMellin_real_exp_neg_mul Real.pi_pos (by linarith)
+  have h := hasMellin_tsum_dilations g hGamma.1 a m hm hw
+  have hsz : 1 < (z - 1).re := by simp only [sub_re, one_re]; linarith
+  have hseries : (∑' n, a n * (m n : ℂ) ^ (-z)) = riemannZeta (z - 1) := by
+    rw [zeta_eq_tsum_one_div_nat_add_one_cpow hsz]
+    apply tsum_congr
+    intro n
+    have hn : (a n : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr (hm n).ne'
+    have hcast : (m n : ℂ) = (n : ℂ) + 1 := by simp [m]
+    rw [← hcast, one_div, ← Complex.cpow_neg, neg_sub,
+      Complex.cpow_sub 1 z hn, Complex.cpow_one, div_eq_mul_inv, ← Complex.cpow_neg]
+  change HasMellin fourSquareLambert z _ at h
+  rw [hseries, hGamma.2] at h
+  exact ⟨h.1, h.2.trans (by ring)⟩
+
+/-- The norm-deconvolved four-square kernel, given by its Lambert
+series dilation difference. -/
+noncomputable def fourSquareMellinKernel (t : ℝ) : ℂ :=
+  8 * (fourSquareLambert t - 4 * fourSquareLambert (4 * t))
+
+/-- The exact Gamma and zeta factor of the deconvolved four-square kernel on
+its half-plane of absolute Mellin convergence. -/
+theorem hasMellin_fourSquareMellinKernel {s : ℂ} (hs : 4 < s.re) :
+    HasMellin fourSquareMellinKernel (s / 2)
+      (fourSquareDeconvolvedMellinFactor s) := by
+  let z : ℂ := s / 2
+  have hz : 2 < z.re := by dsimp [z]; rw [Complex.div_ofNat_re]; linarith
+  have hL := hasMellin_fourSquareLambert hz
+  have h4 : 0 < (4 : ℝ) := by norm_num
+  have hLd := (MellinConvergent.comp_mul_left h4).mpr hL.1
+  have hsub := hasMellin_sub hL.1 (hLd.const_smul (4 : ℂ))
+  have hlast := hasMellin_const_smul hsub.1 (8 : ℂ)
+  refine ⟨hlast.1, ?_⟩
+  rw [fourSquareDeconvolvedMellinFactor]
+  change mellin (fun t ↦ (8 : ℂ) •
+    (fourSquareLambert t - (4 : ℂ) • fourSquareLambert (4 * t))) z = _
+  rw [mellin_const_smul, hsub.2, mellin_const_smul,
+    mellin_comp_mul_left fourSquareLambert z h4, hL.2]
+  have hscale : (4 : ℂ) * (4 : ℂ) ^ (-z) = (4 : ℂ) ^ (1 - z) := by
+    rw [sub_eq_add_neg, Complex.cpow_add _ _ (by norm_num), Complex.cpow_one]
+  simp only [smul_eq_mul, Complex.ofReal_ofNat]
+  rw [show -s / (2 : ℂ) = -(s / 2) by ring, ← hscale]
+  dsimp only [z]
+  ring
+
+private theorem tsum_positive_geometric_weight (q : ℂ) (hq : ‖q‖ < 1) :
+    (∑' n : ℕ, ((n + 1 : ℕ) : ℂ) * q ^ (n + 1)) = q / (1 - q) ^ 2 := by
+  have hgeom : (∑' n : ℕ, ((n + 1 : ℕ) : ℂ) * q ^ n) = 1 / (1 - q) ^ 2 := by
+    simpa only [Nat.choose_one_right] using
+      (tsum_choose_mul_geometric_of_norm_lt_one (𝕜 := ℂ) 1 hq)
+  calc
+    _ = ∑' n : ℕ, (((n + 1 : ℕ) : ℂ) * q ^ n) * q := by
+      apply tsum_congr
+      intro n
+      rw [pow_succ, mul_assoc]
+    _ = _ := by
+      rw [tsum_mul_right, hgeom, div_eq_mul_inv, one_mul, div_eq_mul_inv, mul_comm]
+
+private theorem inverse_geometric_weight (E : ℂ) (hE : E ≠ 0) (hE₁ : E - 1 ≠ 0) :
+    E⁻¹ / (1 - E⁻¹) ^ 2 = E / (E - 1) ^ 2 := by
+  have h : 1 - E⁻¹ = (E - 1) / E := by field_simp [hE]
+  rw [h]
+  field_simp [hE, hE₁]
+
+/-- The exponentially weighted sum of the positive integers is the closed
+exponential expression at each positive scale. -/
+private theorem fourSquareLambert_eq_closed {t : ℝ} (ht : 0 < t) :
+    fourSquareLambert t =
+      ((Real.exp (Real.pi * t) / (Real.exp (Real.pi * t) - 1) ^ 2 : ℝ) : ℂ) := by
+  let q : ℂ := Real.exp (-(Real.pi * t))
+  have hq : ‖q‖ < 1 := by
+    change ‖(Real.exp (-(Real.pi * t)) : ℂ)‖ < 1
+    rw [Complex.norm_real, Real.norm_of_nonneg (Real.exp_nonneg _)]
+    exact Real.exp_lt_one_iff.mpr (neg_lt_zero.mpr (mul_pos Real.pi_pos ht))
+  have hterm (n : ℕ) :
+      (Real.exp (-(Real.pi * (((n + 1 : ℕ) : ℝ) * t))) : ℂ) = q ^ (n + 1) := by
+    change _ = (Real.exp (-(Real.pi * t)) : ℂ) ^ (n + 1)
+    rw [← Complex.ofReal_pow, ← Real.exp_nat_mul]
+    congr 2
+    ring
+  have hseries : fourSquareLambert t = q / (1 - q) ^ 2 := by
+    calc
+      fourSquareLambert t = ∑' n : ℕ, ((n + 1 : ℕ) : ℂ) * q ^ (n + 1) :=
+        tsum_congr (fun n ↦ congrArg (((n + 1 : ℕ) : ℂ) * ·) (hterm n))
+      _ = _ := tsum_positive_geometric_weight q hq
+  let E : ℂ := Real.exp (Real.pi * t)
+  have hE : E ≠ 0 := Complex.ofReal_ne_zero.mpr (Real.exp_ne_zero _)
+  have hE₁ : E - 1 ≠ 0 := by
+    change (Real.exp (Real.pi * t) : ℂ) - 1 ≠ 0
+    rw [← Complex.ofReal_one, ← Complex.ofReal_sub]
+    exact Complex.ofReal_ne_zero.mpr (sub_ne_zero.mpr
+      (Real.one_lt_exp_iff.mpr (mul_pos Real.pi_pos ht)).ne')
+  have hqE : q = E⁻¹ := by
+    change (Real.exp (-(Real.pi * t)) : ℂ) = (Real.exp (Real.pi * t) : ℂ)⁻¹
+    rw [Real.exp_neg, Complex.ofReal_inv]
+  rw [hseries, hqE, Complex.ofReal_div, Complex.ofReal_pow, Complex.ofReal_sub, Complex.ofReal_one]
+  exact inverse_geometric_weight E hE hE₁
+
+/-- Subtracting the volume term from the deconvolved four-square kernel
+recovers eight times the derivative of the positive primitive in the
+rescaled variable. -/
+private theorem fourSquareMellinKernel_re_sub_volume_eq_deriv {t : ℝ} (ht : 0 < t) :
+    (fourSquareMellinKernel t).re - 6 / (Real.pi ^ 2 * t ^ 2) =
+      8 * deriv fourSquareVolumePrimitive (Real.pi * t) := by
+  have h₄ : 0 < 4 * t := by positivity
+  have hp : 0 < Real.pi * t := mul_pos Real.pi_pos ht
+  rw [fourSquareMellinKernel, fourSquareLambert_eq_closed ht, fourSquareLambert_eq_closed h₄,
+    (hasDerivAt_fourSquareVolumePrimitive hp).deriv]
+  simp only [← Complex.ofReal_ofNat, ← Complex.ofReal_mul, ← Complex.ofReal_sub, Complex.ofReal_re]
+  rw [show Real.pi * (4 * t) = 4 * (Real.pi * t) by ring]
+  simp only [div_eq_mul_inv, mul_pow, mul_inv]
+  ring
+
+/-- The compensated kernel identity as a complex equality for Mellin integration. -/
+theorem fourSquareMellinKernel_sub_volume_eq_deriv {t : ℝ} (ht : 0 < t) :
+    fourSquareMellinKernel t - ((6 / (Real.pi ^ 2 * t ^ 2) : ℝ) : ℂ) =
+      ((8 * deriv fourSquareVolumePrimitive (Real.pi * t) : ℝ) : ℂ) := by
+  have h₄ : 0 < 4 * t := by positivity
+  have hreal : ((fourSquareMellinKernel t).re : ℂ) = fourSquareMellinKernel t := by
+    rw [fourSquareMellinKernel, fourSquareLambert_eq_closed ht, fourSquareLambert_eq_closed h₄]
+    simp only [← Complex.ofReal_ofNat, ← Complex.ofReal_mul, ← Complex.ofReal_sub, Complex.ofReal_re]
+  rw [← hreal, ← Complex.ofReal_sub, fourSquareMellinKernel_re_sub_volume_eq_deriv ht]
+
+private theorem fourSquareReciprocalDifference_le_half{u : ℝ} (hu : 0 < u) :
+    fourSquareReciprocalDifference u ≤ 1 / 2 := by
+  have hd (x : ℝ) : HasDerivAt (fun y : ℝ ↦ Real.exp y * (y - 2) + (y + 2))
+      (Real.exp x * (x - 1) + 1) x := by
+    convert (((Real.hasDerivAt_exp x).mul ((hasDerivAt_id x).sub_const 2)).add
+      ((hasDerivAt_id x).add_const 2)) using 1
+    · ext y
+      simp only [Pi.mul_apply, Pi.add_apply, id_eq]
+    · simp only [id_eq]
+      ring
+  have hm := monotone_of_hasDerivAt_nonneg hd (fun x ↦ by
+    have h : 0 ≤ Real.exp (-x) + x - 1 := by linarith [Real.add_one_le_exp (-x)]
+    have hp := mul_nonneg (Real.exp_pos x).le h
+    rw [mul_sub, mul_add, Real.exp_neg, mul_inv_cancel₀ (Real.exp_ne_zero x)] at hp
+    change 0 ≤ Real.exp x * (x - 1) + 1
+    linarith)
+  have hh : 0 ≤ Real.exp u * (u - 2) + (u + 2) := by
+    simpa using hm hu.le
+  have he : 0 < Real.exp u - 1 := sub_pos.mpr (Real.one_lt_exp_iff.mpr hu)
+  unfold fourSquareReciprocalDifference
+  rw [div_sub_div _ _ hu.ne' he.ne', div_le_iff₀ (mul_pos hu he)]
+  nlinarith
+
+private theorem half_sub_le_fourSquareReciprocalDifference {u : ℝ} (hu : 0 < u) :
+    1 / 2 - u / 4 ≤ fourSquareReciprocalDifference u := by
+  have hden : 0 < u * (1 + u / 2) := by positivity
+  have hexp : u * (1 + u / 2) ≤ Real.exp u - 1 := by
+    nlinarith [Real.quadratic_le_exp_of_nonneg hu.le]
+  calc
+    1 / 2 - u / 4 ≤ 1 / (u + 2) := by
+      apply (le_div_iff₀ (show 0 < u + 2 by positivity)).mpr
+      nlinarith [sq_nonneg u]
+    _ = 1 / u - 1 / (u * (1 + u / 2)) := by
+      field_simp
+      ring
+    _ ≤ fourSquareReciprocalDifference u :=
+      sub_le_sub_left (one_div_le_one_div_of_le hden hexp) _
+
+/-- The volume primitive has a linear envelope on the whole positive axis. -/
+theorem abs_fourSquareVolumePrimitive_le_self {u : ℝ} (hu : 0 < u) :
+    |fourSquareVolumePrimitive u| ≤ u := by
+  rw [abs_of_pos (fourSquareVolumePrimitive_pos hu)]
+  change fourSquareReciprocalDifference u - fourSquareReciprocalDifference (4 * u) ≤ u
+  linarith [fourSquareReciprocalDifference_le_half hu,
+    half_sub_le_fourSquareReciprocalDifference (show 0 < 4 * u by positivity)]
+
+/-- The same primitive is bounded by the reciprocal tail of its volume term. -/
+theorem abs_fourSquareVolumePrimitive_le_three_div {u : ℝ} (hu : 0 < u) :
+    |fourSquareVolumePrimitive u| ≤ 3 / (4 * u) := by
+  rw [abs_of_pos (fourSquareVolumePrimitive_pos hu)]
+  have he : 0 < Real.exp u - 1 := sub_pos.mpr (Real.one_lt_exp_iff.mpr hu)
+  have hexp : Real.exp u - 1 ≤ Real.exp (4 * u) - 1 :=
+    sub_le_sub_right (Real.exp_le_exp.mpr (by linarith)) 1
+  have hrec := one_div_le_one_div_of_le he hexp
+  have hvol : 1 / u - 1 / (4 * u) = 3 / (4 * u) := by
+    field_simp
+    ring
+  unfold fourSquareVolumePrimitive
+  linarith
+
+/-- Common uniform envelope for the critical primitive kernel. -/
+theorem abs_fourSquareVolumePrimitive_le_min {u : ℝ} (hu : 0 < u) :
+    |fourSquareVolumePrimitive u| ≤ min u (3 / (4 * u)) :=
+  le_min (abs_fourSquareVolumePrimitive_le_self hu) (abs_fourSquareVolumePrimitive_le_three_div hu)
+
+/-- The volume primitive divided by its argument has an absolutely convergent
+Mellin transform in the strip (0, 2). -/
+theorem mellinConvergent_fourSquareVolumePrimitive_div {r : ℂ}
+    (hr₀ : 0 < r.re) (hr₂ : r.re < 2) :
+    MellinConvergent (fun t : ℝ ↦ ((fourSquareVolumePrimitive t / t : ℝ) : ℂ)) r := by
+  let f (t : ℝ) : ℂ := (fourSquareVolumePrimitive t / t : ℝ)
+  have hf : ContinuousOn f (Ioi 0) := by
+    intro t ht
+    have ht' : 0 < t := ht
+    exact (Complex.continuous_ofReal.continuousAt.comp
+      ((hasDerivAt_fourSquareVolumePrimitive ht').continuousAt.div continuousAt_id
+        ht'.ne')).continuousWithinAt
+  change MellinConvergent f r
+  rw [MellinConvergent,
+    mellin_convergent_iff_norm Subset.rfl measurableSet_Ioi
+      (hf.aestronglyMeasurable measurableSet_Ioi)]
+  let g (t : ℝ) : ℝ := t ^ (r.re - 1) * ‖f t‖
+  change IntegrableOn g (Ioi 0)
+  have hg : ContinuousOn g (Ioi 0) :=
+    (continuousOn_of_forall_continuousAt (fun t ht ↦
+      Real.continuousAt_rpow_const _ _ (Or.inl (show 0 < t from ht).ne'))).mul hf.norm
+  have hnorm (t : ℝ) (ht : 0 < t) : ‖f t‖ = |fourSquareVolumePrimitive t| / t := by
+    rw [show f t = ((fourSquareVolumePrimitive t / t : ℝ) : ℂ) by rfl,
+      Complex.norm_real, Real.norm_eq_abs, abs_div, abs_of_pos ht]
+  have hsmall : IntegrableOn g (Ioc 0 1) := by
+    have hp : IntegrableOn (fun t : ℝ ↦ t ^ (r.re - 1)) (Ioc 0 1) := by
+      rw [integrableOn_Ioc_iff_integrableOn_Ioo]
+      exact (intervalIntegral.integrableOn_Ioo_rpow_iff zero_lt_one).mpr (by linarith)
+    refine hp.mono' ((hg.mono Ioc_subset_Ioi_self).aestronglyMeasurable measurableSet_Ioc) ?_
+    refine ae_restrict_of_forall_mem measurableSet_Ioc fun t ht ↦ ?_
+    have ht' : 0 < t := ht.1
+    have hle : ‖f t‖ ≤ 1 := by
+      rw [hnorm t ht', div_le_iff₀ ht', one_mul]
+      exact abs_fourSquareVolumePrimitive_le_self ht'
+    change ‖t ^ (r.re - 1) * ‖f t‖‖ ≤ t ^ (r.re - 1)
+    rw [Real.norm_of_nonneg (mul_nonneg (Real.rpow_nonneg ht'.le _) (norm_nonneg _))]
+    exact mul_le_of_le_one_right (Real.rpow_nonneg ht'.le _) hle
+  have hlarge : IntegrableOn g (Ioi 1) := by
+    have hp : IntegrableOn (fun t : ℝ ↦ (3 / 4) * t ^ (r.re - 3)) (Ioi 1) :=
+      (integrableOn_Ioi_rpow_of_lt (by linarith : r.re - 3 < -1) zero_lt_one).const_mul _
+    refine hp.mono'
+      ((hg.mono (Ioi_subset_Ioi zero_le_one)).aestronglyMeasurable measurableSet_Ioi) ?_
+    refine ae_restrict_of_forall_mem measurableSet_Ioi fun t (ht : 1 < t) ↦ ?_
+    have ht' : 0 < t := zero_lt_one.trans ht
+    have hle : ‖f t‖ ≤ (3 / 4) * t ^ (-2 : ℝ) := by
+      calc
+        ‖f t‖ = |fourSquareVolumePrimitive t| / t := hnorm t ht'
+        _ ≤ (3 / (4 * t)) / t :=
+          div_le_div_of_nonneg_right (abs_fourSquareVolumePrimitive_le_three_div ht') ht'.le
+        _ = (3 / 4) * t ^ (-2 : ℝ) := by
+          rw [Real.rpow_neg ht'.le, Real.rpow_two]
+          field_simp
+    change ‖t ^ (r.re - 1) * ‖f t‖‖ ≤ (3 / 4) * t ^ (r.re - 3)
+    rw [Real.norm_of_nonneg (mul_nonneg (Real.rpow_nonneg ht'.le _) (norm_nonneg _))]
+    calc
+      _ ≤ t ^ (r.re - 1) * ((3 / 4) * t ^ (-2 : ℝ)) :=
+        mul_le_mul_of_nonneg_left hle (Real.rpow_nonneg ht'.le _)
+      _ = (3 / 4) * t ^ (r.re - 3) := by
+        rw [mul_left_comm, ← Real.rpow_add ht', show r.re - 1 + -2 = r.re - 3 by ring]
+  rw [← Ioc_union_Ioi_eq_Ioi (show (0 : ℝ) ≤ 1 by norm_num)]
+  exact hsmall.union hlarge
+
+/-- The arithmetic dilation of the volume primitive has a Mellin
+transform that factors through the corresponding Dirichlet series. -/
+private theorem hasMellin_fourSquareVolumePrimitive_dilations
+    (a : ℕ → ℂ) (ha₀ : a 0 = 0) {r : ℂ} (ha : LSeriesSummable a (2 * r))
+    (hr₀ : 0 < r.re) (hr₂ : r.re < 2) :
+    HasMellin (fun t : ℝ ↦ ∑' n : ℕ,
+      a n * ((fourSquareVolumePrimitive (Real.pi * (n : ℝ) ^ 2 * t) /
+        (Real.pi * (n : ℝ) ^ 2 * t) : ℝ) : ℂ)) r
+      (((Real.pi : ℂ) ^ (-r) * LSeries a (2 * r)) *
+        mellin (fun t : ℝ ↦ ((fourSquareVolumePrimitive t / t : ℝ) : ℂ)) r) := by
+  let g : ℝ → ℂ := fun t ↦ ((fourSquareVolumePrimitive t / t : ℝ) : ℂ)
+  let d : ℕ → ℝ := fun n ↦ Real.pi * ((if n = 0 then 1 else n : ℕ) : ℝ) ^ 2
+  have hd (n : ℕ) : 0 < d n := by
+    by_cases hn : n = 0
+    · simp [hn, d, Real.pi_pos]
+    · have hp : (0 : ℝ) < n := by exact_mod_cast Nat.pos_of_ne_zero hn
+      simp only [d, ite_eq_right hn]
+      positivity
+  have hterm (n : ℕ) :
+      a n * (d n : ℂ) ^ (-r) = (Real.pi : ℂ) ^ (-r) * LSeries.term a (2 * r) n := by
+    by_cases hn : n = 0
+    · simp [hn, ha₀]
+    · have he : (((n : ℝ)^2 : ℝ) : ℂ) ^ (-r) = (n : ℂ) ^ (-(2 * r)) := by
+        rw [← Real.rpow_two, ← Complex.cpow_mul_ofReal_nonneg (show (0 : ℝ) ≤ n by positivity)]
+        push_cast
+        ring_nf
+      simp only [d, ite_eq_right hn, ofReal_mul]
+      rw [mul_cpow_ofReal_nonneg Real.pi_pos.le (sq_nonneg _), he,
+        LSeries.term_def₀ ha₀]
+      ring
+  have hnorm (n : ℕ) : ‖a n‖ * d n ^ (-r.re) =
+      ‖(Real.pi : ℂ) ^ (-r)‖ * ‖LSeries.term a (2 * r) n‖ := by
+    rw [← norm_mul, ← hterm, norm_mul, norm_cpow_eq_rpow_re_of_pos (hd n), Complex.neg_re]
+  have hs : Summable (fun n ↦ ‖a n‖ * d n ^ (-r.re)) :=
+    (ha.norm.mul_left _).congr (fun n ↦ (hnorm n).symm)
+  have he (t : ℝ) : (∑' n : ℕ, a n * g (d n * t)) =
+      ∑' n : ℕ, a n * g (Real.pi * (n : ℝ)^2 * t) := by
+    apply tsum_congr
+    intro n
+    by_cases hn : n = 0 <;> simp [d, hn, ha₀]
+  simpa only [hterm, tsum_mul_left, he, g, LSeries] using
+    hasMellin_tsum_dilations g (mellinConvergent_fourSquareVolumePrimitive_div hr₀ hr₂) a d hd hs
+
+section HeckePrimeNorm
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "U𝔽" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+
+/-- The real part of the Hecke logarithmic-derivative coefficient, restricted
+to rational prime norms. -/
+noncomputable def fourSquarePrimeNormHeckeCoefficient (χ : U𝔽) (n : ℕ) : ℂ :=
+  if n.Prime then ((heckeLogDerivCoefficient (ideleClassNormTwist χ 0) n).re : ℂ) else 0
+
+private theorem fourSquarePrimeNormHeckeCoefficient_summable (χ : U𝔽) {s : ℂ}
+    (hs : 1 < s.re) : LSeriesSummable (fourSquarePrimeNormHeckeCoefficient χ) s := by
+  let d : ℝ := Module.finrank ℚ F
+  have hΛ := (ArithmeticFunction.LSeriesSummable_vonMangoldt hs).norm.mul_left d
+  refine Summable.of_norm_bounded hΛ (fun n ↦ ?_)
+  have ha : ‖fourSquarePrimeNormHeckeCoefficient χ n‖ ≤ d * ‖(Λ n : ℂ)‖ := by
+    by_cases hn : n.Prime
+    · simp only [fourSquarePrimeNormHeckeCoefficient, ite_eq_left hn, Complex.norm_real,
+        Real.norm_eq_abs]
+      calc
+        _ ≤ ‖heckeLogDerivCoefficient (ideleClassNormTwist χ 0) n‖ := Complex.abs_re_le_norm _
+        _ ≤ d * Λ n := heckeLogDerivCoefficient_le_vonMangoldt χ n
+        _ = _ := by rw [abs_of_nonneg ArithmeticFunction.vonMangoldt_nonneg]
+    · simp only [fourSquarePrimeNormHeckeCoefficient, ite_eq_right hn, norm_zero]
+      positivity
+  simp only [LSeries.norm_term_eq]
+  by_cases hn : n = 0
+  · simp [hn]
+  · rw [ite_eq_right hn, ite_eq_right hn, ← mul_div_assoc]
+    exact div_le_div_of_nonneg_right ha (by positivity)
+
+/-- The direct Mellin transform of the prime-norm Hecke primitive in the
+strip of absolute convergence. The profile equals the uncentered
+primitive divided by eight times the argument. -/
+theorem hasMellin_fourSquarePrimeNormHeckeProfile (χ : U𝔽) {r : ℂ}
+    (hr₁ : (1 / 2 : ℝ) < r.re) (hr₂ : r.re < 2) :
+    HasMellin (fun t : ℝ ↦ ∑' n : ℕ,
+      fourSquarePrimeNormHeckeCoefficient χ n *
+        ((fourSquareVolumePrimitive (Real.pi * (n : ℝ) ^ 2 * t) /
+          (Real.pi * (n : ℝ) ^ 2 * t) : ℝ) : ℂ)) r
+      (((Real.pi : ℂ) ^ (-r) * LSeries (fourSquarePrimeNormHeckeCoefficient χ) (2 * r)) *
+        mellin (fun t : ℝ ↦ ((fourSquareVolumePrimitive t / t : ℝ) : ℂ)) r) := by
+  apply hasMellin_fourSquareVolumePrimitive_dilations
+  · simp [fourSquarePrimeNormHeckeCoefficient, Nat.not_prime_zero]
+  · apply fourSquarePrimeNormHeckeCoefficient_summable
+    norm_num [Complex.mul_re]
+    linarith
+  · linarith
+  · exact hr₂
+
+end HeckePrimeNorm
+
+end FourSquareMellin
 
 section CompactTriangularPrimeWindow
 
