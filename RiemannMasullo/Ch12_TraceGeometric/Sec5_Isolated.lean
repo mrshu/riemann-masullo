@@ -130,6 +130,7 @@ import RiemannMasullo.ForMathlib.Analysis.Complex.RectangleIntegral
 import RiemannMasullo.ForMathlib.Analysis.Complex.VerticalCauchyIntegral
 public import RiemannMasullo.ForMathlib.Analysis.Fourier.StripLaplace
 import RiemannMasullo.ForMathlib.Analysis.Meromorphic.VerticalStripZeros
+import RiemannMasullo.ForMathlib.Analysis.SpecialFunctions.Gamma.VerticalStrip
 import RiemannMasullo.ForMathlib.MeasureTheory.Function.ContinuousMapDense
 import RiemannMasullo.ForMathlib.NumberTheory.NumberField.Completion.FinitePlace
 import RiemannMasullo.ForMathlib.NumberTheory.NumberField.HeckeLFunction
@@ -64196,5 +64197,4097 @@ theorem traceFormula_exteriorZeros_of_three_eighths_lt
     (fun _ _ _ hz₁ hz₂ ↦ by linarith)
 
 end SevenEighthsExterior
+
+end RiemannMasullo.Isolated
+
+section
+
+
+section
+
+
+open Complex Filter Function MeasureTheory Set
+open scoped Asymptotics ContDiff SchwartzMap Topology
+
+namespace RiemannMasullo.Isolated
+
+/-- The positive-index Gaussian theta sum continued to the right half-plane. -/
+private noncomputable def complexGaussianPositive (z : ℂ) : ℂ :=
+  (jacobiTheta (I * z / (Real.pi : ℂ)) - 1) / 2
+
+private theorem complexGaussianPositive_theta_im (z : ℂ) :
+    (I * z / (Real.pi : ℂ)).im = z.re / Real.pi := by
+  rw [Complex.div_ofReal_im, Complex.I_mul_im]
+
+/-- On the right half-plane this agrees with the absolutely convergent
+positive-index Gaussian series. -/
+private theorem hasSum_complexGaussianPositive {z : ℂ} (hz : 0 < z.re) :
+    HasSum (fun n : ℕ ↦ Complex.exp (-z * ((n : ℂ) + 1) ^ 2)) (complexGaussianPositive z) := by
+  have him : 0 < (I * z / (Real.pi : ℂ)).im := by
+    rw [complexGaussianPositive_theta_im]
+    exact div_pos hz Real.pi_pos
+  refine (hasSum_nat_jacobiTheta him).congr_fun fun n ↦ ?_
+  apply congrArg Complex.exp
+  have hp : (Real.pi : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_ne_zero
+  field_simp [hp]
+  ring_nf
+  simp [Complex.I_sq]
+
+/-- The complex Gaussian theta sum is holomorphic where its parameter has positive real part. -/
+private theorem analyticOnNhd_complexGaussianPositive :
+    AnalyticOnNhd ℂ complexGaussianPositive {z : ℂ | 0 < z.re} := by
+  apply DifferentiableOn.analyticOnNhd _ (isOpen_lt continuous_const Complex.continuous_re)
+  intro z hz
+  have him : 0 < (I * z / (Real.pi : ℂ)).im := by
+    rw [complexGaussianPositive_theta_im]
+    exact div_pos hz Real.pi_pos
+  have hf : DifferentiableAt ℂ (fun w : ℂ ↦ I * w / (Real.pi : ℂ)) z := by fun_prop
+  exact (((differentiableAt_jacobiTheta him).comp z hf).sub_const 1 |>.div_const 2).differentiableWithinAt
+
+/-- The dilation combination of complex positive Gaussian theta sums. -/
+private noncomputable def complexGaussianTriple (z : ℂ) : ℂ :=
+  complexGaussianPositive z - 5 * complexGaussianPositive (16 * z) +
+    4 * complexGaussianPositive (256 * z)
+
+/-- The sector in which both logarithmic Jacobi representations converge. -/
+private def jacobiLogTube : Set ℂ := {z | |z.im| < Real.pi / 8}
+
+/-- The Jacobi localizer in log coordinates, written using the small-argument formula. -/
+private noncomputable def complexJacobiLogLow (z : ℂ) : ℂ :=
+  complexGaussianTriple (Complex.exp (-4 * z) / 4) * Complex.exp (-4 * z) / (2 * Real.pi)
+
+/-- The Jacobi localizer in log coordinates, written using the Poisson formula. -/
+private noncomputable def complexJacobiLogHigh (z : ℂ) : ℂ :=
+  complexGaussianTriple ((Real.pi : ℂ) ^ 2 * Complex.exp (4 * z) / 64) *
+    Complex.exp (-2 * z) / (4 * Real.sqrt Real.pi)
+
+private theorem analyticAt_complexGaussianTriple {z : ℂ} (hz : 0 < z.re) :
+    AnalyticAt ℂ complexGaussianTriple z := by
+  have h16 : 0 < (16 * z).re := by simp [Complex.mul_re]; positivity
+  have h256 : 0 < (256 * z).re := by simp [Complex.mul_re]; positivity
+  have h16c : AnalyticAt ℂ (fun w : ℂ ↦ 16 * w) z := by fun_prop
+  have h256c : AnalyticAt ℂ (fun w : ℂ ↦ 256 * w) z := by fun_prop
+  exact ((analyticOnNhd_complexGaussianPositive z hz).sub (analyticAt_const.mul
+    ((analyticOnNhd_complexGaussianPositive (16 * z) h16).comp h16c))).add
+    (analyticAt_const.mul ((analyticOnNhd_complexGaussianPositive (256 * z) h256).comp h256c))
+
+private theorem re_exp_four_pos (z : ℂ) (hz : z ∈ jacobiLogTube) :
+    0 < (Complex.exp (-4 * z)).re ∧ 0 < (Complex.exp (4 * z)).re := by
+  have hz' : |z.im| < Real.pi / 8 := hz
+  obtain ⟨hl, hh⟩ := abs_lt.mp hz'
+  have hneg : 0 < Real.cos (-4 * z.im) := Real.cos_pos_of_mem_Ioo ⟨by linarith, by linarith⟩
+  have hpos : 0 < Real.cos (4 * z.im) := Real.cos_pos_of_mem_Ioo ⟨by linarith, by linarith⟩
+  have hm₁ : ((-4 : ℂ) * z).im = -4 * z.im := by norm_num [Complex.mul_im]
+  have hm₂ : ((4 : ℂ) * z).im = 4 * z.im := by norm_num [Complex.mul_im]
+  constructor
+  · rw [Complex.exp_re, hm₁]
+    exact mul_pos (Real.exp_pos _) hneg
+  · rw [Complex.exp_re, hm₂]
+    exact mul_pos (Real.exp_pos _) hpos
+
+/-- The small-argument Jacobi formula is analytic throughout the convergence tube. -/
+private theorem analyticOnNhd_complexJacobiLogLow : AnalyticOnNhd ℂ complexJacobiLogLow jacobiLogTube := by
+  intro z hz
+  have hp : 0 < (Complex.exp (-4 * z) / 4).re := by
+    rw [Complex.div_ofNat_re]
+    exact div_pos (re_exp_four_pos z hz).1 (by norm_num)
+  have harg : AnalyticAt ℂ (fun w : ℂ ↦ Complex.exp (-4 * w) / 4) z := by fun_prop
+  have he : AnalyticAt ℂ (fun w : ℂ ↦ Complex.exp (-4 * w)) z := by fun_prop
+  exact (((analyticAt_complexGaussianTriple hp).comp
+    (f := fun w : ℂ ↦ Complex.exp (-4 * w) / 4) harg).mul he).div_const
+
+/-- The Poisson Jacobi formula is analytic throughout the same convergence tube. -/
+private theorem analyticOnNhd_complexJacobiLogHigh : AnalyticOnNhd ℂ complexJacobiLogHigh jacobiLogTube := by
+  intro z hz
+  have hp : 0 < ((Real.pi : ℂ) ^ 2 * Complex.exp (4 * z) / 64).re := by
+    rw [Complex.div_ofNat_re, ← Complex.ofReal_pow, Complex.re_ofReal_mul]
+    exact div_pos (mul_pos (sq_pos_of_pos Real.pi_pos) (re_exp_four_pos z hz).2) (by norm_num)
+  have harg : AnalyticAt ℂ (fun w : ℂ ↦ (Real.pi : ℂ) ^ 2 * Complex.exp (4 * w) / 64) z := by fun_prop
+  have he : AnalyticAt ℂ (fun w : ℂ ↦ Complex.exp (-2 * w)) z := by fun_prop
+  exact (((analyticAt_complexGaussianTriple hp).comp
+    (f := fun w : ℂ ↦ (Real.pi : ℂ) ^ 2 * Complex.exp (4 * w) / 64) harg).mul he).div_const
+
+private theorem complexGaussianPositive_ofReal (a : ℝ) (ha : 0 < a) :
+    complexGaussianPositive a = (gaussianPositive a : ℂ) := by
+  rw [← (hasSum_complexGaussianPositive (by simpa using ha : 0 < (a : ℂ).re)).tsum_eq,
+    gaussianPositive, Complex.ofReal_tsum]
+  refine tsum_congr fun n ↦ ?_
+  rw [Complex.ofReal_exp]
+  congr 1
+  push_cast
+  ring
+
+private theorem complexGaussianTriple_ofReal (a : ℝ) (ha : 0 < a) :
+    complexGaussianTriple a = (gaussianTriple a : ℂ) := by
+  simp only [complexGaussianTriple, gaussianTriple, Complex.ofReal_sub, Complex.ofReal_add,
+    Complex.ofReal_mul, Complex.ofReal_ofNat, complexGaussianPositive_ofReal a ha]
+  have h16 := complexGaussianPositive_ofReal (16 * a) (by positivity)
+  have h256 := complexGaussianPositive_ofReal (256 * a) (by positivity)
+  push_cast at h16 h256
+  rw [h16, h256]
+
+/-- The logarithmic continuation extends the actual real Jacobi localizer. -/
+private theorem complexJacobiLogLow_ofReal (x : ℝ) :
+    complexJacobiLogLow x = fourSquareJacobiLocalizer (Real.exp x) := by
+  rw [fourSquareJacobiLocalizer_eq_ofReal (Real.exp_pos _),
+    jacobiLocalizedDifference_low_formula (Real.exp_pos _), complexJacobiLogLow]
+  have he : Complex.exp (-4 * (x : ℂ)) = ((Real.exp x : ℂ) ^ 4)⁻¹ := by
+    have he₄ : Complex.exp (4 * (x : ℂ)) = (Real.exp x : ℂ) ^ 4 := by
+      norm_cast
+      simpa using Real.exp_nat_mul x 4
+    rw [neg_mul, Complex.exp_neg, he₄]
+  have harg : ((Real.exp x : ℂ) ^ 4)⁻¹ / 4 =
+      ((1 / (4 * (Real.exp x) ^ 4) : ℝ) : ℂ) := by push_cast; ring
+  rw [he, harg, complexGaussianTriple_ofReal _ (by positivity)]
+  push_cast
+  field_simp [Real.pi_ne_zero, Complex.exp_ne_zero]
+
+/-- The Poisson formula extends the same real Jacobi localizer. -/
+private theorem complexJacobiLogHigh_ofReal (x : ℝ) :
+    complexJacobiLogHigh x = fourSquareJacobiLocalizer (Real.exp x) := by
+  rw [fourSquareJacobiLocalizer_eq_ofReal (Real.exp_pos _),
+    jacobiLocalizedDifference_high_formula (Real.exp_pos _), complexJacobiLogHigh]
+  have he4 : Complex.exp (4 * (x : ℂ)) = ((Real.exp x : ℂ) ^ 4) := by
+    norm_cast
+    simpa using Real.exp_nat_mul x 4
+  have he2 : Complex.exp (-2 * (x : ℂ)) = ((Real.exp x : ℂ) ^ 2)⁻¹ := by
+    have he₂ : Complex.exp (2 * (x : ℂ)) = (Real.exp x : ℂ) ^ 2 := by
+      norm_cast
+      simpa using Real.exp_nat_mul x 2
+    rw [neg_mul, Complex.exp_neg, he₂]
+  rw [he4, he2]
+  have harg : (Real.pi : ℂ) ^ 2 * (Real.exp x : ℂ) ^ 4 / 64 =
+      ((Real.pi ^ 2 * (Real.exp x) ^ 4 / 64 : ℝ) : ℂ) := by push_cast; rfl
+  rw [harg, complexGaussianTriple_ofReal _ (by positivity)]
+  push_cast
+  field_simp [Real.sqrt_ne_zero'.mpr Real.pi_pos]
+
+/-- The two Jacobi formulas agree throughout their common convergence tube. -/
+private theorem complexJacobiLogLow_eqOn_high : Set.EqOn complexJacobiLogLow complexJacobiLogHigh jacobiLogTube := by
+  have hconv : Convex ℝ jacobiLogTube := by
+    simpa [jacobiLogTube, Set.preimage, abs_lt] using
+      (convex_Ioo (-(Real.pi / 8)) (Real.pi / 8)).linear_preimage Complex.imCLM.toLinearMap
+  have hreal : Filter.Tendsto ((↑) : ℝ → ℂ) (𝓝[≠] (0 : ℝ)) (𝓝[≠] (0 : ℂ)) := by
+    rw [tendsto_nhdsWithin_iff]
+    constructor
+    · exact tendsto_nhdsWithin_of_tendsto_nhds Complex.continuous_ofReal.continuousAt
+    · exact eventually_nhdsWithin_iff.mpr (Filter.Eventually.of_forall fun x hx ↦ by simpa using hx)
+  apply analyticOnNhd_complexJacobiLogLow.eqOn_of_preconnected_of_frequently_eq
+    analyticOnNhd_complexJacobiLogHigh hconv.isPreconnected
+    (show (0 : ℂ) ∈ jacobiLogTube by simp [jacobiLogTube, Real.pi_pos])
+  refine hreal.frequently ((Filter.Eventually.of_forall fun x : ℝ ↦ ?_).frequently)
+  rw [complexJacobiLogLow_ofReal, complexJacobiLogHigh_ofReal]
+
+private theorem norm_complexGaussianPositive_le_of_lower {z : ℂ} {d : ℝ}
+    (hd : 0 < d) (hz : d ≤ z.re) :
+    ‖complexGaussianPositive z‖ ≤ (1 - Real.exp (-d))⁻¹ * Real.exp (-z.re) := by
+  have him : 0 < (I * z / (Real.pi : ℂ)).im := by
+    rw [complexGaussianPositive_theta_im]
+    exact div_pos (hd.trans_le hz) Real.pi_pos
+  have he : -Real.pi * (I * z / (Real.pi : ℂ)).im = -z.re := by
+    rw [complexGaussianPositive_theta_im]
+    field_simp [Real.pi_ne_zero]
+  have h := norm_jacobiTheta_sub_one_le him
+  rw [he] at h
+  have hd₀ : 0 < 1 - Real.exp (-d) :=
+    sub_pos.mpr (Real.exp_lt_one_iff.mpr (neg_lt_zero.mpr hd))
+  have hm : Real.exp (-z.re) ≤ Real.exp (-d) := Real.exp_le_exp.mpr (neg_le_neg hz)
+  have hd₁ : 0 < 1 - Real.exp (-z.re) := hd₀.trans_le (sub_le_sub_left hm _)
+  rw [complexGaussianPositive, norm_div, Complex.norm_two]
+  calc
+    _ ≤ (2 / (1 - Real.exp (-z.re)) * Real.exp (-z.re)) / 2 := by gcongr
+    _ = (1 - Real.exp (-z.re))⁻¹ * Real.exp (-z.re) := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right
+      (inv_anti₀ hd₀ (sub_le_sub_left hm _)) (Real.exp_nonneg _)
+
+private theorem norm_complexGaussianTriple_le_of_lower {z : ℂ} {d : ℝ}
+    (hd : 0 < d) (hz : d ≤ z.re) :
+    ‖complexGaussianTriple z‖ ≤ 10 * (1 - Real.exp (-d))⁻¹ * Real.exp (-z.re) := by
+  let C := (1 - Real.exp (-d))⁻¹
+  have hC : 0 ≤ C := inv_nonneg.mpr (sub_nonneg.mpr
+    (Real.exp_le_one_iff.mpr (neg_nonpos.mpr hd.le)))
+  have hp : 0 ≤ z.re := (hd.trans_le hz).le
+  have h₁ := norm_complexGaussianPositive_le_of_lower hd hz
+  have h₁₆ : ‖complexGaussianPositive (16 * z)‖ ≤ C * Real.exp (-z.re) := by
+    have he : (16 * z).re = 16 * z.re := by norm_num [Complex.mul_re]
+    exact (norm_complexGaussianPositive_le_of_lower hd (show d ≤ (16 * z).re by rw [he]; linarith)).trans
+      (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (by rw [he]; linarith)) hC)
+  have h₂₅₆ : ‖complexGaussianPositive (256 * z)‖ ≤ C * Real.exp (-z.re) := by
+    have he : (256 * z).re = 256 * z.re := by norm_num [Complex.mul_re]
+    exact (norm_complexGaussianPositive_le_of_lower hd (show d ≤ (256 * z).re by rw [he]; linarith)).trans
+      (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (by rw [he]; linarith)) hC)
+  calc
+    ‖complexGaussianTriple z‖ ≤ ‖complexGaussianPositive z‖ +
+        5 * ‖complexGaussianPositive (16 * z)‖ + 4 * ‖complexGaussianPositive (256 * z)‖ := by
+      unfold complexGaussianTriple
+      calc
+        _ ≤ ‖complexGaussianPositive z - 5 * complexGaussianPositive (16 * z)‖ +
+            ‖4 * complexGaussianPositive (256 * z)‖ := norm_add_le _ _
+        _ ≤ (‖complexGaussianPositive z‖ + ‖5 * complexGaussianPositive (16 * z)‖) +
+            ‖4 * complexGaussianPositive (256 * z)‖ := add_le_add (norm_sub_le _ _) le_rfl
+        _ = _ := by norm_num [norm_mul]
+    _ ≤ C * Real.exp (-z.re) + 5 * (C * Real.exp (-z.re)) + 4 * (C * Real.exp (-z.re)) := by gcongr
+    _ = _ := by dsimp [C]; ring
+
+private theorem cos_four_ge_of_abs_le (y : ℝ) (hy : |y| ≤ Real.pi / 16) :
+    1 / 2 ≤ Real.cos (4 * y) := by
+  have h₁ : (1 : ℝ) ≤ Real.sqrt 2 := Real.one_le_sqrt.mpr (by norm_num)
+  have h₂ : |4 * y| ≤ Real.pi / 4 := by rw [abs_mul, abs_of_nonneg (by norm_num)]; linarith
+  calc
+    _ ≤ Real.cos (Real.pi / 4) := by rw [Real.cos_pi_div_four]; linarith
+    _ ≤ Real.cos |4 * y| := Real.cos_le_cos_of_nonneg_of_le_pi (abs_nonneg _)
+      (by linarith [Real.pi_pos]) h₂
+    _ = _ := Real.cos_abs _
+
+private theorem doubleExp_absorbs_exp {d A u : ℝ} (hd : 0 < d) (hu : 0 ≤ u) :
+    Real.exp (4 * u) * Real.exp (-d * Real.exp (4 * u)) ≤
+      Real.exp ((A + 4) ^ 2 / (32 * d)) * Real.exp (-A * u) := by
+  have hs := Real.sum_le_exp_of_nonneg (show 0 ≤ 4 * u by positivity) 3
+  norm_num [Finset.sum_range_succ] at hs
+  have hquad : 8 * u ^ 2 ≤ Real.exp (4 * u) := by nlinarith
+  rw [← Real.exp_add, ← Real.exp_add]
+  apply Real.exp_le_exp.mpr
+  have hcomp : (A + 4) * u - 8 * d * u ^ 2 ≤ (A + 4) ^ 2 / (32 * d) := by
+    apply (le_div_iff₀ (by positivity : (0 : ℝ) < 32 * d)).mpr
+    nlinarith only [sq_nonneg (16 * d * u - (A + 4))]
+  have hq := mul_le_mul_of_nonneg_left hquad hd.le
+  linarith
+
+/-- The holomorphic Jacobi log profile decays at every exponential rate in a smaller tube. -/
+private theorem exists_norm_complexJacobiLogLow_le_exp (A : ℝ) :
+    ∃ C > 0, ∀ z : ℂ, |z.im| ≤ Real.pi / 16 →
+      ‖complexJacobiLogLow z‖ ≤ C * Real.exp (-A * |z.re|) := by
+  let dL : ℝ := 1 / 8
+  let dH : ℝ := Real.pi ^ 2 / 128
+  let CL := 10 * (1 - Real.exp (-dL))⁻¹ / (2 * Real.pi)
+  let CH := 10 * (1 - Real.exp (-dH))⁻¹ / (4 * Real.sqrt Real.pi)
+  let BL := CL * Real.exp ((A + 4) ^ 2 / (32 * dL))
+  let BH := CH * Real.exp ((A + 4) ^ 2 / (32 * dH))
+  have hdL : 0 < dL := by norm_num [dL]
+  have hdH : 0 < dH := by dsimp [dH]; positivity
+  have hdenL : 0 < 1 - Real.exp (-dL) := sub_pos.mpr (Real.exp_lt_one_iff.mpr (neg_lt_zero.mpr hdL))
+  have hdenH : 0 < 1 - Real.exp (-dH) := sub_pos.mpr (Real.exp_lt_one_iff.mpr (neg_lt_zero.mpr hdH))
+  have hCL : 0 < CL := by dsimp only [CL]; positivity
+  have hCH : 0 < CH := by dsimp only [CH]; positivity
+  have hBL : 0 < BL := mul_pos hCL (Real.exp_pos _)
+  have hBH : 0 < BH := mul_pos hCH (Real.exp_pos _)
+  refine ⟨BL + BH, add_pos hBL hBH, fun z hz ↦ ?_⟩
+  have hcos := cos_four_ge_of_abs_le z.im hz
+  let u := |z.re|
+  have hu : 0 ≤ u := abs_nonneg _
+  have hbig : 1 ≤ Real.exp (4 * u) := Real.one_le_exp (by positivity)
+  by_cases hre : z.re ≤ 0
+  · have hure : u = -z.re := abs_of_nonpos hre
+    let v := Complex.exp (-4 * z) / 4
+    have hvEq : v.re = Real.exp (4 * u) * Real.cos (4 * z.im) / 4 := by
+      dsimp only [v]
+      rw [Complex.div_ofNat_re, Complex.exp_re]
+      have hr : ((-4 : ℂ) * z).re = 4 * u := by rw [hure]; norm_num [Complex.mul_re]
+      have hi : ((-4 : ℂ) * z).im = -(4 * z.im) := by norm_num [Complex.mul_im]
+      rw [hr, hi, Real.cos_neg]
+    have hv : dL * Real.exp (4 * u) ≤ v.re := by
+      rw [hvEq]
+      dsimp only [dL]
+      nlinarith only [mul_nonneg (Real.exp_nonneg (4 * u)) (sub_nonneg.mpr hcos)]
+    have hv₀ : dL ≤ v.re := (le_mul_of_one_le_right hdL.le hbig).trans hv
+    have hnv : ‖complexGaussianTriple v‖ ≤
+        10 * (1 - Real.exp (-dL))⁻¹ * Real.exp (-dL * Real.exp (4 * u)) :=
+      (norm_complexGaussianTriple_le_of_lower hdL hv₀).trans (mul_le_mul_of_nonneg_left
+        (Real.exp_le_exp.mpr (by linarith)) (by positivity))
+    have hnorm : ‖Complex.exp (-4 * z)‖ = Real.exp (4 * u) := by
+      rw [Complex.norm_exp, hure]
+      norm_num [Complex.mul_re]
+    have he : ‖(2 * Real.pi : ℂ)‖ = 2 * Real.pi := by rw [norm_mul, Complex.norm_two, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg Real.pi_pos.le]
+    calc
+      _ = ‖complexGaussianTriple v‖ * Real.exp (4 * u) / (2 * Real.pi) := by
+        rw [complexJacobiLogLow, norm_div, norm_mul, hnorm, he]
+      _ ≤ CL * (Real.exp (4 * u) * Real.exp (-dL * Real.exp (4 * u))) := by
+        apply (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hnv (Real.exp_nonneg _))
+          (by positivity : 0 ≤ 2 * Real.pi)).trans_eq
+        dsimp only [CL]
+        ring
+      _ ≤ BL * Real.exp (-A * u) := by
+        dsimp only [BL]
+        exact (mul_le_mul_of_nonneg_left (doubleExp_absorbs_exp (A := A) hdL hu) hCL.le).trans_eq (by ring)
+      _ ≤ (BL + BH) * Real.exp (-A * u) := by gcongr; exact le_add_of_nonneg_right hBH.le
+  · have hure : u = z.re := abs_of_nonneg (le_of_not_ge hre)
+    have hzTube : z ∈ jacobiLogTube := hz.trans_lt (by linarith [Real.pi_pos])
+    rw [complexJacobiLogLow_eqOn_high hzTube]
+    let v := (Real.pi : ℂ) ^ 2 * Complex.exp (4 * z) / 64
+    have hvEq : v.re = Real.pi ^ 2 * (Real.exp (4 * u) * Real.cos (4 * z.im)) / 64 := by
+      dsimp only [v]
+      rw [Complex.div_ofNat_re, ← Complex.ofReal_pow, Complex.re_ofReal_mul, Complex.exp_re, hure]
+      norm_num [Complex.mul_re, Complex.mul_im]
+    have hv : dH * Real.exp (4 * u) ≤ v.re := by
+      rw [hvEq]
+      dsimp only [dH]
+      nlinarith only [mul_nonneg (mul_nonneg (sq_nonneg Real.pi) (Real.exp_nonneg (4 * u)))
+        (sub_nonneg.mpr hcos)]
+    have hv₀ : dH ≤ v.re := (le_mul_of_one_le_right hdH.le hbig).trans hv
+    have hnv : ‖complexGaussianTriple v‖ ≤
+        10 * (1 - Real.exp (-dH))⁻¹ * Real.exp (-dH * Real.exp (4 * u)) :=
+      (norm_complexGaussianTriple_le_of_lower hdH hv₀).trans (mul_le_mul_of_nonneg_left
+        (Real.exp_le_exp.mpr (by linarith)) (by positivity))
+    have hnorm : ‖Complex.exp (-2 * z)‖ ≤ Real.exp (4 * u) := by
+      rw [Complex.norm_exp, hure]
+      apply Real.exp_le_exp.mpr
+      norm_num [Complex.mul_re]
+      linarith [le_of_not_ge hre]
+    have he : ‖(4 * Real.sqrt Real.pi : ℂ)‖ = 4 * Real.sqrt Real.pi := by
+      rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg (Real.sqrt_nonneg _)]
+      norm_num
+    calc
+      _ ≤ ‖complexGaussianTriple v‖ * Real.exp (4 * u) / (4 * Real.sqrt Real.pi) := by
+        rw [complexJacobiLogHigh, norm_div, norm_mul, he]
+        gcongr
+      _ ≤ CH * (Real.exp (4 * u) * Real.exp (-dH * Real.exp (4 * u))) := by
+        apply (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hnv (Real.exp_nonneg _))
+          (by positivity : 0 ≤ 4 * Real.sqrt Real.pi)).trans_eq
+        dsimp only [CH]
+        ring
+      _ ≤ BH * Real.exp (-A * u) := by
+        dsimp only [BH]
+        exact (mul_le_mul_of_nonneg_left (doubleExp_absorbs_exp (A := A) hdH hu) hCH.le).trans_eq (by ring)
+      _ ≤ (BL + BH) * Real.exp (-A * u) := by gcongr; exact le_add_of_nonneg_left hBL.le
+
+
+
+/-- The centered logarithmic test sends a real translation to the expected Mellin factor. -/
+private theorem logProfile_real_shift_mellin (K : ℝ → ℂ) (z : ℝ) (s : ℂ) :
+    mellin (fun t : ℝ ↦ Complex.exp ((Real.log t : ℂ) / 2) *
+      K (Real.exp (Real.log t - z))) (s - 1 / 2) =
+      Complex.exp (s * (z : ℂ)) * mellin K s := by
+  let q := Real.exp (-z)
+  have hq : 0 < q := Real.exp_pos _
+  have he : mellin (fun t : ℝ ↦ Complex.exp ((Real.log t : ℂ) / 2) *
+      K (Real.exp (Real.log t - z))) (s - 1 / 2) =
+      mellin (fun t : ℝ ↦ (t : ℂ) ^ (1 / 2 : ℂ) • K (q * t)) (s - 1 / 2) := by
+    unfold mellin
+    apply setIntegral_congr_fun measurableSet_Ioi
+    intro t ht
+    have ht' : 0 < t := ht
+    have hp : Complex.exp ((Real.log t : ℂ) / 2) = (t : ℂ) ^ (1 / 2 : ℂ) := by
+      rw [Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr ht'.ne'),
+        ← Complex.ofReal_log ht'.le]
+      congr 1
+      ring
+    have hm : Real.exp (Real.log t - z) = q * t := by
+      rw [sub_eq_add_neg, Real.exp_add, Real.exp_log ht', mul_comm]
+    dsimp only
+    simp only [hp, hm, smul_eq_mul]
+  rw [he, mellin_cpow_smul, sub_add_cancel, mellin_comp_mul_left K s hq, smul_eq_mul]
+  congr 1
+  rw [Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hq.ne'), ← Complex.ofReal_log hq.le]
+  dsimp only [q]
+  rw [Real.log_exp, Complex.ofReal_neg]
+  congr 1
+  ring
+
+/-- Rapid exponential bounds on a holomorphic tube give an exponentially decaying
+Schwartz restriction, with derivative estimates supplied by fixed Cauchy circles. -/
+private theorem exists_schwartz_exponentialDecay_of_horizontalTube
+    (g : ℂ → ℂ) {η : ℝ} (hη : 0 < η)
+    (hg : AnalyticOnNhd ℂ g {w : ℂ | |w.im| < η})
+    (hbound : ∀ A : ℝ, 0 < A → ∃ C : ℝ, 0 ≤ C ∧
+      ∀ w : ℂ, |w.im| ≤ η / 2 → ‖g w‖ ≤ C * Real.exp (-A * |w.re|)) :
+    ∃ f : 𝓢(ℝ, ℂ), (∀ x : ℝ, f x = g x) ∧ ExponentialDecay f := by
+  let U : Set ℂ := {w : ℂ | |w.im| < η}
+  let r := η / 2
+  have hr : 0 < r := half_pos hη
+  have hre (x : ℝ) : (x : ℂ) ∈ U := by simpa [U] using hη
+  have hder : ∀ j, AnalyticOnNhd ℂ (iteratedDeriv j g) U := by
+    intro j
+    induction j with
+    | zero => simpa using hg
+    | succ j ih => rw [iteratedDeriv_succ]; exact fun w hw ↦ (ih w hw).deriv
+  have hcomp (j : ℕ) : iteratedDeriv j (fun x : ℝ ↦ g x) = fun x : ℝ ↦ iteratedDeriv j g x := by
+    induction j with
+    | zero => simp
+    | succ j ih =>
+      rw [iteratedDeriv_succ, ih]
+      funext x
+      rw [iteratedDeriv_succ]
+      exact ((hder j x (hre x)).differentiableAt.hasDerivAt.comp_ofReal).deriv
+  have hjet (j : ℕ) (A : ℝ) (hA : 0 < A) : ∃ C : ℝ, 0 ≤ C ∧
+      ∀ x : ℝ, ‖iteratedDeriv j (fun t : ℝ ↦ g t) x‖ ≤ C * Real.exp (-A * |x|) := by
+    obtain ⟨C, hC, hCg⟩ := hbound A hA
+    refine ⟨j.factorial * (C * Real.exp (A * r)) / r ^ j, by positivity, ?_⟩
+    intro x
+    rw [hcomp]
+    have him {w : ℂ} (hw : w ∈ Metric.closedBall (x : ℂ) r) : |w.im| ≤ r := by
+      simpa only [Complex.sub_im, Complex.ofReal_im, sub_zero] using
+        (Complex.abs_im_le_norm (w - x)).trans (mem_closedBall_iff_norm.mp hw)
+    have hball : Metric.closedBall (x : ℂ) r ⊆ U := fun w hw ↦
+      (him hw).trans_lt (by dsimp [r]; linarith)
+    have hCauchy := Complex.norm_iteratedDeriv_le_of_forall_mem_sphere_norm_le j hr
+      (hg.differentiableOn.diffContOnCl_ball hball)
+      (C := C * Real.exp (A * r) * Real.exp (-A * |x|)) ?_
+    swap
+    · intro w hw
+      have hw' := Metric.sphere_subset_closedBall hw
+      have hd : |w.re - x| ≤ r := by
+        simpa only [Complex.sub_re, Complex.ofReal_re] using
+          (Complex.abs_re_le_norm (w - x)).trans (mem_closedBall_iff_norm.mp hw')
+      have hx : |x| ≤ |w.re| + r := by
+        calc
+          |x| = |w.re + (x - w.re)| := by congr 1; ring
+          _ ≤ |w.re| + |x - w.re| := abs_add_le _ _
+          _ ≤ |w.re| + r := add_le_add_right ((abs_sub_comm x w.re).le.trans hd) _
+      rw [mul_assoc, ← Real.exp_add]
+      exact (hCg w (him hw')).trans <| mul_le_mul_of_nonneg_left
+        (Real.exp_le_exp.mpr (by nlinarith [mul_le_mul_of_nonneg_left hx hA.le])) hC
+    exact hCauchy.trans_eq (by ring)
+  have hsmooth : ContDiff ℝ ∞ (fun x : ℝ ↦ g x) := by
+    apply contDiff_of_differentiable_iteratedDeriv
+    intro j _
+    rw [hcomp]
+    exact fun x ↦ ((hder j x (hre x)).differentiableAt.hasDerivAt.comp_ofReal).differentiableAt
+  let f : 𝓢(ℝ, ℂ) := ⟨fun x ↦ g x, hsmooth, fun k j ↦ by
+    obtain ⟨C, hC, hCb⟩ := hjet j 1 zero_lt_one
+    refine ⟨C * k.factorial, fun x ↦ ?_⟩
+    rw [norm_iteratedFDeriv_eq_norm_iteratedDeriv, Real.norm_eq_abs]
+    calc
+      _ ≤ |x| ^ k * (C * Real.exp (-1 * |x|)) :=
+        mul_le_mul_of_nonneg_left (hCb x) (by positivity)
+      _ = C * (|x| ^ k / Real.exp |x|) := by
+        rw [neg_one_mul, Real.exp_neg]
+        ring
+      _ ≤ C * k.factorial := by
+        apply mul_le_mul_of_nonneg_left _ hC
+        apply (div_le_iff₀ (Real.exp_pos _)).mpr
+        simpa [mul_comm] using (div_le_iff₀ (by positivity : 0 < (k.factorial : ℝ))).mp
+          (Real.pow_div_factorial_le_exp |x| (abs_nonneg x) k)⟩
+  refine ⟨f, fun _ ↦ rfl, ?_, ?_⟩
+  · intro j A hA
+    obtain ⟨C, _, hC⟩ := hjet j A hA
+    apply Asymptotics.IsBigO.of_bound C
+    filter_upwards [eventually_ge_atTop (0 : ℝ)] with x hx
+    change ‖iteratedDeriv j (fun t : ℝ ↦ g t) x‖ ≤ _
+    simpa only [abs_of_nonneg hx, Real.norm_eq_abs, abs_of_pos (Real.exp_pos _)] using hC x
+  · intro j A hA
+    obtain ⟨C, _, hC⟩ := hjet j A hA
+    apply Asymptotics.IsBigO.of_bound C
+    filter_upwards [eventually_le_atBot (0 : ℝ)] with x hx
+    change ‖iteratedDeriv j (fun t : ℝ ↦ g t) x‖ ≤ _
+    simpa only [abs_of_nonpos hx, neg_mul_neg, Real.norm_eq_abs,
+      abs_of_pos (Real.exp_pos _)] using hC x
+
+/-- Weighted translates inside a smaller tube are exponentially decaying Schwartz tests. -/
+private theorem exists_translated_schwartz_exponentialDecay_of_horizontalTube
+    (K : ℂ → ℂ) {η : ℝ} (hη : 0 < η) (z : ℂ) (hz : |z.im| < η / 4)
+    (hK : AnalyticOnNhd ℂ K {w : ℂ | |w.im| < η})
+    (hbound : ∀ A : ℝ, 0 < A → ∃ C : ℝ, 0 ≤ C ∧
+      ∀ w : ℂ, |w.im| ≤ η / 2 → ‖K w‖ ≤ C * Real.exp (-A * |w.re|)) :
+    ∃ f : 𝓢(ℝ, ℂ), (∀ x : ℝ, f x = Complex.exp ((x : ℂ) / 2) * K ((x : ℂ) - z)) ∧
+      ExponentialDecay f := by
+  have hAbs (a b : ℝ) : |a - b| ≤ |a| + |b| := by
+    simpa [sub_eq_add_neg] using abs_add_le a (-b)
+  apply exists_schwartz_exponentialDecay_of_horizontalTube
+    (fun w : ℂ ↦ Complex.exp (w / 2) * K (w - z)) (half_pos hη)
+  · intro w hw
+    have hw' : |w.im| < η / 2 := hw
+    have hsub : w - z ∈ {v : ℂ | |v.im| < η} := by
+      change |w.im - z.im| < η
+      exact (hAbs _ _).trans_lt (by linarith)
+    exact (by fun_prop : AnalyticAt ℂ (fun u : ℂ ↦ Complex.exp (u / 2)) w).mul
+      ((hK _ hsub).comp (f := fun u : ℂ ↦ u - z)
+        (by fun_prop : AnalyticAt ℂ (fun u : ℂ ↦ u - z) w))
+  · intro A hA
+    obtain ⟨C, hC, hCb⟩ := hbound (A + 1) (by linarith)
+    refine ⟨C * Real.exp ((A + 1) * |z.re|), by positivity, ?_⟩
+    intro w hw
+    have hw' : |w.im| ≤ η / 4 := by linarith
+    have heim : |(w - z).im| ≤ η / 2 := (hAbs _ _).trans (by linarith)
+    have he : |w.re| ≤ |(w - z).re| + |z.re| := by
+      calc
+        |w.re| = |(w - z).re + z.re| := by simp
+        _ ≤ |(w - z).re| + |z.re| := abs_add_le _ _
+    have hphase : (w / 2).re ≤ |w.re| := by
+      rw [Complex.div_ofNat_re]
+      linarith [le_abs_self w.re, abs_nonneg w.re]
+    rw [norm_mul, Complex.norm_exp]
+    calc
+      _ ≤ Real.exp ((w / 2).re) * (C * Real.exp (-(A + 1) * |(w - z).re|)) :=
+        mul_le_mul_of_nonneg_left (hCb _ heim) (Real.exp_pos _).le
+      _ = C * Real.exp ((w / 2).re + -(A + 1) * |(w - z).re|) := by rw [Real.exp_add]; ring
+      _ ≤ C * Real.exp ((A + 1) * |z.re| + -A * |w.re|) := by
+        refine mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr ?_) hC
+        nlinarith only [hphase, mul_le_mul_of_nonneg_left he (show 0 ≤ A + 1 by linarith)]
+      _ = _ := by rw [Real.exp_add, mul_assoc]
+
+/-- The actual translated Jacobi profile is an admissible centered test for the Hecke
+explicit formula. Its Mellin transform has the exact exponential translation factor. -/
+private theorem exists_jacobiSchwartzReal (x : ℝ) :
+    ∃ f : 𝓢(ℝ, ℂ), ExponentialDecay f ∧
+      (∀ t : ℝ, f t = Complex.exp ((t : ℂ) / 2) * fourSquareJacobiLocalizer (Real.exp (t - x))) ∧
+      (∀ s : ℂ, mellin (fun t ↦ f (Real.log t)) (s - 1 / 2) =
+        Complex.exp (s * (x : ℂ)) * mellin fourSquareJacobiLocalizer s) := by
+  have hη : 0 < Real.pi / 8 := div_pos Real.pi_pos (by norm_num)
+  have hz : |(x : ℂ).im| < (Real.pi / 8) / 4 := by
+    simp only [Complex.ofReal_im, abs_zero]
+    positivity
+  have hbound (A : ℝ) (_hA : 0 < A) : ∃ C : ℝ, 0 ≤ C ∧
+      ∀ w : ℂ, |w.im| ≤ (Real.pi / 8) / 2 →
+        ‖complexJacobiLogLow w‖ ≤ C * Real.exp (-A * |w.re|) := by
+    obtain ⟨C, hC, hbound⟩ := exists_norm_complexJacobiLogLow_le_exp A
+    refine ⟨C, hC.le, fun w hw ↦ hbound w ?_⟩
+    linarith
+  obtain ⟨f, hf, hExp⟩ := exists_translated_schwartz_exponentialDecay_of_horizontalTube
+    complexJacobiLogLow hη (x : ℂ) hz analyticOnNhd_complexJacobiLogLow hbound
+  have hreal (t : ℝ) : f t = Complex.exp ((t : ℂ) / 2) * fourSquareJacobiLocalizer (Real.exp (t - x)) := by
+    rw [hf, ← Complex.ofReal_sub, complexJacobiLogLow_ofReal]
+  refine ⟨f, hExp, hreal, fun s ↦ ?_⟩
+  simp_rw [hreal, logProfile_real_shift_mellin]
+
+end RiemannMasullo.Isolated
+
+end
+
+section
+
+open Classical Function IsDedekindDomain MeasureTheory NumberField Set
+open scoped NumberField.AdeleRing SchwartzMap
+
+namespace RiemannMasullo.Isolated
+
+noncomputable section
+
+variable {F : Type*} [Field F] [NumberField F]
+local notation "V" => HeightOneSpectrum (𝓞 F)
+local notation "U" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+
+/-- The forward row of the explicit formula for a translated centered logarithmic test. -/
+private def heckeForwardEulerRow (χ : U) (G : ℝ → ℂ) (x : ℝ) (j : V × ℕ) : ℂ :=
+  if (ideleClassNormTwist χ 0).IsUnramifiedAt j.1 then
+    (Real.log j.1.asIdeal.absNorm : ℂ) * (ideleClassNormTwist χ 0).localValue j.1 ^ (j.2 + 1) *
+      G (forwardPrimePowerLog j - x)
+  else 0
+
+/-- The reflected row carries the extra inverse prime-power norm. -/
+private def heckeReflectedEulerRow (χ : U) (G : ℝ → ℂ) (x : ℝ) (j : V × ℕ) : ℂ :=
+  if (ideleClassNormTwist χ 0).IsUnramifiedAt j.1 then
+    (Real.log j.1.asIdeal.absNorm * Real.exp (-forwardPrimePowerLog j) : ℝ) *
+      (ideleClassNormTwist χ⁻¹ 0).localValue j.1 ^ (j.2 + 1) * G (-forwardPrimePowerLog j - x)
+  else 0
+
+private theorem heckeEulerCentering (ℓ c : ℝ) (a b p q : ℂ) :
+    (c * Real.exp (-ℓ / 2) : ℝ) *
+        (a * (Complex.exp ((ℓ : ℂ) / 2) * p) + b * (Complex.exp (((-ℓ : ℝ) : ℂ) / 2) * q)) =
+      (c : ℂ) * a * p + (c * Real.exp (-ℓ) : ℝ) * b * q := by
+  have hpos : ((Real.exp (-ℓ / 2) : ℝ) : ℂ) * Complex.exp ((ℓ : ℂ) / 2) = 1 := by
+    rw [Complex.ofReal_exp, ← Complex.exp_add, ← Complex.exp_zero]
+    congr 1
+    push_cast
+    ring
+  have hneg : ((Real.exp (-ℓ / 2) : ℝ) : ℂ) * Complex.exp (((-ℓ : ℝ) : ℂ) / 2) =
+      (Real.exp (-ℓ) : ℂ) := by
+    rw [Complex.ofReal_exp, Complex.ofReal_exp, ← Complex.exp_add]
+    congr 1
+    push_cast
+    ring
+  push_cast
+  calc
+    _ = (c : ℂ) * a * p * (((Real.exp (-ℓ / 2) : ℝ) : ℂ) * Complex.exp ((ℓ : ℂ) / 2)) +
+        (c : ℂ) * (((Real.exp (-ℓ / 2) : ℝ) : ℂ) * Complex.exp (((-ℓ : ℝ) : ℂ) / 2)) * b * q := by
+      simp only [Complex.ofReal_exp, Complex.ofReal_div, Complex.ofReal_neg, Complex.ofReal_ofNat]
+      ring
+    _ = _ := by
+      rw [hpos, hneg]
+      simp only [mul_one, Complex.ofReal_exp, Complex.ofReal_neg]
+
+/-- The paper's centered Euler summand splits into its forward and reflected rows. -/
+private theorem heckeExplicitPrimeTerm_centeredShift (χ : U) (G : ℝ → ℂ) (x : ℝ) (j : V × ℕ) :
+    (if (ideleClassNormTwist χ 0).IsUnramifiedAt j.1 then
+      let ℓ := forwardPrimePowerLog j
+      let f (v : ℝ) := Complex.exp ((v : ℂ) / 2) * G (v - x)
+      (Real.log j.1.asIdeal.absNorm * Real.exp (-ℓ / 2) : ℝ) *
+        ((ideleClassNormTwist χ 0).localValue j.1 ^ (j.2 + 1) * f ℓ +
+          (ideleClassNormTwist χ⁻¹ 0).localValue j.1 ^ (j.2 + 1) * f (-ℓ))
+    else (0 : ℂ)) = heckeForwardEulerRow χ G x j + heckeReflectedEulerRow χ G x j := by
+  by_cases hj : (ideleClassNormTwist χ 0).IsUnramifiedAt j.1
+  · simp only [heckeForwardEulerRow, heckeReflectedEulerRow, ite_eq_left hj]
+    apply heckeEulerCentering
+  · simp [hj, heckeForwardEulerRow, heckeReflectedEulerRow]
+
+private theorem primePowerIdeal_injective :
+    Injective (fun j : V × ℕ ↦ j.1.asIdeal ^ (j.2 + 1)) := by
+  rintro ⟨v, n⟩ ⟨w, k⟩ he
+  change v.asIdeal ^ (n + 1) = w.asIdeal ^ (k + 1) at he
+  have hd : v.asIdeal ∣ w.asIdeal :=
+    v.prime.dvd_of_dvd_pow (he ▸ dvd_pow_self _ (Nat.succ_ne_zero n))
+  have hvw : v = w := HeightOneSpectrum.ext
+    (w.isMaximal.eq_of_le v.isPrime.ne_top (Ideal.dvd_iff_le.mp hd)).symm
+  subst w
+  have hN := congrArg (Ideal.absNorm : Ideal (𝓞 F) → ℕ) he
+  simp only [map_pow] at hN
+  exact Prod.ext rfl (Nat.succ.inj
+    (Nat.pow_right_injective (NumberField.HeightOneSpectrum.one_lt_absNorm v) hN))
+
+private theorem summable_exp_neg_two_primePowerLog :
+    Summable (fun j : V × ℕ ↦ Real.exp (-2 * forwardPrimePowerLog j)) := by
+  refine ((summable_absNorm_rpow F (r := 2) (by norm_num)).comp_injective
+    primePowerIdeal_injective).congr ?_
+  intro j
+  change (((j.1.asIdeal ^ (j.2 + 1)).absNorm : ℕ) : ℝ) ^ (-(2 : ℝ)) = _
+  have hq : 0 < (j.1.asIdeal.absNorm : ℝ) := by
+    exact_mod_cast zero_lt_one.trans (NumberField.HeightOneSpectrum.one_lt_absNorm j.1)
+  rw [map_pow, Nat.cast_pow, Real.rpow_def_of_pos (pow_pos hq _), Real.log_pow,
+    forwardPrimePowerLog]
+  ring_nf
+
+private theorem heckeReflectedEulerRow_bound_of_log_two
+    (χ : U) (G : ℝ → ℂ) {M : ℝ} (hM : 0 ≤ M)
+    (hG : ∀ v ≤ -Real.log 2, ‖G v‖ ≤ M * Real.exp (2 * v)) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ x ≥ 0,
+      Summable (fun j ↦ ‖heckeReflectedEulerRow χ G x j‖) ∧
+        ‖∑' j, heckeReflectedEulerRow χ G x j‖ ≤ C * Real.exp (-2 * x) := by
+  let B (j : V × ℕ) := Real.exp (-2 * forwardPrimePowerLog j)
+  have hB : Summable B := summable_exp_neg_two_primePowerLog
+  refine ⟨M * ∑' j, B j, mul_nonneg hM (tsum_nonneg (fun _ ↦ Real.exp_nonneg _)), ?_⟩
+  intro x hx
+  let A := M * Real.exp (-2 * x)
+  have hA : 0 ≤ A := mul_nonneg hM (Real.exp_nonneg _)
+  have hmajor (j : V × ℕ) : ‖heckeReflectedEulerRow χ G x j‖ ≤ A * B j := by
+    let ℓ := forwardPrimePowerLog j
+    let q : ℝ := j.1.asIdeal.absNorm
+    have hq : 1 < q := by
+      change (1 : ℝ) < (j.1.asIdeal.absNorm : ℝ)
+      exact_mod_cast NumberField.HeightOneSpectrum.one_lt_absNorm j.1
+    have hq₂ : 2 ≤ q := by
+      change (2 : ℝ) ≤ (j.1.asIdeal.absNorm : ℝ)
+      exact_mod_cast (NumberField.HeightOneSpectrum.one_lt_absNorm j.1)
+    have hqlog : 0 ≤ Real.log q := Real.log_nonneg hq.le
+    have hℓ : Real.log q ≤ ℓ := by
+      dsimp [ℓ, forwardPrimePowerLog, q]
+      apply le_mul_of_one_le_left hqlog
+      exact_mod_cast Nat.succ_le_succ (Nat.zero_le j.2)
+    have hleft : -ℓ - x ≤ -Real.log 2 := by
+      linarith [(Real.log_le_log (by norm_num) hq₂).trans hℓ]
+    have hlogExp : Real.log q ≤ Real.exp ℓ := by linarith [Real.add_one_le_exp ℓ]
+    by_cases hj : (ideleClassNormTwist χ 0).IsUnramifiedAt j.1
+    · rw [heckeReflectedEulerRow, ite_eq_left hj]
+      change ‖((Real.log q * Real.exp (-ℓ) : ℝ) : ℂ) *
+        (ideleClassNormTwist χ⁻¹ 0).localValue j.1 ^ (j.2 + 1) * G (-ℓ - x)‖ ≤ A * B j
+      rw [norm_mul, norm_mul, norm_pow, norm_ideleClassNormTwist_zero_localValue, one_pow,
+        mul_one, Complex.norm_real, Real.norm_of_nonneg (mul_nonneg hqlog (Real.exp_nonneg _))]
+      calc
+        _ ≤ (Real.exp ℓ * Real.exp (-ℓ)) * (M * Real.exp (2 * (-ℓ - x))) :=
+          mul_le_mul (mul_le_mul_of_nonneg_right hlogExp (Real.exp_nonneg _))
+            (hG _ hleft) (norm_nonneg _) (by positivity)
+        _ = A * B j := by
+          rw [← Real.exp_add, add_neg_cancel, Real.exp_zero, one_mul]
+          dsimp [A, B]
+          rw [mul_assoc, ← Real.exp_add]
+          congr 2
+          dsimp [ℓ]
+          ring
+    · rw [heckeReflectedEulerRow, ite_eq_right hj, norm_zero]
+      exact mul_nonneg hA (Real.exp_nonneg _)
+  have hS := (hB.mul_left A).of_nonneg_of_le (fun _ ↦ norm_nonneg _) hmajor
+  refine ⟨hS, (norm_tsum_le_tsum_norm hS).trans ((hS.tsum_le_tsum hmajor (hB.mul_left A)).trans_eq ?_)⟩
+  rw [tsum_mul_left]
+  dsimp [A]
+  ring
+
+private theorem norm_jacobiLogProfile_of_le_neg_log_two {v : ℝ} (hv : v ≤ -Real.log 2) :
+    ‖fourSquareJacobiLocalizer (Real.exp v)‖ ≤ 640 * Real.exp (2 * v) := by
+  let T := Real.exp (-v)
+  have hV : 2 ≤ T := by
+    change (2 : ℝ) ≤ Real.exp (-v)
+    rw [← Real.exp_log (by norm_num : 0 < (2 : ℝ))]
+    exact Real.exp_le_exp.mpr (by linarith)
+  have hVpos : 0 < T := by linarith
+  have hVinv : Real.exp v = 1 / T := by rw [show T = Real.exp (-v) by rfl, Real.exp_neg, one_div, inv_inv]
+  have hPow : T ^ 4 = Real.exp (-(4 * v)) := by
+    dsimp [T]
+    rw [← Real.exp_nat_mul]
+    congr 1
+    push_cast
+    ring
+  have hLe0 : v ≤ 0 := hv.trans (neg_nonpos.mpr (Real.log_nonneg (by norm_num)))
+  calc
+    _ ≤ 40 * Real.exp (-(T ^ 4 / 16)) :=
+      norm_fourSquareJacobiLocalizer_below_window (Real.exp_nonneg _) hV hVinv.le
+    _ ≤ 40 * (T ^ 4 / 16)⁻¹ := by
+      apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      rw [Real.exp_neg]
+      exact inv_anti₀ (by positivity) (by linarith [Real.add_one_le_exp (T ^ 4 / 16)])
+    _ = 640 * Real.exp (4 * v) := by
+      rw [hPow, inv_div, div_eq_mul_inv, ← Real.exp_neg, neg_neg]
+      ring
+    _ ≤ _ := by
+      exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (by linarith)) (by norm_num)
+
+/-- The direct four-square Jacobi reflected row has exponentially small absolute mass. -/
+private theorem heckeJacobiReflectedEulerRow_bound (χ : U) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ x ≥ 0,
+      Summable (fun j ↦ ‖heckeReflectedEulerRow χ
+        (fun v ↦ fourSquareJacobiLocalizer (Real.exp v)) x j‖) ∧
+      ‖∑' j, heckeReflectedEulerRow χ
+        (fun v ↦ fourSquareJacobiLocalizer (Real.exp v)) x j‖ ≤ C * Real.exp (-2 * x) :=
+  heckeReflectedEulerRow_bound_of_log_two χ _ (by norm_num)
+    fun _ hv ↦ norm_jacobiLogProfile_of_le_neg_log_two hv
+
+set_option quotPrecheck false in
+local notation "jacobiCenteredEulerRow(" χ ", " f ")" =>
+  (fun j : V × ℕ ↦
+    if (ideleClassNormTwist χ 0).IsUnramifiedAt j.1 then
+      let ℓ := forwardPrimePowerLog j
+      (Real.log j.1.asIdeal.absNorm * Real.exp (-ℓ / 2) : ℝ) *
+        ((ideleClassNormTwist χ 0).localValue j.1 ^ (j.2 + 1) * f ℓ +
+          (ideleClassNormTwist χ⁻¹ 0).localValue j.1 ^ (j.2 + 1) * f (-ℓ))
+    else (0 : ℂ))
+
+/-- The absolutely convergent Euler sum splits into the forward profile and its reflected
+correction for a real translated centered Schwartz test. -/
+private theorem heckeExplicitPrimeSum_centeredShift (χ : U) (G : ℝ → ℂ) (x : ℝ)
+    (f : 𝓢(ℝ, ℂ)) (hf : ExponentialDecay f)
+    (hfit : ∀ v : ℝ, f v = Complex.exp ((v : ℂ) / 2) * G (v - x))
+    (hR : Summable (fun j ↦ ‖heckeReflectedEulerRow χ G x j‖)) :
+    Summable (fun j ↦ ‖heckeForwardEulerRow χ G x j‖) ∧
+      (∑' j, jacobiCenteredEulerRow(χ, f) j) = (∑' j, heckeForwardEulerRow χ G x j) +
+        ∑' j, heckeReflectedEulerRow χ G x j := by
+  let E := jacobiCenteredEulerRow(χ, f)
+  let A := heckeForwardEulerRow χ G x
+  let R := heckeReflectedEulerRow χ G x
+  have hE : Summable (fun j ↦ ‖E j‖) := summable_heckeExplicitPrimeTerms χ f hf
+  have he (j : V × ℕ) : E j = A j + R j := by
+    change jacobiCenteredEulerRow(χ, f) j = _
+    simp only [hfit]
+    exact heckeExplicitPrimeTerm_centeredShift χ G x j
+  have hA : Summable (fun j ↦ ‖A j‖) := (hE.add hR).of_nonneg_of_le
+    (fun _ ↦ norm_nonneg _) fun j ↦ by
+      change ‖A j‖ ≤ ‖E j‖ + ‖R j‖
+      rw [show A j = E j - R j by rw [he, add_sub_cancel_right] ]
+      exact norm_sub_le _ _
+  refine ⟨hA, ?_⟩
+  change (∑' j, E j) = (∑' j, A j) + ∑' j, R j
+  rw [tsum_congr he, hA.of_norm.tsum_add hR.of_norm]
+
+/-- Sum the Euler terms over prime-power ideals and then by their rational norm. -/
+private theorem heckePrimePowerWeight_hasSum_absNorm (χ : U) (b : ℕ → ℂ)
+    (hS : Summable (fun j : V × ℕ ↦
+      heckeIdealVonMangoldt (ideleClassNormTwist χ 0) (j.1.asIdeal ^ (j.2 + 1)) *
+        b (j.1.asIdeal ^ (j.2 + 1)).absNorm)) :
+    HasSum (fun n ↦ heckeLogDerivCoefficient (ideleClassNormTwist χ 0) n * b n)
+      (∑' j : V × ℕ, heckeIdealVonMangoldt (ideleClassNormTwist χ 0)
+          (j.1.asIdeal ^ (j.2 + 1)) * b (j.1.asIdeal ^ (j.2 + 1)).absNorm) := by
+  let P (j : V × ℕ) : NonzeroHeckeIdeal F :=
+    ⟨j.1.asIdeal ^ (j.2 + 1), pow_ne_zero _ j.1.ne_bot⟩
+  let N (I : NonzeroHeckeIdeal F) := I.val.absNorm
+  let g (I : NonzeroHeckeIdeal F) :=
+    heckeIdealVonMangoldt (ideleClassNormTwist χ 0) I.val * b (N I)
+  have hP : Injective P := fun _ _ h ↦ primePowerIdeal_injective (congrArg Subtype.val h)
+  have hout (I : NonzeroHeckeIdeal F) (hI : I ∉ range P) : g I = 0 := by
+    have h : ¬ ∃ v : V, ∃ k : ℕ, 0 < k ∧ I.val = v.asIdeal ^ k := by
+      rintro ⟨v, _ | k, hk, he⟩
+      · exact hk.false
+      · exact hI ⟨(v, k), Subtype.ext he.symm⟩
+    simp [g, heckeIdealVonMangoldt, idealVonMangoldt, h]
+  have hg := (hP.hasSum_iff hout).mp hS.hasSum
+  have hfiber (n : ℕ) :
+      (∑' I : (N ⁻¹' ({n} : Set ℕ)), g I.val) =
+        heckeLogDerivCoefficient (ideleClassNormTwist χ 0) n * b n := by
+    let S := {I : Ideal (𝓞 F) // I ≠ ⊥ ∧ I.absNorm = n}
+    let e : (N ⁻¹' ({n} : Set ℕ) : Set (NonzeroHeckeIdeal F)) ≃ S :=
+      { toFun := fun I ↦ ⟨I.val.val, I.val.property,
+          show I.val.val.absNorm = n from I.property⟩
+        invFun := fun I ↦ ⟨⟨I.val, I.property.1⟩, I.property.2⟩
+        left_inv := fun _ ↦ rfl
+        right_inv := fun _ ↦ rfl }
+    let : Finite S := ((Ring.HasFiniteQuotients.finite_absNorm_eq (S := 𝓞 F) n).subset
+      (show {I : Ideal (𝓞 F) | I ≠ ⊥ ∧ I.absNorm = n} ⊆
+        {I : Ideal (𝓞 F) | I.absNorm = n} from fun _ h ↦ h.2)).to_subtype
+    rw [← e.symm.tsum_eq]
+    change (∑' I : S, heckeIdealVonMangoldt (ideleClassNormTwist χ 0) I.val *
+      b I.val.absNorm) = _
+    simp_rw [show ∀ I : S, I.val.absNorm = n from fun I ↦ I.property.2,
+      tsum_mul_right, tsum_eq_finsum (Set.toFinite _)]
+    rfl
+  exact (hg.tsum_fiberwise N).congr_fun (fun n ↦ (hfiber n).symm)
+
+/-- Group the absolutely convergent forward row by rational norms. -/
+private theorem heckeForwardEulerRow_hasSum_absNorm (χ : U) (G : ℝ → ℂ) (x : ℝ)
+    (hF : Summable (heckeForwardEulerRow χ G x)) :
+    HasSum (fun n ↦ heckeLogDerivCoefficient (ideleClassNormTwist χ 0) n *
+      G (Real.log n - x)) (∑' j, heckeForwardEulerRow χ G x j) := by
+  let b (n : ℕ) := G (Real.log n - x)
+  have hloc (j : V × ℕ) : heckeIdealVonMangoldt (ideleClassNormTwist χ 0)
+          (j.1.asIdeal ^ (j.2 + 1)) * b (j.1.asIdeal ^ (j.2 + 1)).absNorm =
+        heckeForwardEulerRow χ G x j := by
+    have hlog : Real.log ((j.1.asIdeal ^ (j.2 + 1)).absNorm : ℝ) = forwardPrimePowerLog j := by
+      rw [map_pow, Nat.cast_pow, Real.log_pow, forwardPrimePowerLog]
+    change heckeIdealVonMangoldt (ideleClassNormTwist χ 0) (j.1.asIdeal ^ (j.2 + 1)) *
+      G (Real.log ((j.1.asIdeal ^ (j.2 + 1)).absNorm : ℝ) - x) = _
+    rw [hlog, heckeForwardEulerRow]
+    split_ifs with hj
+    · rw [heckeIdealVonMangoldt_prime_pow _ _ hj j.2.succ_pos, mul_comm
+        ((ideleClassNormTwist χ 0).localValue j.1 ^ (j.2 + 1))]
+    · rw [heckeIdealVonMangoldt, heckeIdealValue_prime_pow _ _ j.2.succ_pos,
+        ite_eq_right hj, zero_mul, zero_mul]
+  have hb : Summable (fun j : V × ℕ ↦
+      heckeIdealVonMangoldt (ideleClassNormTwist χ 0) (j.1.asIdeal ^ (j.2 + 1)) *
+        b (j.1.asIdeal ^ (j.2 + 1)).absNorm) := hF.congr (fun j ↦ (hloc j).symm)
+  simpa only [hloc] using heckePrimePowerWeight_hasSum_absNorm χ b hb
+
+/-- Group the Jacobi forward row into the full rational-norm Hecke profile at exp(-x). -/
+private theorem heckeJacobiForwardEulerRow_hasSum_absNorm (χ : U) (x : ℝ)
+    (hF : Summable (heckeForwardEulerRow χ
+      (fun v ↦ fourSquareJacobiLocalizer (Real.exp v)) x)) :
+    HasSum (fun n ↦ heckeLogDerivCoefficient (ideleClassNormTwist χ 0) n *
+      fourSquareJacobiLocalizer (n * Real.exp (-x))) (∑' j, heckeForwardEulerRow χ
+        (fun v ↦ fourSquareJacobiLocalizer (Real.exp v)) x j) := by
+  refine (heckeForwardEulerRow_hasSum_absNorm χ _ x hF).congr_fun fun n ↦ ?_
+  by_cases hn : n = 0
+  · have hc : heckeLogDerivCoefficient (ideleClassNormTwist χ 0) 0 = 0 :=
+      norm_le_zero_iff.mp (by simpa using heckeLogDerivCoefficient_le_vonMangoldt χ 0)
+    simp [hn, hc]
+  · have hn' : 0 < (n : ℝ) := by exact_mod_cast Nat.pos_of_ne_zero hn
+    simp only [Real.exp_sub, Real.exp_log hn', Real.exp_neg, div_eq_mul_inv]
+
+
+
+end
+end RiemannMasullo.Isolated
+end
+
+section
+
+open Filter Function MeasureTheory Set Real NumberField
+open scoped NumberField.AdeleRing
+
+set_option maxHeartbeats 850000
+
+namespace RiemannMasullo.Isolated
+
+private theorem smallExp_digamma {a : ℂ} {t : ℝ} (ht : 0 ≤ t) (ht' : t ≤ 1) :
+    ‖Complex.exp (a * (t : ℂ)) - 1‖ ≤ ‖a‖ * Real.exp ‖a‖ * t := by
+  have h := Complex.norm_exp_sub_sum_le_norm_mul_exp (a * (t : ℂ)) 1
+  simp [Real.norm_of_nonneg ht, Complex.norm_real] at h
+  calc
+    _ ≤ ‖a‖ * t * Real.exp (‖a‖ * t) := h
+    _ ≤ ‖a‖ * t * Real.exp ‖a‖ := by
+      gcongr
+      exact mul_le_of_le_one_right (norm_nonneg _) ht'
+    _ = _ := by ring
+
+private theorem archSample_bound {G : ℝ → ℂ} {M L c x t : ℝ} {a : ℂ}
+    (hM : 0 ≤ M) (hG : ∀ v, ‖G v‖ ≤ M) (hLip : ∀ u v, ‖G u - G v‖ ≤ L * |u - v|)
+    (ha : a.re ≤ 0) (ht : 0 ≤ t) (ht' : t ≤ 1) :
+    ‖G (c * t - x) * Complex.exp (a * (t : ℂ)) - G (-x)‖ ≤
+      (L * |c| + M * (‖a‖ * Real.exp ‖a‖)) * t := by
+  have he : ‖Complex.exp (a * (t : ℂ))‖ ≤ 1 := by
+    rw [Complex.norm_exp, Real.exp_le_one_iff]
+    simpa [Complex.mul_re] using mul_nonpos_of_nonpos_of_nonneg ha ht
+  have h1 := hLip (c * t - x) (-x)
+  rw [show (c * t - x) - -x = c * t by ring, abs_mul, abs_of_nonneg ht] at h1
+  let E := Complex.exp (a * (t : ℂ))
+  rw [show G (c * t - x) * E - G (-x) =
+    (G (c * t - x) - G (-x)) * E + G (-x) * (E - 1) by ring]
+  calc
+    _ ≤ ‖(G (c * t - x) - G (-x)) * E‖ + ‖G (-x) * (E - 1)‖ := norm_add_le _ _
+    _ ≤ L * (|c| * t) + M * (‖a‖ * Real.exp ‖a‖ * t) := by
+      simp only [norm_mul]
+      exact add_le_add ((mul_le_of_le_one_right (norm_nonneg _) he).trans h1)
+        (mul_le_mul (hG _) (smallExp_digamma ht ht') (norm_nonneg _) hM)
+    _ = _ := by ring
+
+private theorem archIntegral_normAffine {G : ℝ → ℂ} (hG : Integrable G)
+    {c x : ℝ} (hc : c ≠ 0) :
+    Integrable (fun t : ℝ ↦ ‖G (c * t - x)‖) ∧
+      (∫ t : ℝ, ‖G (c * t - x)‖) = |c|⁻¹ * ∫ v : ℝ, ‖G v‖ := by
+  constructor
+  · have h : Integrable (fun z : ℝ ↦ ‖G (z - x)‖) := by
+      simpa only [sub_eq_add_neg] using hG.norm.comp_add_right (-x)
+    exact (integrable_comp_mul_left_iff (fun z : ℝ ↦ ‖G (z - x)‖) hc).mpr h
+  · simp_rw [sub_eq_add_neg]
+    rw [Measure.integral_comp_mul_left (fun v : ℝ ↦ ‖G (v + -x)‖) c,
+      integral_add_right_eq_self (μ := volume) (fun v : ℝ ↦ ‖G v‖) (-x),
+      abs_inv, smul_eq_mul]
+
+/-- The archimedean kernel of the real translated Jacobi profile is uniformly bounded in
+`L¹`. Local Lipschitz control cancels the apparent singularity at the origin. -/
+private theorem heckeArchimedeanDigammaKernel_centeredShift_bound
+    {k : ℝ} (hk : 0 < k) {zPlus zMinus : ℂ}
+    (hzp : k / 2 ≤ zPlus.re) (hzm : -(k / 2) ≤ zMinus.re)
+    (G : ℝ → ℂ) (hG : Continuous G) (hGi : Integrable G) {M L : ℝ}
+    (hM : 0 ≤ M) (hL : 0 ≤ L) (hBound : ∀ v, ‖G v‖ ≤ M)
+    (hLip : ∀ u v, ‖G u - G v‖ ≤ L * |u - v|) :
+    ∃ C : ℝ, ∀ x : ℝ,
+      let K := heckeArchimedeanDigammaKernel k zPlus zMinus
+        (fun v ↦ Complex.exp ((v : ℂ) / 2) * G (v - x))
+      IntegrableOn K (Ioi (0 : ℝ)) ∧ ‖∫ t in Ioi (0 : ℝ), K t‖ ≤ C := by
+  let ap : ℂ := (k : ℂ) / 2 - zPlus
+  let am : ℂ := -(k : ℂ) / 2 - zMinus
+  have hap : ap.re ≤ 0 := by
+    dsimp [ap]
+    rw [show ((k : ℂ) / 2) = ((k / 2 : ℝ) : ℂ) by push_cast; rfl, Complex.ofReal_re]
+    linarith
+  have ham : am.re ≤ 0 := by
+    dsimp [am]
+    rw [show (-(k : ℂ) / 2) = ((-k / 2 : ℝ) : ℂ) by push_cast; rfl,
+      Complex.ofReal_re]
+    linarith
+  let B := L * k + M * (‖ap‖ * Real.exp ‖ap‖) + (L * k + M * (‖am‖ * Real.exp ‖am‖))
+  let C₀ := k * (4 * M + 2 * B)
+  let d := 1 - Real.exp (-1)
+  have hd : 0 < d := sub_pos.mpr (Real.exp_lt_one_iff.mpr (by norm_num))
+  have hC₀ : 0 ≤ C₀ := by dsimp [C₀, B]; positivity
+  refine ⟨C₀ + 2 * k * M + (2 * k⁻¹ * (∫ v : ℝ, ‖G v‖)) * (k / d), ?_⟩
+  intro x
+  let K := heckeArchimedeanDigammaKernel k zPlus zMinus (fun v ↦ Complex.exp ((v : ℂ) / 2) * G (v - x))
+  let P (t : ℝ) := G (k * t - x) * Complex.exp (ap * (t : ℂ))
+  let Q (t : ℝ) := G (-k * t - x) * Complex.exp (am * (t : ℂ))
+  let q (t : ℝ) := (Ioc (0 : ℝ) 1).indicator (fun _ ↦ C₀) t +
+    2 * k * M * Real.exp (-t) + (‖G (k * t - x)‖ + ‖G (-k * t - x)‖) * (k / d)
+  have hK (t : ℝ) : K t = (k : ℂ) * (2 * (Real.exp (-t) : ℂ) * G (-x) / (t : ℂ) -
+      (P t + Q t) / (1 - (Real.exp (-t) : ℂ))) := by
+    have hpos : (Complex.exp (((k * t : ℝ) : ℂ) / 2) * G (k * t - x)) *
+        Complex.exp (-zPlus * (t : ℂ)) = P t := by
+      dsimp [P]
+      rw [mul_comm (Complex.exp _), mul_assoc, ← Complex.exp_add]
+      congr 2
+      push_cast
+      dsimp [ap]
+      ring
+    have hneg : (Complex.exp (((-(k * t) : ℝ) : ℂ) / 2) * G (-(k * t) - x)) *
+        Complex.exp (-zMinus * (t : ℂ)) = Q t := by
+      rw [show -(k * t) = -k * t by ring]
+      change Complex.exp (((-k * t : ℝ) : ℂ) / 2) * G (-k * t - x) *
+        Complex.exp (-zMinus * (t : ℂ)) = G (-k * t - x) * Complex.exp (am * (t : ℂ))
+      rw [mul_comm (Complex.exp _), mul_assoc, ← Complex.exp_add]
+      congr 2
+      change (((-k * t : ℝ) : ℂ) / 2) + -zMinus * (t : ℂ) =
+        (-(k : ℂ) / 2 - zMinus) * (t : ℂ)
+      push_cast
+      ring
+    simp only [K, heckeArchimedeanDigammaKernel, hpos, hneg,
+      Complex.ofReal_zero, zero_div, Complex.exp_zero, one_mul, zero_sub]
+  have hmajor {t : ℝ} (ht : 0 < t) : ‖K t‖ ≤ q t := by
+    let E := Real.exp (-t)
+    let ep := 1 - E
+    have hE : 0 < E := Real.exp_pos _
+    have he1 : E < 1 := Real.exp_lt_one_iff.mpr (by linarith)
+    have hep : 0 < ep := sub_pos.mpr he1
+    have htr : ‖(t : ℂ)‖ = t := by simp [Real.norm_of_nonneg ht.le]
+    have hden : ‖(1 : ℂ) - (E : ℂ)‖ = ep := by
+      rw [← Complex.ofReal_one, ← Complex.ofReal_sub, Complex.norm_real,
+        Real.norm_of_nonneg hep.le]
+    have hkC : ‖(k : ℂ)‖ = k := by simp [Real.norm_of_nonneg hk.le]
+    have heC : ‖(E : ℂ)‖ = E := by simp [Real.norm_of_nonneg hE.le]
+    have hpos : ‖P t‖ ≤ ‖G (k * t - x)‖ := by
+      rw [show ‖P t‖ = ‖G (k * t - x)‖ * ‖Complex.exp (ap * (t : ℂ))‖ by simp [P] ]
+      apply mul_le_of_le_one_right (norm_nonneg _)
+      rw [Complex.norm_exp, Real.exp_le_one_iff]
+      simpa [Complex.mul_re] using mul_nonpos_of_nonpos_of_nonneg hap ht.le
+    have hneg : ‖Q t‖ ≤ ‖G (-k * t - x)‖ := by
+      rw [show ‖Q t‖ = ‖G (-k * t - x)‖ * ‖Complex.exp (am * (t : ℂ))‖ by simp [Q] ]
+      apply mul_le_of_le_one_right (norm_nonneg _)
+      rw [Complex.norm_exp, Real.exp_le_one_iff]
+      simpa [Complex.mul_re] using mul_nonpos_of_nonpos_of_nonneg ham ht.le
+    by_cases hsmall : t ≤ 1
+    · have hte : ep ≤ t := by dsimp [ep, E]; linarith [Real.add_one_le_exp (-t)]
+      have hEt : E * t ≤ ep := by
+        have he : Real.exp t * E = 1 := by rw [← Real.exp_add]; simp
+        have h := mul_le_mul_of_nonneg_right (Real.add_one_le_exp t) hE.le
+        rw [he] at h
+        dsimp [ep]
+        nlinarith
+      have hratio : t / ep ≤ 1 + t := by
+        apply (div_le_iff₀ hep).mpr
+        dsimp [ep] at hEt ⊢
+        nlinarith
+      have habs : |E * (1 / t - 1 / ep)| ≤ 1 := by
+        rw [abs_mul, abs_of_pos hE]
+        have hr : -1 ≤ 1 / t - 1 / ep := by
+          have hr₀ := (div_le_iff₀ hep).mp hratio
+          field_simp [ht.ne', hep.ne']
+          nlinarith
+        have hr' : 1 / t - 1 / ep ≤ 0 := by
+          linarith [one_div_le_one_div_of_le hep hte]
+        exact (mul_le_of_le_one_right hE.le (abs_le.mpr ⟨hr, hr'.trans zero_le_one⟩)).trans he1.le
+      let a := E * (1 / t - 1 / ep)
+      let Δ := (P t - G (-x)) + (Q t - G (-x))
+      have hΔ : ‖Δ‖ ≤ B * t := by
+        have hp := archSample_bound (c := k) (x := x) hM hBound hLip hap ht.le hsmall
+        have hm := archSample_bound (c := -k) (x := x) hM hBound hLip ham ht.le hsmall
+        rw [abs_of_pos hk] at hp
+        rw [abs_neg, abs_of_pos hk] at hm
+        exact (norm_add_le _ _).trans ((add_le_add hp hm).trans_eq (by dsimp [B]; ring))
+      rw [hK, show 2 * (E : ℂ) * G (-x) / (t : ℂ) -
+          (P t + Q t) / (1 - (E : ℂ)) =
+          2 * ((a : ℂ) - 1) * G (-x) - Δ / (1 - (E : ℂ)) by
+        have hz : (1 : ℂ) - (E : ℂ) ≠ 0 := by
+          rw [← Complex.ofReal_one, ← Complex.ofReal_sub]
+          exact_mod_cast hep.ne'
+        dsimp [a, Δ, ep]
+        push_cast
+        have htz : (t : ℂ) ≠ 0 := by exact_mod_cast ht.ne'
+        field_simp [htz, hz]
+        ring]
+      have hΔ' : ‖Δ‖ / ep ≤ 2 * B := by
+        have hB : 0 ≤ B := by dsimp [B]; positivity
+        exact (div_le_div_of_nonneg_right hΔ hep.le).trans (by
+          rw [mul_div_assoc, mul_comm 2 B]
+          exact mul_le_mul_of_nonneg_left (hratio.trans (by linarith)) hB)
+      have ha' : ‖(a : ℂ) - 1‖ ≤ 2 := by
+        have ha : ‖(a : ℂ)‖ ≤ 1 := by
+          rw [Complex.norm_real, Real.norm_eq_abs]
+          exact habs
+        exact (norm_sub_le _ _).trans (by rw [norm_one]; linarith)
+      have hconst : ‖2 * ((a : ℂ) - 1) * G (-x)‖ ≤ 4 * M := by
+        rw [norm_mul, norm_mul]
+        norm_num
+        exact mul_le_mul (by linarith) (hBound _) (norm_nonneg _) (by norm_num)
+      have hinner : ‖2 * ((a : ℂ) - 1) * G (-x) - Δ / (1 - (E : ℂ))‖ ≤ 4 * M + 2 * B := by
+        refine (norm_sub_le _ _).trans ?_
+        rw [norm_div, hden]
+        exact add_le_add hconst hΔ'
+      rw [norm_mul, hkC]
+      calc
+        _ ≤ C₀ := mul_le_mul_of_nonneg_left hinner hk.le
+        _ ≤ q t := by
+          unfold q
+          rw [indicator_of_mem (show t ∈ Ioc (0 : ℝ) 1 from ⟨ht, hsmall⟩)]
+          exact (le_add_of_nonneg_right (by positivity)).trans (le_add_of_nonneg_right (by positivity))
+    · have hbig : 1 < t := lt_of_not_ge hsmall
+      have hdep : d ≤ ep := by
+        dsimp [ep, d, E]
+        gcongr
+      have hsum : 0 ≤ ‖G (k * t - x)‖ + ‖G (-k * t - x)‖ :=
+        add_nonneg (norm_nonneg _) (norm_nonneg _)
+      have hinner : ‖2 * (E : ℂ) * G (-x) / (t : ℂ) - (P t + Q t) / (1 - (E : ℂ))‖ ≤
+          2 * E * M + (‖G (k * t - x)‖ + ‖G (-k * t - x)‖) / d := by
+        refine (norm_sub_le _ _).trans ?_
+        rw [norm_div, norm_div, norm_mul, norm_mul, htr, hden, heC]
+        norm_num
+        exact add_le_add
+          ((div_le_self (by positivity) hbig.le).trans
+            (mul_le_mul_of_nonneg_left (hBound _) (by positivity)))
+          ((div_le_div_of_nonneg_right ((norm_add_le _ _).trans (add_le_add hpos hneg)) hep.le).trans
+            (by simpa only [neg_mul] using div_le_div_of_nonneg_left hsum hd hdep))
+      rw [hK, norm_mul, hkC]
+      refine (mul_le_mul_of_nonneg_left hinner hk.le).trans_eq ?_
+      unfold q
+      have ht' : t ∉ Ioc (0 : ℝ) 1 := fun ht' ↦ hsmall ht'.2
+      rw [indicator_of_notMem ht', zero_add]
+      dsimp [E]
+      ring
+  have hmeas : Measurable K := by
+    unfold K heckeArchimedeanDigammaKernel
+    fun_prop
+  have hq₀ : IntegrableOn ((Ioc (0 : ℝ) 1).indicator (fun _ ↦ C₀)) (Ioi (0 : ℝ)) := by
+    apply Integrable.integrableOn
+    exact (integrable_indicator_iff measurableSet_Ioc).mpr
+      (integrableOn_const (C := C₀) measure_Ioc_lt_top.ne)
+  have hq₁ : IntegrableOn (fun t : ℝ ↦ 2 * k * M * Real.exp (-t)) (Ioi (0 : ℝ)) :=
+    (integrableOn_exp_neg_Ioi 0).const_mul _
+  obtain ⟨hIp, hVp⟩ := archIntegral_normAffine (x := x) hGi hk.ne'
+  obtain ⟨hIm, hVm⟩ := archIntegral_normAffine (x := x) hGi (neg_ne_zero.mpr hk.ne')
+  have hIp' := hIp.integrableOn (s := Ioi (0 : ℝ))
+  have hIm' := hIm.integrableOn (s := Ioi (0 : ℝ))
+  have hq₂ := (hIp'.add hIm').mul_const (k / d)
+  have hq : IntegrableOn q (Ioi (0 : ℝ)) := (hq₀.add hq₁).add hq₂
+  have hma : ∀ᵐ t ∂(volume.restrict (Ioi (0 : ℝ))), ‖K t‖ ≤ q t :=
+    (ae_restrict_mem (μ := volume) measurableSet_Ioi).mono (fun _ ht ↦ hmajor ht)
+  refine ⟨hq.mono' hmeas.aestronglyMeasurable hma, (norm_integral_le_of_norm_le hq hma).trans ?_⟩
+  have hval0 : (∫ t in Ioi (0 : ℝ), (Ioc (0 : ℝ) 1).indicator (fun _ ↦ C₀) t) = C₀ := by
+    rw [integral_indicator measurableSet_Ioc, Measure.restrict_restrict measurableSet_Ioc,
+      inter_eq_left.mpr Ioc_subset_Ioi_self]
+    simp
+  have hval1 : (∫ t in Ioi (0 : ℝ), 2 * k * M * Real.exp (-t)) = 2 * k * M := by
+    rw [integral_const_mul, integral_exp_neg_Ioi]
+    simp
+  rw [show (∫ t in Ioi (0 : ℝ), q t) =
+    (∫ t in Ioi (0 : ℝ), (Ioc (0 : ℝ) 1).indicator (fun _ ↦ C₀) t) +
+    (∫ t in Ioi (0 : ℝ), 2 * k * M * Real.exp (-t)) +
+    (∫ t in Ioi (0 : ℝ), (‖G (k * t - x)‖ + ‖G (-k * t - x)‖) * (k / d)) by
+      exact (integral_add (hq₀.add hq₁) hq₂).trans
+        (congrArg (fun z : ℝ ↦ z + _) (integral_add hq₀ hq₁)),
+    hval0, hval1]
+  gcongr
+  rw [integral_mul_const, integral_add hIp' hIm']
+  gcongr
+  calc
+    _ ≤ (∫ t : ℝ, ‖G (k * t - x)‖) + (∫ t : ℝ, ‖G (-k * t - x)‖) := by
+      apply add_le_add
+      · exact integral_mono_measure Measure.restrict_le_self (ae_of_all _ fun _ ↦ norm_nonneg _) hIp
+      · exact integral_mono_measure Measure.restrict_le_self (ae_of_all _ fun _ ↦ norm_nonneg _) hIm
+    _ = _ := by rw [hVp, hVm, abs_neg, abs_of_pos hk]; ring
+
+
+
+section
+
+variable {F : Type*} [Field F] [NumberField F]
+local notation "U" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+
+/-- The archimedean contribution in the explicit formula for a translated centered profile. -/
+private noncomputable def jacobiArchTerm (χ : U) (w : InfinitePlace F) (f : ℝ → ℂ) : ℂ := by
+  classical
+  exact if hw : w.IsReal then
+    let p := (realHeckeCharacter_parameters χ w hw).exists.choose
+    (∫ t in Ioi (0 : ℝ), heckeArchimedeanDigammaKernel (1 / 2)
+      ((1 / 2 + p.1 + p.2.val) / 2) ((1 / 2 - p.1 + p.2.val) / 2) f t) -
+        (Real.log Real.pi : ℂ) * f 0
+  else
+    let p := (complexHeckeCharacter_parameters χ w
+      (InfinitePlace.not_isReal_iff_isComplex.mp hw)).exists.choose
+    (∫ t in Ioi (0 : ℝ), heckeArchimedeanDigammaKernel 1
+      (1 / 2 + p.1 + (p.2.natAbs : ℂ) / 2)
+      (1 / 2 - p.1 + (p.2.natAbs : ℂ) / 2) f t) -
+        2 * (Real.log (2 * Real.pi) : ℂ) * f 0
+
+/-- The full archimedean contribution stays uniformly bounded under translation of the
+centered profile. -/
+private theorem heckeExplicitFormula_archSum_centeredShift_bound (χ : U)
+    (G : ℝ → ℂ) (hG : Continuous G) (hGi : Integrable G) {M L : ℝ}
+    (hM : 0 ≤ M) (hL : 0 ≤ L) (hBound : ∀ v, ‖G v‖ ≤ M)
+    (hLip : ∀ u v, ‖G u - G v‖ ≤ L * |u - v|) :
+    ∃ C : ℝ, ∀ x : ℝ,
+      ‖∑ w : InfinitePlace F, jacobiArchTerm χ w
+        (fun v ↦ Complex.exp ((v : ℂ) / 2) * G (v - x))‖ ≤ C := by
+  classical
+  let f (x v : ℝ) := Complex.exp ((v : ℂ) / 2) * G (v - x)
+  have hf (x : ℝ) : f x 0 = G (-x) := by simp [f]
+  have hw (w : InfinitePlace F) : ∃ C : ℝ, ∀ x : ℝ, ‖jacobiArchTerm χ w (f x)‖ ≤ C := by
+    by_cases hw : w.IsReal
+    · let p := (realHeckeCharacter_parameters χ w hw).exists.choose
+      have hp : p.1.re = 0 := (realHeckeCharacter_parameters χ w hw).exists.choose_spec.1
+      have hpr : ((1 / 2 + p.1 + p.2.val) / 2 : ℂ).re = (1 / 2 + p.2.val) / 2 := by
+        rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num, Complex.div_ofReal_re]
+        norm_num [Complex.add_re, hp, Complex.div_ofReal_re]
+      have hmr : ((1 / 2 - p.1 + p.2.val) / 2 : ℂ).re = (1 / 2 + p.2.val) / 2 := by
+        rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num, Complex.div_ofReal_re]
+        norm_num [Complex.add_re, Complex.sub_re, hp, Complex.div_ofReal_re]
+      have hzp : (1 / 2 : ℝ) / 2 ≤ ((1 / 2 + p.1 + p.2.val) / 2 : ℂ).re := by
+        rw [hpr]
+        linarith [Nat.cast_nonneg (α := ℝ) p.2.val]
+      have hzm : -((1 / 2 : ℝ) / 2) ≤ ((1 / 2 - p.1 + p.2.val) / 2 : ℂ).re := by
+        rw [hmr]
+        linarith [Nat.cast_nonneg (α := ℝ) p.2.val]
+      obtain ⟨C, hC⟩ := heckeArchimedeanDigammaKernel_centeredShift_bound
+        (by norm_num) hzp hzm G hG hGi hM hL hBound hLip
+      refine ⟨C + ‖(Real.log Real.pi : ℂ)‖ * M, fun x ↦ ?_⟩
+      rw [jacobiArchTerm, dite_eq_left hw, hf]
+      exact (norm_sub_le _ _).trans (add_le_add (hC x).2 (by
+        rw [norm_mul]
+        exact mul_le_mul_of_nonneg_left (hBound _) (norm_nonneg _)))
+    · let wc := InfinitePlace.not_isReal_iff_isComplex.mp hw
+      let p := (complexHeckeCharacter_parameters χ w wc).exists.choose
+      have hp : p.1.re = 0 := (complexHeckeCharacter_parameters χ w wc).exists.choose_spec.1
+      have hzp : (1 : ℝ) / 2 ≤ (1 / 2 + p.1 + (p.2.natAbs : ℂ) / 2 : ℂ).re := by
+        rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num, Complex.add_re, Complex.div_ofReal_re]
+        norm_num [Complex.add_re, hp, Complex.div_ofReal_re]
+        linarith [abs_nonneg (p.2 : ℝ)]
+      have hzm : -((1 : ℝ) / 2) ≤ (1 / 2 - p.1 + (p.2.natAbs : ℂ) / 2 : ℂ).re := by
+        rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num, Complex.add_re, Complex.div_ofReal_re]
+        norm_num [Complex.sub_re, hp, Complex.div_ofReal_re]
+        linarith [abs_nonneg (p.2 : ℝ)]
+      obtain ⟨C, hC⟩ := heckeArchimedeanDigammaKernel_centeredShift_bound
+        zero_lt_one hzp hzm G hG hGi hM hL hBound hLip
+      refine ⟨C + ‖(2 : ℂ) * (Real.log (2 * Real.pi) : ℂ)‖ * M, fun x ↦ ?_⟩
+      rw [jacobiArchTerm, dite_eq_right hw, hf]
+      exact (norm_sub_le _ _).trans (add_le_add (hC x).2 (by
+        rw [norm_mul]
+        exact mul_le_mul_of_nonneg_left (hBound _) (norm_nonneg _)))
+  choose C hC using hw
+  refine ⟨∑ w, C w, fun x ↦ ?_⟩
+  exact (norm_sum_le _ _).trans (Finset.sum_le_sum (fun w _ ↦ hC w x))
+
+
+end
+
+end RiemannMasullo.Isolated
+end
+
+section
+
+open Complex MeasureTheory Set
+
+namespace RiemannMasullo.Isolated
+
+private theorem exp_abs_im_sub_le_two_norm_sin (w : ℂ) :
+    Real.exp |w.im| - Real.exp (-|w.im|) ≤ 2 * ‖Complex.sin w‖ := by
+  have he := congrArg (fun z : ℂ ↦ ‖z‖) (Complex.two_sin w)
+  simp only [norm_mul, Complex.norm_I, mul_one] at he
+  norm_num at he
+  rw [he]
+  by_cases hw : 0 ≤ w.im
+  · have h := norm_sub_norm_le (Complex.exp (-w * Complex.I)) (Complex.exp (w * Complex.I))
+    simpa [abs_of_nonneg hw, Complex.norm_exp, Complex.mul_re] using h
+  · have h := norm_sub_norm_le (Complex.exp (w * Complex.I)) (Complex.exp (-w * Complex.I))
+    rw [norm_sub_rev] at h
+    simpa [abs_of_neg (not_le.mp hw), Complex.norm_exp, Complex.mul_re] using h
+
+private theorem norm_inv_sin_le {w : ℂ} (hw : 1 ≤ |w.im|) :
+    ‖(Complex.sin w)⁻¹‖ ≤ 4 * Real.exp (-|w.im|) := by
+  have h₁ : Real.exp (-|w.im|) ≤ 1 := Real.exp_le_one_iff.mpr (by linarith)
+  have h₂ : 2 ≤ Real.exp |w.im| := by linarith [Real.add_one_le_exp |w.im|]
+  have hs : Real.exp |w.im| / 4 ≤ ‖Complex.sin w‖ := by
+    linarith [exp_abs_im_sub_le_two_norm_sin w]
+  rw [norm_inv, ← one_div, Real.exp_neg]
+  calc
+    _ ≤ 1 / (Real.exp |w.im| / 4) := one_div_le_one_div_of_le (by positivity) hs
+    _ = _ := by ring
+
+private theorem exists_norm_Gamma_sub_quarter_le {a b : ℝ} (ha : -1 ≤ a) (hb : b < 2) :
+    ∃ C > 0, ∀ s : ℂ, s.re ∈ Icc a b →
+      ‖Complex.Gamma (1 - s / 4)‖ ≤ C * Real.exp (-(Real.pi / 16) * |s.im|) := by
+  obtain ⟨Cg, hCg, hg⟩ :=
+    RiemannMasullo.exists_norm_inv_Gamma_le_half_exp_on_strip
+      (a / 4 + 1) (b / 4 + 1) (by linarith)
+  obtain ⟨M, hM⟩ := (isCompact_Icc (a := (1 / 2 : ℝ)) (b := 5 / 4)).exists_bound_of_continuousOn
+    (Real.differentiableOn_Gamma_Ioi.continuousOn.mono fun x hx ↦
+      show 0 < x from (by norm_num : (0 : ℝ) < 1 / 2).trans_le hx.1)
+  let C₁ := 4 * Real.pi * Cg * (1 + 32 / Real.pi) ^ 2
+  let C₂ := (1 + |M|) * Real.exp (Real.pi / 4)
+  have hC₁ : 0 < C₁ := by dsimp [C₁]; positivity
+  have hC₂ : 0 < C₂ := by dsimp [C₂]; positivity
+  refine ⟨max C₁ C₂, hC₁.trans_le (le_max_left _ _), fun s hs ↦ ?_⟩
+  let z : ℂ := s / 4
+  have hzr : z.re ∈ Icc (a / 4) (b / 4) := by
+    simpa only [z, Complex.div_ofNat_re, mem_Icc] using
+      And.intro (div_le_div_of_nonneg_right hs.1 (by norm_num : (0 : ℝ) ≤ 4))
+        (div_le_div_of_nonneg_right hs.2 (by norm_num : (0 : ℝ) ≤ 4))
+  have hzi : |z.im| = |s.im| / 4 := by simp [z, Complex.div_ofNat_im, abs_div]
+  by_cases ht : 4 ≤ |s.im|
+  · have hzim : z.im ≠ 0 := by
+      intro h
+      rw [h, abs_zero] at hzi
+      linarith
+    have hzne : z ≠ 0 := fun h ↦ hzim (by simp [h])
+    have hΓne : Complex.Gamma z ≠ 0 := by
+      apply Complex.Gamma_ne_zero
+      intro n hn
+      exact hzim (by simp [hn])
+    have hΓ : ‖(Complex.Gamma z)⁻¹‖ ≤ Cg * (1 + |z.im|) ^ 2 *
+        Real.exp (Real.pi * |z.im| / 2) := by
+      have hZ : (z + 1).re ∈ Icc (a / 4 + 1) (b / 4 + 1) := by
+        simp only [Complex.add_re, Complex.one_re]
+        exact ⟨by linarith [hzr.1], by linarith [hzr.2]⟩
+      have hR : |z.re| ≤ (1 : ℝ) := abs_le.mpr
+        ⟨by linarith [hzr.1], by linarith [hzr.2]⟩
+      have hnz : ‖z‖ ≤ 1 + |z.im| := (Complex.norm_le_abs_re_add_abs_im z).trans
+        (add_le_add hR le_rfl)
+      have hId : (Complex.Gamma z)⁻¹ = z * (Complex.Gamma (z + 1))⁻¹ := by
+        rw [Complex.Gamma_add_one z hzne, mul_inv, ← mul_assoc,
+          mul_inv_cancel₀ hzne, one_mul]
+      rw [hId, norm_mul]
+      calc
+        _ ≤ (1 + |z.im|) * (Cg * (1 + |z.im|) *
+            Real.exp (Real.pi * |z.im| / 2)) := by
+          refine mul_le_mul hnz ?_ (norm_nonneg _) (by positivity)
+          simpa using hg (z + 1) hZ
+        _ = _ := by ring
+    have hw : 1 ≤ |((Real.pi : ℂ) * z).im| := by
+      rw [Complex.im_ofReal_mul, abs_mul, abs_of_pos Real.pi_pos, hzi]
+      have := mul_le_mul_of_nonneg_left (show 1 ≤ |s.im| / 4 by linarith) Real.pi_pos.le
+      linarith [Real.pi_gt_three]
+    have he : Complex.Gamma (1 - z) =
+        ((Real.pi : ℂ) / Complex.sin ((Real.pi : ℂ) * z)) * (Complex.Gamma z)⁻¹ := by
+      rw [← Complex.Gamma_mul_Gamma_one_sub, mul_comm (Complex.Gamma z),
+        mul_inv_cancel_right₀ hΓne]
+    have hsine := norm_inv_sin_le hw
+    rw [Complex.im_ofReal_mul, abs_mul, abs_of_pos Real.pi_pos] at hsine
+    have hbnd : ‖Complex.Gamma (1 - z)‖ ≤
+        4 * Real.pi * Cg * (1 + |z.im|) ^ 2 * Real.exp (-(Real.pi * |z.im| / 2)) := by
+      rw [he, div_eq_mul_inv, norm_mul, norm_mul, Complex.norm_real,
+        Real.norm_of_nonneg Real.pi_pos.le]
+      calc
+        _ ≤ Real.pi * (4 * Real.exp (-(Real.pi * |z.im|))) *
+            (Cg * (1 + |z.im|) ^ 2 * Real.exp (Real.pi * |z.im| / 2)) := by
+          gcongr
+        _ = _ := by
+          rw [show -(Real.pi * |z.im| / 2) =
+            -(Real.pi * |z.im|) + Real.pi * |z.im| / 2 by ring, Real.exp_add]
+          ring
+    have hp : (1 + |z.im|) ≤ (1 + 32 / Real.pi) *
+        Real.exp (Real.pi / 32 * |s.im|) := by
+      have hx : 0 ≤ Real.pi / 32 * |s.im| := by positivity
+      have hxp := Real.add_one_le_exp (Real.pi / 32 * |s.im|)
+      have hx' : |s.im| ≤ (32 / Real.pi) * Real.exp (Real.pi / 32 * |s.im|) := by
+        rw [div_mul_eq_mul_div]
+        apply (le_div_iff₀ Real.pi_pos).2
+        nlinarith only [hxp]
+      have hone : 1 ≤ Real.exp (Real.pi / 32 * |s.im|) := Real.one_le_exp hx
+      rw [hzi]
+      nlinarith only [hx', hone, abs_nonneg s.im]
+    calc
+      _ = ‖Complex.Gamma (1 - z)‖ := rfl
+      _ ≤ _ := hbnd
+      _ ≤ C₁ * Real.exp (-(Real.pi / 16) * |s.im|) := by
+        rw [hzi]
+        calc
+          _ ≤ 4 * Real.pi * Cg * (((1 + 32 / Real.pi) *
+            Real.exp (Real.pi / 32 * |s.im|)) ^ 2) *
+              Real.exp (-(Real.pi * (|s.im| / 4) / 2)) := by
+            gcongr
+            simpa only [hzi] using hp
+          _ = _ := by
+            dsimp [C₁]
+            rw [mul_pow, ← Real.exp_nat_mul,
+              show -(Real.pi / 16) * |s.im| = (2 : ℝ) * (Real.pi / 32 * |s.im|) +
+                -(Real.pi * (|s.im| / 4) / 2) by ring, Real.exp_add]
+            norm_num
+            ring
+      _ ≤ _ := mul_le_mul_of_nonneg_right (le_max_left _ _) (by positivity)
+  · have hr' : (1 - z).re ∈ Icc (1 / 2 : ℝ) (5 / 4) := by
+      simp only [Complex.sub_re, Complex.one_re]
+      exact ⟨by linarith [hzr.2], by linarith [hzr.1]⟩
+    have hsmall : ‖Complex.Gamma (1 - z)‖ ≤ 1 + |M| :=
+      (RiemannMasullo.norm_Gamma_le_real_Gamma (by linarith [hr'.1])).trans
+        ((le_abs_self _).trans ((hM _ hr').trans (by linarith [le_abs_self M])))
+    have hexp : 1 ≤ Real.exp (Real.pi / 4) * Real.exp (-(Real.pi / 16) * |s.im|) := by
+      rw [← Real.exp_add]
+      apply Real.one_le_exp
+      nlinarith [not_le.mp ht, Real.pi_pos]
+    calc
+      _ = ‖Complex.Gamma (1 - z)‖ := rfl
+      _ ≤ 1 + |M| := hsmall
+      _ ≤ C₂ * Real.exp (-(Real.pi / 16) * |s.im|) := by
+        dsimp [C₂]
+        rw [mul_assoc]
+        exact le_mul_of_one_le_right (by positivity) hexp
+      _ ≤ _ := mul_le_mul_of_nonneg_right (le_max_right _ _) (by positivity)
+
+private theorem exists_norm_riemannZeta_le {m : ℝ} (hm : 1 < m) :
+    ∃ C > 0, ∀ w : ℂ, m ≤ w.re → ‖riemannZeta w‖ ≤ C := by
+  let B (n : ℕ) := ((n : ℝ) + 1) ^ (-m)
+  have hB : Summable B := by
+    simpa [B, Function.comp_def, Nat.cast_succ] using
+      ((Real.summable_nat_rpow.mpr (by linarith : -m < -1)).comp_injective Nat.succ_injective)
+  refine ⟨1 + ∑' n, B n, by
+    exact add_pos_of_pos_of_nonneg zero_lt_one (tsum_nonneg fun n ↦ by dsimp [B]; positivity),
+    fun w hw ↦ ?_⟩
+  let f (n : ℕ) := 1 / (((n : ℂ) + 1) ^ w)
+  have hf (n : ℕ) : ‖f n‖ ≤ B n := by
+    have hn : 0 < (n : ℝ) + 1 := by positivity
+    have he : (n : ℂ) + 1 = ((n : ℝ) + 1 : ℝ) := by push_cast; rfl
+    dsimp only [f]
+    rw [he, one_div, ← Complex.cpow_neg, Complex.norm_cpow_eq_rpow_re_of_pos hn,
+      Complex.neg_re]
+    exact Real.rpow_le_rpow_of_exponent_le
+      (le_add_of_nonneg_left (Nat.cast_nonneg n)) (neg_le_neg hw)
+  have hs : Summable (fun n ↦ ‖f n‖) :=
+    Summable.of_nonneg_of_le (fun n ↦ norm_nonneg _) hf hB
+  rw [zeta_eq_tsum_one_div_nat_add_one_cpow (hm.trans_le hw)]
+  change ‖∑' n, f n‖ ≤ _
+  exact ((norm_tsum_le_tsum_norm hs).trans (hs.tsum_le_tsum hf hB)).trans
+    (le_add_of_nonneg_left zero_le_one)
+
+private theorem norm_const_cpow_le {x u : ℝ} {z : ℂ} (hx : 1 ≤ x) (hz : z.re ≤ u) :
+    ‖(x : ℂ) ^ z‖ ≤ x ^ u := by
+  rw [Complex.norm_cpow_eq_rpow_re_of_pos (zero_lt_one.trans_le hx)]
+  exact Real.rpow_le_rpow_of_exponent_le hx hz
+
+/-- The direct Jacobi Mellin factor decays uniformly exponentially on compact strips. -/
+private theorem exists_norm_fourSquareJacobiMellinFactor_le_exp_closed {a b : ℝ} (ha : -1 ≤ a) (hb : b < 2) :
+    ∃ C > 0, ∀ s : ℂ, s.re ∈ Icc a b →
+      ‖fourSquareJacobiMellinFactor s‖ ≤ C * Real.exp (-(Real.pi / 16) * |s.im|) := by
+  obtain ⟨Cg, hCg, hg⟩ := exists_norm_Gamma_sub_quarter_le ha hb
+  obtain ⟨Cz, hCz, hz⟩ := exists_norm_riemannZeta_le (by linarith : 1 < 2 - b / 2)
+  let D := ‖(1 / (8 * (Real.pi : ℂ)))‖
+  refine ⟨(1 + D) * 20 * Cz * Cg, by positivity, fun s hs ↦ ?_⟩
+  have hζ := hz (2 - s / 2) (by
+    norm_num [Complex.sub_re, Complex.div_ofNat_re]
+    linarith [hs.2])
+  have h₄ : ‖(4 : ℂ) ^ (1 - s / 4)‖ ≤ 16 := by
+    calc
+      _ ≤ (4 : ℝ) ^ (2 : ℝ) :=
+        norm_const_cpow_le (x := 4) (u := 2) (z := 1 - s / 4) (by norm_num)
+          (by simp only [Complex.sub_re, Complex.one_re, Complex.div_ofNat_re]; linarith [hs.1, ha])
+      _ = _ := by norm_num [Real.rpow_two]
+  have h₁ : ‖(4 : ℂ) ^ (s / 4 - 1)‖ ≤ 1 := by
+    simpa using norm_const_cpow_le (x := 4) (u := 0) (z := s / 4 - 1) (by norm_num)
+      (by simp only [Complex.sub_re, Complex.one_re, Complex.div_ofNat_re]; linarith [hs.2])
+  have hfactor : ‖(4 : ℂ) ^ (1 - s / 4) - 4 * (4 : ℂ) ^ (s / 4 - 1)‖ ≤ 20 := by
+    refine (norm_sub_le _ _).trans ?_
+    rw [norm_mul]
+    norm_num
+    linarith
+  rw [fourSquareJacobiMellinFactor, norm_mul, norm_mul, norm_mul]
+  calc
+    _ ≤ (1 + D) * 20 * Cz * (Cg * Real.exp (-(Real.pi / 16) * |s.im|)) := by
+      gcongr
+      · exact le_add_of_nonneg_left zero_le_one
+      · exact hg s hs
+    _ = _ := by ring
+
+/-- The localized Jacobi Mellin transform has the same exponential vertical decay. -/
+private theorem exists_norm_mellin_fourSquareJacobiLocalizer_le_exp_closed {a b : ℝ} (ha : -1 ≤ a) (hb : b < 2) :
+    ∃ C > 0, ∀ s : ℂ, s.re ∈ Icc a b →
+      ‖mellin fourSquareJacobiLocalizer s‖ ≤ C * Real.exp (-(Real.pi / 16) * |s.im|) := by
+  obtain ⟨C, hC, h⟩ := exists_norm_fourSquareJacobiMellinFactor_le_exp_closed ha hb
+  refine ⟨2 * C, by positivity, fun s hs ↦ ?_⟩
+  have h₁ : ‖(2 : ℂ) ^ (s - 4)‖ ≤ 1 := by
+    simpa using norm_const_cpow_le (x := 2) (u := 0) (z := s - 4) (by norm_num)
+      (by norm_num [Complex.sub_re]; linarith [hs.2])
+  have h₂ : ‖1 - (2 : ℂ) ^ (s - 4)‖ ≤ 2 := by
+    refine (norm_sub_le _ _).trans ?_
+    rw [norm_one]
+    linarith
+  rw [(hasMellin_fourSquareJacobiLocalizer (hs.2.trans_lt hb)).2, norm_mul]
+  exact (mul_le_mul h₂ (h s hs) (norm_nonneg _) (by norm_num)).trans_eq (by ring)
+
+end RiemannMasullo.Isolated
+
+end
+
+section
+
+open Complex MeasureTheory NumberField Set
+
+namespace RiemannMasullo.Isolated
+
+private theorem sq_suppressed_by_exp {d : ℝ} (hd : 0 < d) {x : ℝ} (hx : 0 ≤ x) :
+    Real.exp (-(2 * d) * x) ≤ (1 + 1 / d) ^ 2 / (1 + x) ^ 2 := by
+  have hAdd := Real.add_one_le_exp (d * x)
+  have hEx : 1 ≤ Real.exp (d * x) := Real.one_le_exp (mul_nonneg hd.le hx)
+  have hX : x ≤ (1 / d) * Real.exp (d * x) := by
+    rw [div_mul_eq_mul_div, one_mul]
+    exact (le_div_iff₀ hd).2 (by linarith)
+  have h := add_le_add hEx hX
+  have h' : (1 + x) ≤ (1 + 1 / d) * Real.exp (d * x) := by linarith
+  apply (le_div_iff₀ (by positivity : 0 < (1 + x) ^ 2)).2
+  calc
+    _ ≤ Real.exp (-(2 * d) * x) * ((1 + 1 / d) * Real.exp (d * x)) ^ 2 :=
+      mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) h' 2) (by positivity)
+    _ = _ := by
+      rw [mul_pow, ← Real.exp_nat_mul]
+      have he : Real.exp (-(2 * d) * x) * Real.exp (↑(2 : ℕ) * (d * x)) = 1 := by
+        rw [← Real.exp_add, show -(2 * d) * x + ↑(2 : ℕ) * (d * x) = 0 by push_cast; ring,
+          Real.exp_zero]
+      linear_combination (1 + 1 / d) ^ 2 * he
+
+variable {F : Type*} [Field F] [NumberField F]
+local notation "U𝔽" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+
+/-- The exponentially weighted Jacobi residues are summable on the whole closed zero strip. -/
+private theorem summable_expWeighted_jacobiZeros (χ : U𝔽)
+    (hM : ∃ C > 0, ∀ s : ℂ, s.re ∈ Icc (0 : ℝ) 1 →
+      ‖mellin fourSquareJacobiLocalizer s‖ ≤ C * Real.exp (-(Real.pi / 16) * |s.im|)) :
+    Summable (fun s : {s : ℂ //
+        0 < MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ s} ↦
+      (MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ s.val : ℝ) *
+        ‖mellin fourSquareJacobiLocalizer s.val‖ * Real.exp ((Real.pi / 32) * |s.val.im|)) := by
+  obtain ⟨C, hC, h⟩ := hM
+  let d : ℝ := Real.pi / 64
+  have hd : 0 < d := by dsimp [d]; positivity
+  have hs := (explicitFormulaCompletedHeckeL_summable_divisor_div_sq χ).mul_left
+    (C * (1 + 1 / d) ^ 2)
+  refine Summable.of_nonneg_of_le ?_ ?_ hs
+  · intro s
+    have hpos : 0 ≤ (MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ s.val : ℝ) :=
+      by exact_mod_cast (le_of_lt s.property)
+    positivity
+  · intro s
+    let n : ℝ := MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ s.val
+    let x := |s.val.im|
+    have hn : 0 ≤ n := by dsimp [n]; exact_mod_cast (le_of_lt s.property)
+    have hx : 0 ≤ x := abs_nonneg _
+    have hm := h s.val (explicitFormulaCompletedHeckeL_zero_re_mem χ s.property)
+    change n * ‖mellin fourSquareJacobiLocalizer s.val‖ * Real.exp ((Real.pi / 32) * x) ≤
+      (C * (1 + 1 / d) ^ 2) * (n / (1 + x) ^ 2)
+    calc
+      _ ≤ n * (C * Real.exp (-(Real.pi / 16) * x)) * Real.exp ((Real.pi / 32) * x) := by
+        gcongr
+      _ = n * C * Real.exp (-(2 * d) * x) := by
+        rw [mul_left_comm n C, ← mul_assoc, mul_assoc (C * n), ← Real.exp_add]
+        dsimp only [d]
+        rw [show -(Real.pi / 16) * x + Real.pi / 32 * x = -(2 * (Real.pi / 64)) * x by ring]
+        ring
+      _ ≤ n * C * ((1 + 1 / d) ^ 2 / (1 + x) ^ 2) :=
+        mul_le_mul_of_nonneg_left (sq_suppressed_by_exp hd hx) (by positivity)
+      _ = _ := by ring
+
+/-- The arithmetic Jacobi spectral sum grows at the chosen bound for the real parts of zeros. -/
+private theorem jacobiSpectralTubeBound (χ : U𝔽) {B : ℝ}
+    (hB : ∀ s : ℂ, 0 < MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ s →
+      s.re ≤ B)
+    (hM : ∃ C > 0, ∀ s : ℂ, s.re ∈ Icc (0 : ℝ) 1 →
+      ‖mellin fourSquareJacobiLocalizer s‖ ≤ C * Real.exp (-(Real.pi / 16) * |s.im|)) :
+    ∃ C > 0, ∀ w : ℂ, 0 ≤ w.re → |w.im| ≤ Real.pi / 32 →
+      let g := fun s : {s : ℂ //
+            0 < MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ s} ↦
+          (MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ s.val : ℂ) *
+            mellin fourSquareJacobiLocalizer s.val * Complex.exp (s.val * w)
+      Summable (fun s ↦ ‖g s‖) ∧ ‖∑' s, g s‖ ≤ C * Real.exp (B * w.re) := by
+  let Z := {s : ℂ // 0 < MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ s}
+  let n (s : Z) := (MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ s.val : ℝ)
+  let M (s : Z) := mellin fourSquareJacobiLocalizer s.val
+  let A (s : Z) := n s * ‖M s‖ * Real.exp ((Real.pi / 32) * |s.val.im|)
+  have hs : Summable A := summable_expWeighted_jacobiZeros χ hM
+  have hn (s : Z) : 0 ≤ n s := by dsimp [n]; exact_mod_cast (le_of_lt s.property)
+  have hA (s : Z) : 0 ≤ A s := by dsimp [A]; positivity [hn s]
+  refine ⟨1 + ∑' s, A s, add_pos_of_pos_of_nonneg zero_lt_one (tsum_nonneg hA),
+    fun w hw hwi ↦ ?_⟩
+  let g (s : Z) := (n s : ℂ) * M s * Complex.exp (s.val * w)
+  have hdom (s : Z) : ‖g s‖ ≤ Real.exp (B * w.re) * A s := by
+    have hβ : s.val.re * w.re ≤ B * w.re :=
+      mul_le_mul_of_nonneg_right (hB s.val s.property) hw
+    have hIm : -(s.val.im * w.im) ≤ |s.val.im| * (Real.pi / 32) :=
+      (neg_le_abs _).trans (by rw [abs_mul]; gcongr)
+    have he : (s.val * w).re ≤ B * w.re + (Real.pi / 32) * |s.val.im| := by
+      rw [Complex.mul_re]
+      linarith
+    dsimp only [g, A]
+    rw [norm_mul, norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg (hn s), Complex.norm_exp]
+    calc
+      _ ≤ n s * ‖M s‖ * Real.exp (B * w.re + (Real.pi / 32) * |s.val.im|) :=
+        mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr he) (by positivity [hn s])
+      _ = _ := by rw [Real.exp_add]; ring
+  have hgs : Summable (fun s ↦ ‖g s‖) :=
+    Summable.of_nonneg_of_le (fun _ ↦ norm_nonneg _) hdom (hs.mul_left _)
+  change Summable (fun s ↦ ‖g s‖) ∧ ‖∑' s, g s‖ ≤ (1 + ∑' s, A s) * Real.exp (B * w.re)
+  refine ⟨hgs, (norm_tsum_le_tsum_norm hgs).trans ?_⟩
+  calc
+    _ ≤ ∑' s, Real.exp (B * w.re) * A s := hgs.tsum_le_tsum hdom (hs.mul_left _)
+    _ ≤ _ := by
+      rw [tsum_mul_left, mul_comm (Real.exp _) ]
+      exact mul_le_mul_of_nonneg_right (le_add_of_nonneg_left zero_le_one) (by positivity)
+
+end RiemannMasullo.Isolated
+
+end
+
+section
+
+open Classical Complex Filter Function MeasureTheory NumberField Set
+open scoped NNReal
+
+namespace RiemannMasullo.Isolated
+
+variable {F : Type*} [Field F] [NumberField F]
+local notation "C" => IdeleClassGroup (𝓞 F) F
+local notation "U" => PontryaginDual C
+local notation "D(" χ ")" => MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ
+
+/-- The signed Hecke divisor decomposes as the sum over its positive support and the
+explicit poles at zero and one. The kernel may be any summable profile on the zeros. -/
+private theorem tsum_normalizedHeckeDivisor_splitPositive
+    (τ : ℝ≥0ˣ →ₜ* C) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U) (hχ : ∀ t, χ (τ t) = 1) (V : ℂ → ℂ)
+    (hV : Summable (fun z : {z : ℂ // 0 < D(χ) z} ↦ (D(χ) z.val : ℂ) * V z)) :
+    (∑' z : ℂ, (D(χ) z : ℂ) * V z) =
+      (∑' z : {z : ℂ // 0 < D(χ) z}, (D(χ) z.val : ℂ) * V z) -
+        (if χ = 1 then V 0 + V 1 else 0) := by
+  let Z := {z : ℂ | 0 < D(χ) z}
+  let q (z : ℂ) := (Z.indicator (fun w : ℂ ↦ (D(χ) w : ℂ) * V w)) z
+  let p₀ (z : ℂ) := if z = 0 then V 0 else 0
+  let p₁ (z : ℂ) := if z = 1 then V 1 else 0
+  let p (z : ℂ) := if χ = 1 then p₀ z + p₁ z else 0
+  have hq : Summable q := (summable_subtype_iff_indicator (s := Z)).mp hV
+  have hp₀ : Summable p₀ := (hasSum_ite_eq 0 (V 0)).summable
+  have hp₁ : Summable p₁ := (hasSum_ite_eq 1 (V 1)).summable
+  have hp : Summable p := by
+    by_cases h : χ = 1
+    · simpa only [p, ite_eq_left h, Pi.add_apply] using hp₀.add hp₁
+    · simp [p, h]
+  have hpsum : (∑' z : ℂ, p z) = if χ = 1 then V 0 + V 1 else 0 := by
+    by_cases h : χ = 1
+    · rw [show p = (fun z ↦ p₀ z + p₁ z) by funext z; simp [p, h], hp₀.tsum_add hp₁]
+      simp only [p₀, p₁, tsum_ite_eq, ite_eq_left h]
+    · simp [p, h]
+  have hpsing (z : ℂ) : p z = if χ = 1 ∧ (z = 0 ∨ z = 1) then V z else 0 := by
+    by_cases h : χ = 1
+    · by_cases h₀ : z = 0
+      · simp [p, p₀, p₁, h, h₀]
+      · by_cases h₁ : z = 1 <;> simp [p, p₀, p₁, h, h₀, h₁]
+    · simp [p, h]
+  have hqpos (z : ℂ) : q z = ((max (D(χ) z) (0 : ℤ) : ℤ) : ℂ) * V z := by
+    change Z.indicator (fun w : ℂ ↦ (D(χ) w : ℂ) * V w) z = _
+    by_cases hz : 0 < D(χ) z
+    · rw [indicator_of_mem (show z ∈ Z from hz), max_eq_left hz.le]
+    · rw [indicator_of_notMem (show z ∉ Z from hz), max_eq_right (le_of_not_gt hz), Int.cast_zero, zero_mul]
+  have hsplit (z : ℂ) : (D(χ) z : ℂ) * V z = q z - p z := by
+    have hc := congrArg (fun x : ℤ ↦ (x : ℂ)) (normalizedHeckeDivisor_eq_pos_sub_principal τ hτ χ hχ z)
+    rw [Int.cast_sub] at hc
+    rw [hc, sub_mul, hqpos, hpsing]
+    split_ifs with h <;> simp [h]
+  have hqsum : (∑' z : ℂ, q z) = ∑' z : Z, (D(χ) z.val : ℂ) * V z :=
+    (tsum_subtype Z (fun w : ℂ ↦ (D(χ) w : ℂ) * V w)).symm
+  calc
+    (∑' z : ℂ, (D(χ) z : ℂ) * V z) = ∑' z : ℂ, (q z - p z) := tsum_congr hsplit
+    _ = _ := by
+      rw [hq.tsum_sub hp, hqsum, hpsum]
+      rfl
+
+
+end RiemannMasullo.Isolated
+end
+
+open Classical Filter Function MeasureTheory NumberField Set
+open scoped NNReal NumberField.AdeleRing SchwartzMap Topology
+namespace RiemannMasullo.Isolated
+section
+variable {F : Type*} [Field F] [NumberField F]
+local notation "C" => IdeleClassGroup (𝓞 F) F
+local notation "U" => PontryaginDual C
+local notation "D(" χ ")" => MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ
+local notation "J" => fourSquareJacobiLocalizer
+local notation "G" => (fun v : ℝ ↦ J (Real.exp v))
+local notation "f(" x ")" => (fun v : ℝ ↦ Complex.exp ((v : ℂ) / 2) * G (v - x))
+local notation "M" => mellin fourSquareJacobiLocalizer
+
+/-- The absolutely convergent Jacobi sum over positive completed-Hecke zeros. -/
+private noncomputable def jacobiExplicitZeroSeries (χ : U) (x : ℂ) : ℂ :=
+  ∑' z : {z : ℂ // 0 < D(χ) z}, (D(χ) z.val : ℂ) * M z.val * Complex.exp (z.val * x)
+
+/-- Applying the checked Hecke explicit formula to the Jacobi window gives the centered
+full prime-power profile, with both principal poles and both Euler directions accounted for. -/
+private theorem jacobiExplicitFormula_fullNorms
+    (τ : ℝ≥0ˣ →ₜ* C) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U) (hχ : ∀ t, χ (τ t) = 1) (x : ℝ) (hx : 0 ≤ x) :
+    (∑' n : ℕ, heckeLogDerivCoefficient (ideleClassNormTwist χ 0) n * J (n * Real.exp (-x))) -
+      (if χ = 1 then M 1 * Complex.exp x else 0) =
+        -jacobiExplicitZeroSeries χ x + (if χ = 1 then M 0 else 0) -
+        (∑' j, heckeReflectedEulerRow χ G x j) +
+        (heckeLogDiscriminantConductor χ : ℂ) * G (-x) +
+        ∑ w : InfinitePlace F, jacobiArchTerm χ w f(x) := by
+  obtain ⟨ft, hft, hfit, hMel⟩ := exists_jacobiSchwartzReal x
+  have hMel' (s : ℂ) : mellin (fun t ↦ ft (Real.log t)) (s - 1 / 2) =
+      M s * Complex.exp (s * (x : ℂ)) := (hMel s).trans (mul_comm _ _)
+  have hfit' : ∀ t : ℝ, ft t = f(x) t := hfit
+  have hF0 : ft 0 = G (-x) := by rw [hfit']; simp
+  obtain ⟨hF, hAgree⟩ := explicitFormulaCompletedHeckeL_spec χ
+  have hFormula := hasSum_heckeExplicitFormula χ ft hft _ hF hAgree
+  have hArch : (∑ w : InfinitePlace F, jacobiArchTerm χ w ft) =
+      ∑ w : InfinitePlace F, jacobiArchTerm χ w f(x) :=
+    congrArg (fun h : ℝ → ℂ ↦ ∑ w : InfinitePlace F, jacobiArchTerm χ w h) (funext hfit')
+  obtain ⟨CR, hCR, hR⟩ := heckeJacobiReflectedEulerRow_bound χ
+  have hPS := heckeExplicitPrimeSum_centeredShift χ G x ft hft hfit' (hR x hx).1
+  have hN := heckeJacobiForwardEulerRow_hasSum_absNorm χ x hPS.1.of_norm
+  have hzeroRe (z : ℂ) (hz : 0 < D(χ) z) : z.re ≤ (1 : ℝ) :=
+    (explicitFormulaCompletedHeckeL_zero_re_mem χ hz).2
+  obtain ⟨C₀, hC₀, hz⟩ := jacobiSpectralTubeBound χ hzeroRe
+    (exists_norm_mellin_fourSquareJacobiLocalizer_le_exp_closed (by norm_num : (-1 : ℝ) ≤ 0)
+      (by norm_num : (1 : ℝ) < 2))
+  have hzsum := (hz (x : ℂ) (by simpa using hx) (by simp; positivity)).1.of_norm
+  have hsplit := tsum_normalizedHeckeDivisor_splitPositive τ hτ χ hχ
+    (fun z : ℂ ↦ M z * Complex.exp (z * (x : ℂ))) (by simpa only [mul_assoc] using hzsum)
+  let Arch₀ := ∑ w : InfinitePlace F, jacobiArchTerm χ w ft
+  change HasSum _ (_ - _ + Arch₀) at hFormula
+  simp_rw [hMel'] at hFormula
+  have hPSeq := hPS.2
+  simp only [forwardPrimePowerLog] at hPSeq
+  rw [hFormula.tsum_eq, hPSeq, ← hN.tsum_eq] at hsplit
+  rw [show Arch₀ = ∑ w : InfinitePlace F, jacobiArchTerm χ w f(x) from hArch, hF0] at hsplit
+  rw [jacobiExplicitZeroSeries]
+  simp only [zero_mul, Complex.exp_zero, mul_one, one_mul, ← mul_assoc] at hsplit
+  by_cases hp : χ = 1 <;> simp only [hp, ite_true, ite_false] at hsplit ⊢ <;> linear_combination -hsplit
+
+/-- The unweighted real Jacobi log profile is a Schwartz function. -/
+private theorem exists_unweighted_jacobiSchwartzReal :
+    ∃ f : 𝓢(ℝ, ℂ), ∀ x : ℝ, f x = G x := by
+  have hη : 0 < Real.pi / 8 := div_pos Real.pi_pos (by norm_num)
+  have hbound (A : ℝ) (_hA : 0 < A) : ∃ C₁ : ℝ, 0 ≤ C₁ ∧
+      ∀ w : ℂ, |w.im| ≤ (Real.pi / 8) / 2 →
+        ‖complexJacobiLogLow w‖ ≤ C₁ * Real.exp (-A * |w.re|) := by
+    obtain ⟨C₁, hC₁, hb⟩ := exists_norm_complexJacobiLogLow_le_exp A
+    refine ⟨C₁, hC₁.le, fun w hw ↦ hb w ?_⟩
+    linarith
+  obtain ⟨f, hf, hdec⟩ := exists_schwartz_exponentialDecay_of_horizontalTube
+    complexJacobiLogLow hη analyticOnNhd_complexJacobiLogLow hbound
+  exact ⟨f, fun x ↦ (hf x).trans (complexJacobiLogLow_ofReal x)⟩
+
+/-- The nonzero-sum terms of the exact Jacobi explicit formula are uniformly bounded. -/
+private theorem exists_jacobiExplicitFormula_fullNorms_error
+    (τ : ℝ≥0ˣ →ₜ* C) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U) (hχ : ∀ t, χ (τ t) = 1) :
+    ∃ K ≥ (0 : ℝ), ∀ x ≥ (0 : ℝ),
+      ‖((∑' n : ℕ, heckeLogDerivCoefficient (ideleClassNormTwist χ 0) n * J (n * Real.exp (-x))) -
+        (if χ = 1 then M 1 * Complex.exp x else 0)) + jacobiExplicitZeroSeries χ x‖ ≤ K := by
+  obtain ⟨g, hg⟩ := exists_unweighted_jacobiSchwartzReal
+  let K₀ := SchwartzMap.seminorm ℝ 0 0 g
+  let L₀ := SchwartzMap.seminorm ℝ 0 1 g
+  have hK₀ : 0 ≤ K₀ := apply_nonneg _ _
+  have hL₀ : 0 ≤ L₀ := apply_nonneg _ _
+  have hG : G = (g : ℝ → ℂ) := (funext hg).symm
+  have hBound (v : ℝ) : ‖G v‖ ≤ K₀ := by rw [hG]; exact SchwartzMap.norm_le_seminorm ℝ g v
+  have hGd (v : ℝ) : ‖deriv (g : ℝ → ℂ) v‖ ≤ L₀ := by
+    simpa only [iteratedDeriv_one, pow_zero, one_mul] using SchwartzMap.le_seminorm' ℝ 0 1 g v
+  have hLip : LipschitzWith ⟨L₀, hL₀⟩ (g : ℝ → ℂ) := lipschitzWith_of_nnNorm_deriv_le g.differentiable
+    (fun v ↦ NNReal.coe_le_coe.mp (hGd v))
+  have hGdiff (u v : ℝ) : ‖G u - G v‖ ≤ L₀ * |u - v| := by
+    rw [← hg u, ← hg v]
+    have hh := hLip.dist_le_mul u v
+    change dist (g u) (g v) ≤ L₀ * dist u v at hh
+    simpa only [dist_eq_norm, Real.norm_eq_abs] using hh
+  obtain ⟨A, hA⟩ := heckeExplicitFormula_archSum_centeredShift_bound χ G
+    (by simpa only [hG] using g.continuous) (by simpa only [hG] using g.integrable)
+    hK₀ hL₀ hBound hGdiff
+  obtain ⟨R, hR, hRf⟩ := heckeJacobiReflectedEulerRow_bound χ
+  refine ⟨‖M 0‖ + R + ‖(heckeLogDiscriminantConductor χ : ℂ)‖ * K₀ + |A|,
+    by positivity, fun x hx ↦ ?_⟩
+  let P₀ := if χ = 1 then M 0 else 0
+  let R₀ := ∑' j, heckeReflectedEulerRow χ G x j
+  let C₀ := (heckeLogDiscriminantConductor χ : ℂ) * G (-x)
+  let A₀ := ∑ w : InfinitePlace F, jacobiArchTerm χ w f(x)
+  have hP₀ : ‖P₀‖ ≤ ‖M 0‖ := by by_cases h : χ = 1 <;> simp [P₀, h]
+  have hR₀ : ‖R₀‖ ≤ R := (hRf x hx).2.trans
+    (mul_le_of_le_one_right hR (Real.exp_le_one_iff.mpr (by linarith)))
+  have hC₀ : ‖C₀‖ ≤ ‖(heckeLogDiscriminantConductor χ : ℂ)‖ * K₀ := by
+    change ‖(heckeLogDiscriminantConductor χ : ℂ) * G (-x)‖ ≤ _
+    rw [norm_mul]
+    gcongr
+    exact hBound (-x)
+  have hA₀ : ‖A₀‖ ≤ |A| := (hA x).trans (le_abs_self _)
+  rw [jacobiExplicitFormula_fullNorms τ hτ χ hχ x hx]
+  have hcancel : -jacobiExplicitZeroSeries χ (x : ℂ) + P₀ - R₀ + C₀ + A₀ +
+      jacobiExplicitZeroSeries χ (x : ℂ) = P₀ - R₀ + C₀ + A₀ := by ring
+  change ‖-jacobiExplicitZeroSeries χ (x : ℂ) + P₀ - R₀ + C₀ + A₀ +
+    jacobiExplicitZeroSeries χ (x : ℂ)‖ ≤ _
+  rw [hcancel]
+  calc
+    _ ≤ ‖P₀ - R₀ + C₀‖ + ‖A₀‖ := norm_add_le _ _
+    _ ≤ (‖P₀ - R₀‖ + ‖C₀‖) + ‖A₀‖ := add_le_add (norm_add_le _ _) le_rfl
+    _ ≤ (‖P₀‖ + ‖R₀‖) + ‖C₀‖ + ‖A₀‖ :=
+      add_le_add (add_le_add (norm_sub_le _ _) le_rfl) le_rfl
+    _ ≤ _ := add_le_add (add_le_add (add_le_add hP₀ hR₀) hC₀) hA₀
+
+/-- A coefficient row with an absolutely convergent Dirichlet series has the same
+exponential growth after Jacobi localization on logarithmic prime scales. -/
+private theorem exists_jacobiNormProfile_bound {a : ℕ → ℂ} {b : ℝ} (hb : 0 ≤ b)
+    (ha₀ : a 0 = 0) (ha : LSeriesSummable a (b : ℂ)) :
+    ∃ C₁ ≥ 0, ∀ x : ℝ,
+      Summable (fun n : ℕ ↦ ‖a n * J (n * Real.exp (-x))‖) ∧
+       ‖∑' n, a n * J (n * Real.exp (-x))‖ ≤ C₁ * Real.exp (b * x) := by
+  obtain ⟨K, hK, hG⟩ := exists_norm_complexJacobiLogLow_le_exp b
+  let w (n : ℕ) := ‖LSeries.term a (b : ℂ) n‖
+  have hw : Summable w := ha.norm
+  let C₁ := K * ∑' n, w n
+  refine ⟨C₁, mul_nonneg hK.le (tsum_nonneg fun _ ↦ norm_nonneg _), fun x ↦ ?_⟩
+  have hdom (n : ℕ) : ‖a n * J (n * Real.exp (-x))‖ ≤ (K * Real.exp (b * x)) * w n := by
+    by_cases hn : n = 0
+    · simp [hn, ha₀, w]
+    · have hp : (0 : ℝ) < n := by exact_mod_cast Nat.pos_of_ne_zero hn
+      have he : Real.exp (Real.log n - x) = n * Real.exp (-x) := by
+        rw [Real.exp_sub, Real.exp_log hp, div_eq_mul_inv, Real.exp_neg]
+      have hh := hG ((Real.log n - x : ℝ) : ℂ) (by simp only [Complex.ofReal_im, abs_zero]; positivity)
+      rw [complexJacobiLogLow_ofReal, Complex.ofReal_re, he] at hh
+      have hg : Real.exp (-b * |Real.log n - x|) ≤ Real.exp (-b * (Real.log n - x)) :=
+        Real.exp_le_exp.mpr (mul_le_mul_of_nonpos_left (le_abs_self _) (neg_nonpos.mpr hb))
+      have heq : Real.exp (-b * (Real.log n - x)) = Real.exp (b * x) / ((n : ℝ) ^ b) := by
+        rw [Real.rpow_def_of_pos hp, ← Real.exp_sub]
+        congr 1
+        ring
+      have hterm : w n = ‖a n‖ / (n : ℝ) ^ b := by
+        dsimp only [w]
+        rw [LSeries.norm_term_eq, Complex.ofReal_re, ite_eq_right hn]
+      rw [norm_mul, hterm]
+      calc
+        _ ≤ ‖a n‖ * (K * Real.exp (-b * |Real.log n - x|)) :=
+          mul_le_mul_of_nonneg_left hh (norm_nonneg _)
+        _ ≤ ‖a n‖ * (K * Real.exp (-b * (Real.log n - x))) := by gcongr
+        _ = _ := by rw [heq]; ring
+  have hw' := hw.mul_left (K * Real.exp (b * x))
+  have hg := hw'.of_nonneg_of_le (fun _ ↦ norm_nonneg _) hdom
+  refine ⟨hg, (norm_tsum_le_tsum_norm hg).trans ((hg.tsum_le_tsum hdom hw').trans_eq ?_)⟩
+  rw [tsum_mul_left]
+  dsimp only [C₁]
+  ring
+
+/-- The non-prime rational norms cost at most an arbitrarily small power above square-root. -/
+private theorem exists_jacobiCompositeLogProfile_bound (χ : U) {b : ℝ} (hb : 1 / 2 < b) :
+    ∃ C₁ ≥ 0, ∀ x : ℝ,
+      Summable (fun n : ℕ ↦
+        ‖fourSquareCompositeNormHeckeCoefficient χ n * J (n * Real.exp (-x))‖) ∧
+      ‖∑' n, fourSquareCompositeNormHeckeCoefficient χ n * J (n * Real.exp (-x))‖ ≤
+        C₁ * Real.exp (b * x) := by
+  have hzero : heckeLogDerivCoefficient (ideleClassNormTwist χ 0) 0 = 0 :=
+    norm_le_zero_iff.mp (by simpa using heckeLogDerivCoefficient_le_vonMangoldt χ 0)
+  exact exists_jacobiNormProfile_bound (by linarith)
+    (by simp [fourSquareCompositeNormHeckeCoefficient, hzero])
+    (fourSquareCompositeNormHecke_summable χ (s := (b : ℂ)) (by simpa using hb))
+
+/-- The arithmetic Jacobi window has the real part of the full signed zero series as
+its spectral term, up to an error of any fixed power above square-root. -/
+private theorem exists_jacobiPrimeLogProfile_spectral_error
+    (τ : ℝ≥0ˣ →ₜ* C) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U) (hχ : ∀ t, χ (τ t) = 1) {b : ℝ} (hb : 1 / 2 < b) :
+    ∃ K ≥ (0 : ℝ), ∀ x ≥ (0 : ℝ),
+      |jacobiPrimeLogProfile χ x + (jacobiExplicitZeroSeries χ x).re| ≤ K * Real.exp (b * x) := by
+  let a := heckeLogDerivCoefficient (ideleClassNormTwist χ 0)
+  let c := fourSquareCompositeNormHeckeCoefficient χ
+  let p := fourSquarePrimeNormHeckeCoefficient χ
+  have ha₀ : a 0 = 0 := norm_le_zero_iff.mp (by simpa [a] using heckeLogDerivCoefficient_le_vonMangoldt χ 0)
+  have ha : LSeriesSummable a ((2 : ℝ) : ℂ) := by
+    let d := Module.finrank ℚ F
+    have hb' := (ArithmeticFunction.LSeriesSummable_vonMangoldt
+      (s := ((2 : ℝ) : ℂ)) (by norm_num)).norm.mul_left (d : ℝ)
+    refine Summable.of_norm_bounded hb' (fun n ↦ ?_)
+    simp only [LSeries.norm_term_eq, Complex.ofReal_re]
+    by_cases hn : n = 0
+    · simp [hn]
+    · rw [ite_eq_right hn, ite_eq_right hn, ← mul_div_assoc]
+      apply div_le_div_of_nonneg_right _ (by positivity)
+      rw [Complex.norm_real, Real.norm_of_nonneg ArithmeticFunction.vonMangoldt_nonneg]
+      exact heckeLogDerivCoefficient_le_vonMangoldt χ n
+  obtain ⟨K₀, hK₀, hfullSum⟩ := exists_jacobiNormProfile_bound (by norm_num : (0 : ℝ) ≤ 2) ha₀ ha
+  obtain ⟨K₁, hK₁, hcompSum⟩ := exists_jacobiCompositeLogProfile_bound χ hb
+  obtain ⟨K₂, hK₂, herr⟩ := exists_jacobiExplicitFormula_fullNorms_error τ hτ χ hχ
+  refine ⟨K₁ + K₂, add_nonneg hK₁ hK₂, fun x hx ↦ ?_⟩
+  let f (n : ℕ) := a n * J (n * Real.exp (-x))
+  let g (n : ℕ) := c n * J (n * Real.exp (-x))
+  let k (n : ℕ) := p n * J (n * Real.exp (-x))
+  have hf : Summable f := (hfullSum x).1.of_norm
+  have hg : Summable g := (hcompSum x).1.of_norm
+  have hpoint (n : ℕ) : (f n).re = (k n).re + (g n).re := by
+    by_cases hn₀ : n = 0
+    · subst n
+      simp [f, g, k, c, p, a, ha₀, fourSquareCompositeNormHeckeCoefficient,
+        fourSquarePrimeNormHeckeCoefficient]
+    · have hnx : 0 < (n : ℝ) * Real.exp (-x) := mul_pos (by exact_mod_cast Nat.pos_of_ne_zero hn₀) (Real.exp_pos _)
+      by_cases hn : n.Prime <;>
+        simp [f, g, k, p, c, a, fourSquarePrimeNormHeckeCoefficient, fourSquareCompositeNormHeckeCoefficient,
+          hn, fourSquareJacobiLocalizer_eq_ofReal hnx, Complex.mul_re]
+  have hreF : Summable (fun n ↦ (f n).re) := Complex.reCLM.summable hf
+  have hreG : Summable (fun n ↦ (g n).re) := Complex.reCLM.summable hg
+  have hreK : Summable (fun n ↦ (k n).re) := (hreF.sub hreG).congr fun n ↦ by
+    change (f n).re - (g n).re = (k n).re
+    rw [hpoint, add_sub_cancel_right]
+  have hk : Summable k := by
+    refine (Complex.ofRealCLM.summable hreK).congr fun n ↦ ?_
+    change ((k n).re : ℂ) = k n
+    by_cases hn₀ : n = 0
+    · subst n
+      simp [k, p, fourSquarePrimeNormHeckeCoefficient, Nat.not_prime_zero]
+    · have hnx : 0 < (n : ℝ) * Real.exp (-x) := mul_pos (by exact_mod_cast Nat.pos_of_ne_zero hn₀) (Real.exp_pos _)
+      by_cases hn : n.Prime <;>
+        simp [k, p, fourSquarePrimeNormHeckeCoefficient, hn, fourSquareJacobiLocalizer_eq_ofReal hnx,
+          Complex.mul_re, Complex.ofReal_mul]
+  have hsum : (∑' n, f n).re = (∑' n, k n).re + (∑' n, g n).re := by
+    rw [Complex.re_tsum hf, Complex.re_tsum hk, Complex.re_tsum hg, ← hreK.tsum_add hreG]
+    exact tsum_congr hpoint
+  let q := if χ = 1 then M 1 * Complex.exp (x : ℂ) else 0
+  have hPole : q = (fourSquareJacobiPrimePole χ : ℂ) * Complex.exp (x : ℂ) := by
+    rw [jacobiPrimePole_ofReal]
+    by_cases h : χ = 1 <;> simp [q, h, heckePoissonPoleMultiplicity]
+  have hPrime : jacobiPrimeLogProfile χ x = (∑' n, k n).re - q.re := by
+    rw [hPole]
+    have he := jacobiPrimeProfile_ofReal χ (Real.exp_pos (-x))
+    change jacobiPrimeMellinProfile χ (Real.exp (-x)) = (jacobiPrimeProfileReal χ (Real.exp (-x)) : ℂ) at he
+    rw [jacobiPrimeLogProfile]
+    change _ = (jacobiPrimeMellinProfile χ (Real.exp (-x))).re - _
+    rw [he, Complex.ofReal_re, ← Complex.ofReal_exp, ← Complex.ofReal_mul, Complex.ofReal_re]
+  have hR : ‖((∑' n, f n) - q) + jacobiExplicitZeroSeries χ x‖ ≤ K₂ := herr x hx
+  have hG : ‖∑' n, g n‖ ≤ K₁ * Real.exp (b * x) := (hcompSum x).2
+  have hEq : jacobiPrimeLogProfile χ x + (jacobiExplicitZeroSeries χ x).re =
+      (((∑' n, f n) - q) + jacobiExplicitZeroSeries χ x).re - (∑' n, g n).re := by
+    rw [hPrime, Complex.add_re, Complex.sub_re, hsum]
+    ring
+  rw [hEq]
+  have he : 1 ≤ Real.exp (b * x) := Real.one_le_exp (mul_nonneg (by linarith) hx)
+  calc
+    _ ≤ |(((∑' n, f n) - q) + jacobiExplicitZeroSeries χ x).re| + |(∑' n, g n).re| := abs_sub _ _
+    _ ≤ K₂ + K₁ * Real.exp (b * x) := add_le_add
+      ((Complex.abs_re_le_norm _).trans hR) ((Complex.abs_re_le_norm _).trans hG)
+    _ ≤ (K₁ + K₂) * Real.exp (b * x) := by linarith [mul_le_mul_of_nonneg_left he hK₂]
+
+end
+
+end RiemannMasullo.Isolated
+
+
+end
+
+section
+
+open Complex MeasureTheory Set
+open scoped ComplexConjugate Real FourierTransform ContDiff
+
+namespace RiemannMasullo.Isolated
+
+private noncomputable def fourierDirection : ℂ := -(2 * (Real.pi : ℂ) * Complex.I)
+
+private noncomputable def gaussianFourierArg (u : ℂ) (ξ : ℝ) : ℂ :=
+  u + fourierDirection * (ξ : ℂ)
+
+private noncomputable def gaussianFourierTerm (u : ℂ) (ξ : ℝ) : ℂ :=
+  gaussianAnchorMultiplier (gaussianFourierArg u ξ)
+
+private noncomputable def gaussianFourierTermD (u : ℂ) (ξ : ℝ) : ℂ :=
+  (fourierDirection * gaussianFourierArg u ξ / 2) * gaussianFourierTerm u ξ
+
+private theorem gaussianFourierArg_re (u : ℂ) (ξ : ℝ) : (gaussianFourierArg u ξ).re = u.re := by
+  simp [gaussianFourierArg, fourierDirection, Complex.mul_re, Complex.mul_im]
+
+private theorem gaussianFourierArg_im (u : ℂ) (ξ : ℝ) :
+    (gaussianFourierArg u ξ).im = u.im - (2 * Real.pi) * ξ := by
+  simp [gaussianFourierArg, fourierDirection, Complex.mul_re, Complex.mul_im,
+    sub_eq_add_neg, neg_mul]
+
+private theorem hasDerivAt_gaussianFourierArg (u : ℂ) (ξ : ℝ) :
+    HasDerivAt (gaussianFourierArg u) fourierDirection ξ := by
+  have h : HasDerivAt (fun x : ℝ ↦ (x : ℂ)) 1 ξ := by
+    change HasDerivAt (⇑Complex.ofRealCLM) (Complex.ofRealCLM 1) ξ
+    exact Complex.ofRealCLM.hasDerivAt
+  change HasDerivAt (fun x : ℝ ↦ u + fourierDirection * (x : ℂ)) fourierDirection ξ
+  simpa only [mul_one] using (h.const_mul fourierDirection).const_add u
+
+private theorem hasDerivAt_gaussianFourierTerm (u : ℂ) (ξ : ℝ) :
+    HasDerivAt (gaussianFourierTerm u) (gaussianFourierTermD u ξ) ξ := by
+  have h := ((((hasDerivAt_gaussianFourierArg u ξ).pow 2).div_const 4).cexp).const_mul
+    ((Real.pi : ℂ) ^ (1 / 2 : ℂ))
+  convert h using 1
+  · funext x
+    rfl
+  · unfold gaussianFourierTermD gaussianFourierTerm gaussianAnchorMultiplier
+    simp only [Pi.pow_apply]
+    ring
+
+private theorem hasDerivAt_gaussianFourierTermD (u : ℂ) (ξ : ℝ) :
+    HasDerivAt (gaussianFourierTermD u)
+      ((fourierDirection ^ 2 * (1 / 2 + gaussianFourierArg u ξ ^ 2 / 4)) *
+        gaussianFourierTerm u ξ) ξ := by
+  have h := (((hasDerivAt_gaussianFourierArg u ξ).const_mul fourierDirection).div_const 2).mul
+    (hasDerivAt_gaussianFourierTerm u ξ)
+  convert h using 1
+  · funext x
+    rfl
+  · unfold gaussianFourierTermD
+    ring
+
+private theorem gaussianFourierTerm_contDiff (u : ℂ) : ContDiff ℝ 2 (gaussianFourierTerm u) := by
+  have hg : ContDiff ℝ 2 (gaussianFourierArg u) := by
+    exact contDiff_const.add (contDiff_const.mul Complex.ofRealCLM.contDiff)
+  unfold gaussianFourierTerm gaussianAnchorMultiplier
+  exact contDiff_const.mul (((hg.pow 2).div_const 4).cexp)
+
+private noncomputable def gaussianTermConstant : ℝ :=
+  ‖(Real.pi : ℂ) ^ (1 / 2 : ℂ)‖ * Real.exp (1 / 4) *
+    (1 + ‖fourierDirection‖ + ‖fourierDirection‖ ^ 2)
+
+/-- The first two frequency derivatives of one Gaussian row have a common quadratic envelope. -/
+private theorem gaussianFourierTerm_bound {u : ℂ} (hu : |u.re| ≤ 1) (j : ℕ) (hj : j ≤ 2) (ξ : ℝ) :
+    ‖iteratedDeriv j (gaussianFourierTerm u) ξ‖ ≤ gaussianTermConstant *
+      ((1 + (u.im - (2 * Real.pi) * ξ) ^ 2) * Real.exp (-(u.im - (2 * Real.pi) * ξ) ^ 2 / 4)) := by
+  let s := gaussianFourierArg u ξ
+  let y := u.im - (2 * Real.pi) * ξ
+  let K := ‖(Real.pi : ℂ) ^ (1 / 2 : ℂ)‖ * Real.exp (1 / 4)
+  have hsR : s.re = u.re := gaussianFourierArg_re u ξ
+  have hsI : s.im = y := gaussianFourierArg_im u ξ
+  have hsR₂ : s.re ^ 2 ≤ 1 := by
+    rw [hsR]
+    have hb := abs_le.mp hu
+    nlinarith [mul_nonneg (by linarith : 0 ≤ 1 + u.re) (by linarith : 0 ≤ 1 - u.re)]
+  have hsN₂ : ‖s‖ ^ 2 ≤ 1 + y ^ 2 := by
+    have hb := Complex.sq_norm_sub_sq_re s
+    rw [hsI] at hb
+    linarith
+  have hsN : ‖s‖ / 2 ≤ 1 + y ^ 2 := by
+    nlinarith [sq_nonneg (‖s‖ - 1), norm_nonneg s, sq_nonneg y]
+  have hk : ‖gaussianFourierTerm u ξ‖ ≤ K * Real.exp (-y ^ 2 / 4) := by
+    dsimp only [gaussianFourierTerm, gaussianAnchorMultiplier]
+    change ‖(Real.pi : ℂ) ^ (1 / 2 : ℂ) * Complex.exp (s ^ 2 / 4)‖ ≤ _
+    rw [norm_mul, Complex.norm_exp, Complex.div_ofNat_re, pow_two, Complex.mul_re, hsI]
+    dsimp [K]
+    rw [mul_assoc, ← Real.exp_add]
+    apply mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr ?_) (norm_nonneg _)
+    nlinarith [hsR₂]
+  have hK : 0 ≤ K := by dsimp [K]; positivity
+  have hterm (n : ℕ) (hn : n ≤ 2) :
+      ‖iteratedDeriv n (gaussianFourierTerm u) ξ‖ ≤
+        (K * (‖fourierDirection‖ ^ n)) * ((1 + y ^ 2) * Real.exp (-y ^ 2 / 4)) := by
+    interval_cases n
+    · rw [iteratedDeriv_zero, pow_zero, mul_one]
+      calc
+        _ ≤ K * Real.exp (-y ^ 2 / 4) := hk
+        _ ≤ _ := by
+          rw [← mul_assoc]
+          exact mul_le_mul_of_nonneg_right (le_mul_of_one_le_right hK (le_add_of_nonneg_right (sq_nonneg _))) (Real.exp_nonneg _)
+    · rw [iteratedDeriv_one, (hasDerivAt_gaussianFourierTerm u ξ).deriv, pow_one]
+      change ‖(fourierDirection * s / 2) * gaussianFourierTerm u ξ‖ ≤ _
+      rw [norm_mul, norm_div, norm_mul, norm_ofNat, mul_div_assoc]
+      calc
+        _ ≤ (‖fourierDirection‖ * (1 + y ^ 2)) * (K * Real.exp (-y ^ 2 / 4)) := by
+          exact mul_le_mul (mul_le_mul_of_nonneg_left hsN (norm_nonneg _)) hk (norm_nonneg _)
+            (by positivity)
+        _ = _ := by ring
+    · change ‖iteratedDeriv (1 + 1) (gaussianFourierTerm u) ξ‖ ≤ _
+      rw [iteratedDeriv_succ, iteratedDeriv_one,
+        show deriv (gaussianFourierTerm u) = gaussianFourierTermD u from
+          funext (fun x ↦ (hasDerivAt_gaussianFourierTerm u x).deriv),
+        (hasDerivAt_gaussianFourierTermD u ξ).deriv]
+      change ‖(fourierDirection ^ 2 * (1 / 2 + s ^ 2 / 4)) * gaussianFourierTerm u ξ‖ ≤ _
+      rw [norm_mul, norm_mul, norm_pow]
+      have hp : ‖(1 / 2 : ℂ) + s ^ 2 / 4‖ ≤ 1 + y ^ 2 := by
+        refine (norm_add_le _ _).trans ?_
+        rw [norm_div, norm_div, norm_one, norm_pow, norm_ofNat, norm_ofNat]
+        linarith [hsN₂, sq_nonneg y]
+      calc
+        _ ≤ (‖fourierDirection‖ ^ 2 * (1 + y ^ 2)) * (K * Real.exp (-y ^ 2 / 4)) := by
+          exact mul_le_mul (mul_le_mul_of_nonneg_left hp (sq_nonneg _)) hk (norm_nonneg _)
+            (by positivity)
+        _ = _ := by ring
+  refine (hterm j hj).trans ?_
+  apply mul_le_mul_of_nonneg_right _ (by positivity)
+  apply mul_le_mul_of_nonneg_left _ hK
+  interval_cases j <;> (try simp only [pow_zero, pow_one]) <;>
+    linarith [norm_nonneg fourierDirection, sq_nonneg ‖fourierDirection‖]
+
+/-- Gaussian Fourier rows have uniform exponential envelopes through two derivatives. -/
+private theorem gaussianFourierTerm_exp_decay {k : ℝ} (hk : 0 ≤ k) :
+    ∃ C ≥ 0, ∀ {u : ℂ}, |u.re| ≤ 1 → ∀ j ≤ 2, ∀ ξ,
+      ‖iteratedDeriv j (gaussianFourierTerm u) ξ‖ ≤
+        C * Real.exp (k * |u.im|) * Real.exp (-(2 * Real.pi * k) * |ξ|) := by
+  refine ⟨gaussianTermConstant * (8 * Real.exp (2 * k ^ 2)),
+    by unfold gaussianTermConstant; positivity, ?_⟩
+  intro u hu j hj ξ
+  let y := u.im - (2 * Real.pi) * ξ
+  have hP : 1 + y ^ 2 ≤ 8 * Real.exp (y ^ 2 / 8) := by
+    linarith [Real.add_one_le_exp (y ^ 2 / 8)]
+  have hY : k * |y| ≤ 2 * k ^ 2 + y ^ 2 / 8 := by
+    nlinarith only [sq_nonneg (|y| - 4 * k), sq_abs y]
+  have hA : (2 * Real.pi) * |ξ| ≤ |u.im| + |y| := by
+    have h := abs_sub_le u.im (0 : ℝ) y
+    have hy : u.im - y = (2 * Real.pi) * ξ := by dsimp [y]; ring
+    rw [hy, abs_mul, abs_of_nonneg (by positivity : 0 ≤ 2 * Real.pi), sub_zero, zero_sub, abs_neg] at h
+    exact h
+  have hE : -(y ^ 2 / 8) ≤ 2 * k ^ 2 + k * |u.im| - (2 * Real.pi * k) * |ξ| := by
+    nlinarith only [hY, mul_le_mul_of_nonneg_left hA hk]
+  have hK : 0 ≤ gaussianTermConstant := by unfold gaussianTermConstant; positivity
+  calc
+    _ ≤ gaussianTermConstant * ((1 + y ^ 2) * Real.exp (-y ^ 2 / 4)) :=
+      gaussianFourierTerm_bound hu j hj ξ
+    _ ≤ gaussianTermConstant * ((8 * Real.exp (y ^ 2 / 8)) * Real.exp (-y ^ 2 / 4)) := by
+      gcongr
+    _ = (gaussianTermConstant * 8) * Real.exp (-(y ^ 2 / 8)) := by
+      rw [mul_assoc 8, ← Real.exp_add]
+      have hh : y ^ 2 / 8 + -y ^ 2 / 4 = -(y ^ 2 / 8) := by ring
+      rw [hh]
+      ring
+    _ ≤ (gaussianTermConstant * 8) *
+        Real.exp (2 * k ^ 2 + k * |u.im| - (2 * Real.pi * k) * |ξ|) :=
+      mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr hE) (by positivity)
+    _ = _ := by rw [sub_eq_add_neg, Real.exp_add, Real.exp_add]; ring
+
+private noncomputable def gaussianPhysicalTerm (u : ℂ) (v : ℝ) : ℂ :=
+  Complex.exp (u * (v : ℂ) - (v : ℂ) ^ 2)
+
+/-- A Gaussian-localized exponential series in the physical log coordinate. -/
+private noncomputable def gaussianLocalizedSeries {ι : Type*} (u w : ι → ℂ) (v : ℝ) : ℂ :=
+  ∑' i, w i * gaussianPhysicalTerm (u i) v
+
+private noncomputable def gaussianPhysicalEnvelope (v : ℝ) : ℝ :=
+  Real.exp (1 / 2) * Real.exp (-(1 / 2 : ℝ) * v ^ 2)
+
+private theorem gaussianPhysicalEnvelope_integrable : Integrable gaussianPhysicalEnvelope :=
+  (integrable_exp_neg_mul_sq (by norm_num : (0 : ℝ) < 1 / 2)).const_mul _
+
+private theorem gaussianPhysicalTerm_bound {u : ℂ} (hu : |u.re| ≤ 1) (v : ℝ) :
+    ‖gaussianPhysicalTerm u v‖ ≤ gaussianPhysicalEnvelope v := by
+  rw [gaussianPhysicalTerm, Complex.norm_exp, Complex.sub_re, Complex.mul_re,
+    ← Complex.ofReal_pow, Complex.ofReal_re, Complex.ofReal_im, mul_zero, sub_zero,
+    gaussianPhysicalEnvelope, ← Real.exp_add]
+  apply Real.exp_le_exp.mpr
+  have hb : u.re * v ≤ |v| := by
+    calc
+      _ ≤ |u.re * v| := le_abs_self _
+      _ = |u.re| * |v| := abs_mul _ _
+      _ ≤ |v| := by simpa only [one_mul] using mul_le_mul_of_nonneg_right hu (abs_nonneg v)
+  change u.re * v - v ^ 2 ≤ 1 / 2 + -(1 / 2 : ℝ) * v ^ 2
+  nlinarith only [hb, sq_nonneg (|v| - 1), sq_abs v]
+
+private theorem fourier_gaussianPhysicalTerm (u : ℂ) (ξ : ℝ) :
+    𝓕 (gaussianPhysicalTerm u) ξ = gaussianFourierTerm u ξ := by
+  rw [Real.fourier_real_eq_integral_exp_smul]
+  have he (v : ℝ) :
+      Complex.exp ((↑(-2 * Real.pi * v * ξ) : ℂ) * Complex.I) • gaussianPhysicalTerm u v =
+        Complex.exp ((-1 : ℂ) * (v : ℂ) ^ 2 + gaussianFourierArg u ξ * v + 0) := by
+    rw [smul_eq_mul, gaussianPhysicalTerm, ← Complex.exp_add]
+    congr 1
+    simp only [gaussianFourierArg, fourierDirection, Complex.ofReal_mul,
+      Complex.ofReal_neg, Complex.ofReal_ofNat]
+    ring
+  simp_rw [he]
+  rw [integral_cexp_quadratic (b := (-1 : ℂ)) (by simp)]
+  simp only [gaussianFourierTerm, gaussianAnchorMultiplier, neg_neg, div_one, mul_neg,
+    mul_one, div_neg, zero_sub]
+
+/-- The Fourier transform of an absolutely summable Gaussian-localized series is the sum
+of the shifted Gaussian multipliers. -/
+private theorem gaussianLocalizedSeries_fourier {ι : Type*} [Countable ι] {u w : ι → ℂ}
+    (hu : ∀ i, |(u i).re| ≤ 1) (hw : Summable (fun i ↦ ‖w i‖)) :
+    Integrable (gaussianLocalizedSeries u w) ∧
+      𝓕 (gaussianLocalizedSeries u w) = fun ξ : ℝ ↦ ∑' i, w i * gaussianFourierTerm (u i) ξ := by
+  let E := gaussianPhysicalEnvelope
+  have hE (v : ℝ) : 0 ≤ E v := by dsimp [E, gaussianPhysicalEnvelope]; positivity
+  have hterm (i : ι) (v : ℝ) : ‖w i * gaussianPhysicalTerm (u i) v‖ ≤ ‖w i‖ * E v := by
+    rw [norm_mul]
+    exact mul_le_mul_of_nonneg_left (gaussianPhysicalTerm_bound (hu i) v) (norm_nonneg _)
+  have hH (v : ℝ) : ‖gaussianLocalizedSeries u w v‖ ≤ (∑' i, ‖w i‖) * E v := by
+    have hi := hw.mul_right (E v)
+    have hs := hi.of_nonneg_of_le (fun _ ↦ norm_nonneg _) (fun i ↦ hterm i v)
+    exact (norm_tsum_le_tsum_norm hs).trans ((hs.tsum_le_tsum (fun i ↦ hterm i v) hi).trans_eq tsum_mul_right)
+  have hm (i : ι) : Continuous (fun v ↦ w i * gaussianPhysicalTerm (u i) v) := by
+    unfold gaussianPhysicalTerm
+    have hc : Continuous (fun x : ℝ ↦ (x : ℂ)) := Complex.continuous_ofReal
+    fun_prop
+  have hHi : Integrable (gaussianLocalizedSeries u w) := by
+    refine (gaussianPhysicalEnvelope_integrable.const_mul (∑' i, ‖w i‖)).mono' ?_
+      (Filter.Eventually.of_forall hH)
+    exact (Measurable.tsum (fun i ↦ (hm i).measurable)).aestronglyMeasurable
+  refine ⟨hHi, ?_⟩
+  funext ξ
+  let e (v : ℝ) := Complex.exp ((↑(-2 * Real.pi * v * ξ) : ℂ) * Complex.I)
+  let F (i : ι) (v : ℝ) := e v * (w i * gaussianPhysicalTerm (u i) v)
+  have hF (i : ι) (v : ℝ) : ‖F i v‖ ≤ ‖w i‖ * E v := by
+    have hn : ‖e v‖ = 1 := by
+      simp [e, Complex.norm_exp, Complex.mul_re, Complex.mul_im]
+    dsimp only [F]
+    rw [norm_mul, hn, one_mul]
+    exact hterm i v
+  have hFi (i : ι) : Integrable (F i) := by
+    refine (gaussianPhysicalEnvelope_integrable.const_mul ‖w i‖).mono' ?_
+      (Filter.Eventually.of_forall (hF i))
+    have he : Continuous e := by dsimp [e]; fun_prop
+    exact (he.mul (hm i)).aestronglyMeasurable
+  have hFn : Summable (fun i ↦ ∫ v, ‖F i v‖) := by
+    apply (hw.mul_right (∫ v, E v)).of_nonneg_of_le (fun _ ↦ integral_nonneg (fun _ ↦ norm_nonneg _))
+    intro i
+    rw [← integral_const_mul]
+    exact integral_mono (hFi i).norm (gaussianPhysicalEnvelope_integrable.const_mul ‖w i‖) (hF i)
+  calc
+    𝓕 (gaussianLocalizedSeries u w) ξ = ∫ v : ℝ, ∑' i, F i v := by
+      rw [Real.fourier_real_eq_integral_exp_smul]
+      simp only [smul_eq_mul, gaussianLocalizedSeries, F, e, tsum_mul_left]
+    _ = ∑' i, ∫ v, F i v := (integral_tsum_of_summable_integral_norm hFi hFn).symm
+    _ = _ := by
+      apply tsum_congr
+      intro i
+      have heq : F i = fun v ↦ w i * (e v * gaussianPhysicalTerm (u i) v) := by
+        funext v
+        dsimp only [F]
+        ring
+      rw [heq, integral_const_mul, ← fourier_gaussianPhysicalTerm (u i) ξ,
+        Real.fourier_real_eq_integral_exp_smul]
+      simp only [smul_eq_mul, e]
+
+/-- The Fourier transform of a Gaussian-localized zero series has two exponentially
+controlled derivatives, uniformly for shifts in the closed strip `|Re u| ≤ 1`. -/
+private theorem gaussianLocalizedSeries_fourierEnvelope {k : ℝ} (hk : 0 ≤ k) :
+    ∃ C ≥ 0, ∀ {ι : Type*} [Countable ι] {u w : ι → ℂ},
+      (∀ i, |(u i).re| ≤ 1) →
+      Summable (fun i ↦ ‖w i‖ * Real.exp (k * |(u i).im|)) →
+      Integrable (gaussianLocalizedSeries u w) ∧
+      ContDiff ℝ 2 (𝓕 (gaussianLocalizedSeries u w)) ∧
+      ∀ j ≤ 2, ∀ ξ : ℝ, ‖iteratedDeriv j (𝓕 (gaussianLocalizedSeries u w)) ξ‖ ≤
+        C * (∑' i, ‖w i‖ * Real.exp (k * |(u i).im|)) *
+          Real.exp (-(2 * Real.pi * k) * |ξ|) := by
+  obtain ⟨C, hC, hterms⟩ := gaussianFourierTerm_exp_decay hk
+  refine ⟨C, hC, ?_⟩
+  intro ι _ u w hu hw
+  let W (i : ι) := ‖w i‖ * Real.exp (k * |(u i).im|)
+  let D (ξ : ℝ) := Real.exp (-(2 * Real.pi * k) * |ξ|)
+  let g (i : ι) (ξ : ℝ) := w i * gaussianFourierTerm (u i) ξ
+  have hw₀ : Summable (fun i ↦ ‖w i‖) := by
+    apply hw.of_nonneg_of_le (fun _ ↦ norm_nonneg _)
+    intro i
+    exact le_mul_of_one_le_right (norm_nonneg _) (Real.one_le_exp (by positivity))
+  obtain ⟨hH, hF⟩ := gaussianLocalizedSeries_fourier hu hw₀
+  have hg (i : ι) : ContDiff ℝ 2 (g i) := contDiff_const.mul (gaussianFourierTerm_contDiff (u i))
+  have hb (j : ℕ) (hj : j ≤ 2) (i : ι) (ξ : ℝ) :
+      ‖iteratedFDeriv ℝ j (g i) ξ‖ ≤ (C * W i) * D ξ := by
+    rw [norm_iteratedFDeriv_eq_norm_iteratedDeriv]
+    change ‖iteratedDeriv j (fun x : ℝ ↦ w i * gaussianFourierTerm (u i) x) ξ‖ ≤ _
+    rw [iteratedDeriv_const_mul_field, norm_mul]
+    exact (mul_le_mul_of_nonneg_left (hterms (hu i) j hj ξ) (norm_nonneg _)).trans_eq (by dsimp [W, D]; ring)
+  have hDv (ξ : ℝ) : D ξ ≤ 1 := by
+    dsimp [D]
+    exact Real.exp_le_one_iff.mpr (mul_nonpos_of_nonpos_of_nonneg (by
+      exact neg_nonpos.mpr (by positivity)) (abs_nonneg _))
+  have hmajor (j : ℕ) (i : ι) (ξ : ℝ) (hj : (j : ℕ∞) ≤ 2) :
+      ‖iteratedFDeriv ℝ j (g i) ξ‖ ≤ C * W i :=
+    (hb j (by exact_mod_cast hj) i ξ).trans (mul_le_of_le_one_right (by dsimp [W]; positivity) (hDv ξ))
+  have hgC : ContDiff ℝ 2 (fun ξ : ℝ ↦ ∑' i, g i ξ) :=
+    contDiff_tsum (v := fun (_ : ℕ) i ↦ C * W i) hg (fun _ _ ↦ hw.mul_left C) hmajor
+  refine ⟨hH, by rw [hF]; exact hgC, ?_⟩
+  intro j hj ξ
+  have hj' : (j : ℕ∞) ≤ 2 := by exact_mod_cast hj
+  have hsξ : Summable (fun i ↦ (C * W i) * D ξ) := (hw.mul_left C).mul_right _
+  have hgi : Summable (fun i ↦ ‖iteratedFDeriv ℝ j (g i) ξ‖) :=
+    hsξ.of_nonneg_of_le (fun _ ↦ norm_nonneg _) (fun i ↦ hb j hj i ξ)
+  rw [hF, ← norm_iteratedFDeriv_eq_norm_iteratedDeriv,
+    iteratedFDeriv_tsum_apply (v := fun (_ : ℕ) i ↦ C * W i) hg (fun _ _ ↦ hw.mul_left C) hmajor hj']
+  calc
+    _ ≤ ∑' i, ‖iteratedFDeriv ℝ j (g i) ξ‖ := norm_tsum_le_tsum_norm hgi
+    _ ≤ ∑' i, (C * W i) * D ξ := hgi.tsum_le_tsum (fun i ↦ hb j hj i ξ) hsξ
+    _ = _ := by rw [tsum_mul_right, tsum_mul_left]
+
+
+private theorem hasDerivAt_gaussianPhysicalTerm (u : ℂ) (v : ℝ) :
+    HasDerivAt (gaussianPhysicalTerm u)
+      ((u - 2 * (v : ℂ)) * gaussianPhysicalTerm u v) v := by
+  have h : HasDerivAt (fun x : ℝ ↦ (x : ℂ)) 1 v := by
+    change HasDerivAt (⇑Complex.ofRealCLM) (Complex.ofRealCLM 1) v
+    exact Complex.ofRealCLM.hasDerivAt
+  have hd := ((h.const_mul u).sub (h.pow 2)).cexp
+  convert hd using 1
+  · funext x
+    rfl
+  · unfold gaussianPhysicalTerm
+    simp only [Pi.sub_apply, Pi.pow_apply]
+    ring
+
+/-- The physical Gaussian-localized series also has a continuous, integrable first derivative. -/
+private theorem gaussianLocalizedSeries_derivativeProperties {ι : Type*} {u w : ι → ℂ} {k : ℝ}
+    (hk : 0 < k) (hu : ∀ i, |(u i).re| ≤ 1)
+    (hw : Summable (fun i ↦ ‖w i‖ * Real.exp (k * |(u i).im|))) :
+    Differentiable ℝ (gaussianLocalizedSeries u w) ∧
+      Integrable (deriv (gaussianLocalizedSeries u w)) ∧
+      Continuous (deriv (gaussianLocalizedSeries u w)) := by
+  let W (i : ι) := ‖w i‖ * Real.exp (k * |(u i).im|)
+  let C := Real.exp (1 / 2) * (6 + k⁻¹)
+  let Q (v : ℝ) := Real.exp (-(1 / 4 : ℝ) * v ^ 2)
+  let g (i : ι) (v : ℝ) := w i * gaussianPhysicalTerm (u i) v
+  let g' (i : ι) (v : ℝ) := w i * ((u i - 2 * (v : ℂ)) * gaussianPhysicalTerm (u i) v)
+  have hC : 0 ≤ C := by dsimp [C]; positivity
+  have hW (i : ι) : 0 ≤ W i := by dsimp [W]; positivity
+  have hnorm (i : ι) (v : ℝ) : ‖u i - 2 * (v : ℂ)‖ ≤
+      (6 + k⁻¹) * Real.exp (k * |(u i).im|) * Real.exp (v ^ 2 / 4) := by
+    let r := |(u i).im|
+    have hr : r ≤ k⁻¹ * Real.exp (k * r) := by
+      rw [← div_eq_inv_mul, le_div_iff₀ hk]
+      linarith [Real.add_one_le_exp (k * r)]
+    have he : 1 ≤ Real.exp (k * r) := Real.one_le_exp (mul_nonneg hk.le (abs_nonneg _))
+    have hv : 0 ≤ |v| := abs_nonneg v
+    have hp : 1 + 2 * |v| ≤ 2 + v ^ 2 := by
+      nlinarith only [sq_nonneg (|v| - 1), sq_abs v]
+    have hpoly : 2 + k⁻¹ + v ^ 2 ≤ (6 + k⁻¹) * Real.exp (v ^ 2 / 4) := by
+      have h := mul_le_mul_of_nonneg_left (Real.one_le_exp (by positivity : 0 ≤ v ^ 2 / 4))
+        (show 0 ≤ 2 + k⁻¹ by positivity)
+      linarith [Real.add_one_le_exp (v ^ 2 / 4)]
+    calc
+      _ ≤ ‖u i‖ + ‖2 * (v : ℂ)‖ := norm_sub_le _ _
+      _ ≤ (1 + r) + 2 * |v| := by
+        rw [norm_mul, norm_ofNat, Complex.norm_real, Real.norm_eq_abs]
+        exact add_le_add (by
+          exact (Complex.norm_le_abs_re_add_abs_im _).trans (add_le_add (hu i) le_rfl)) le_rfl
+      _ ≤ (2 + v ^ 2) + k⁻¹ * Real.exp (k * r) := by linarith only [hp, hr]
+      _ ≤ (2 + v ^ 2) * Real.exp (k * r) + k⁻¹ * Real.exp (k * r) :=
+        add_le_add (le_mul_of_one_le_right (by positivity) he) le_rfl
+      _ = (2 + k⁻¹ + v ^ 2) * Real.exp (k * r) := by ring
+      _ ≤ ((6 + k⁻¹) * Real.exp (v ^ 2 / 4)) * Real.exp (k * r) :=
+        mul_le_mul_of_nonneg_right hpoly (Real.exp_nonneg _)
+      _ = _ := by dsimp [r]; ring
+  have hb (i : ι) (v : ℝ) : ‖g' i v‖ ≤ (C * W i) * Q v := by
+    change ‖w i * ((u i - 2 * (v : ℂ)) * gaussianPhysicalTerm (u i) v)‖ ≤ _
+    rw [norm_mul, norm_mul]
+    calc
+      _ ≤ ‖w i‖ * (((6 + k⁻¹) * Real.exp (k * |(u i).im|) * Real.exp (v ^ 2 / 4)) *
+          gaussianPhysicalEnvelope v) := by
+        have hs := gaussianPhysicalTerm_bound (hu i) v
+        exact mul_le_mul_of_nonneg_left
+          (mul_le_mul (hnorm i v) hs (norm_nonneg _) (by positivity)) (norm_nonneg _)
+      _ = _ := by
+        dsimp only [gaussianPhysicalEnvelope, C, W, Q]
+        have he : Real.exp (v ^ 2 / 4) * Real.exp (-(1 / 2 : ℝ) * v ^ 2) = Real.exp (-(1 / 4 : ℝ) * v ^ 2) := by
+          rw [← Real.exp_add]
+          congr 1
+          ring
+        linear_combination ‖w i‖ * (6 + k⁻¹) * Real.exp (k * |(u i).im|) * Real.exp (1 / 2) * he
+  have hQ (v : ℝ) : Q v ≤ 1 :=
+    Real.exp_le_one_iff.mpr (mul_nonpos_of_nonpos_of_nonneg (by norm_num) (sq_nonneg _))
+  have hb' (i : ι) (v : ℝ) : ‖g' i v‖ ≤ C * W i :=
+    (hb i v).trans (mul_le_of_le_one_right (mul_nonneg hC (hW i)) (hQ v))
+  have hwt : Summable (fun i ↦ C * W i) := hw.mul_left C
+  have hw₀ : Summable (fun i ↦ ‖w i‖) := by
+    apply hw.of_nonneg_of_le (fun _ ↦ norm_nonneg _)
+    intro i
+    exact le_mul_of_one_le_right (norm_nonneg _) (Real.one_le_exp (by positivity))
+  have hg₀ : Summable (fun i ↦ g i 0) := by
+    simpa only [g, gaussianPhysicalTerm, Complex.ofReal_zero, mul_zero, zero_pow (by decide : (2 : ℕ) ≠ 0),
+      sub_zero, Complex.exp_zero, mul_one] using hw₀.of_norm
+  have hd (v : ℝ) : HasDerivAt (gaussianLocalizedSeries u w) (∑' i, g' i v) v :=
+    hasDerivAt_tsum hwt (fun i x ↦ (hasDerivAt_gaussianPhysicalTerm (u i) x).const_mul (w i)) hb' hg₀ v
+  have hderiv : deriv (gaussianLocalizedSeries u w) = fun v ↦ ∑' i, g' i v :=
+    funext fun v ↦ (hd v).deriv
+  have hgc (i : ι) : Continuous (g' i) := by
+    have hc : Continuous (fun x : ℝ ↦ (x : ℂ)) := Complex.continuous_ofReal
+    unfold g' gaussianPhysicalTerm
+    fun_prop
+  have hDc : Continuous (deriv (gaussianLocalizedSeries u w)) := by
+    rw [hderiv]
+    exact continuous_tsum hgc hwt hb'
+  refine ⟨fun v ↦ (hd v).differentiableAt, ?_, hDc⟩
+  have hmaj := (integrable_exp_neg_mul_sq (show 0 < (1 / 4 : ℝ) by norm_num)).const_mul (C * ∑' i, W i)
+  refine hmaj.mono' hDc.aestronglyMeasurable (Filter.Eventually.of_forall fun v ↦ ?_)
+  have hi := hwt.mul_right (Q v)
+  have hs := hi.of_nonneg_of_le (fun _ ↦ norm_nonneg _) (fun i ↦ hb i v)
+  rw [hderiv]
+  exact (norm_tsum_le_tsum_norm hs).trans
+    ((hs.tsum_le_tsum (fun i ↦ hb i v) hi).trans_eq (by rw [tsum_mul_right, tsum_mul_left]))
+
+/-- The window centered at `U` applied to the weighted exponential series. -/
+private noncomputable def centeredGaussianZeroSeries {ι : Type*} (ρ c : ι → ℂ) (a U v : ℝ) : ℂ :=
+  (∑' i, c i * Complex.exp ((ρ i - (a : ℂ)) * ((U + v : ℝ) : ℂ))) * Complex.exp (-(v : ℂ) ^ 2)
+
+/-- The Fourier derivative envelope for a centered Gaussian localization is uniform in
+`a ∈ [0,1]`. The center contributes the single factor `exp((B-a)U)`. -/
+private theorem centeredGaussianZeroSeries_fourierEnvelope {ι : Type*} [Countable ι]
+    {ρ c : ι → ℂ} {B k : ℝ} (hk : 0 < k)
+    (hρ : ∀ i, (ρ i).re ∈ Icc (0 : ℝ) 1) (hB : ∀ i, (ρ i).re ≤ B)
+    (hc : Summable (fun i ↦ ‖c i‖ * Real.exp (k * |(ρ i).im|))) :
+    ∃ C ≥ 0, ∀ {a U : ℝ}, a ∈ Icc (0 : ℝ) 1 → 0 ≤ U →
+      let H := centeredGaussianZeroSeries ρ c a U
+      Integrable H ∧ Differentiable ℝ H ∧ Integrable (deriv H) ∧ Continuous (deriv H) ∧
+      ContDiff ℝ 2 (𝓕 H) ∧
+      ∀ j ≤ 2, ∀ ξ : ℝ, ‖iteratedDeriv j (𝓕 H) ξ‖ ≤
+        C * Real.exp ((B - a) * U - (2 * Real.pi * k) * |ξ|) := by
+  obtain ⟨C₀, hC₀, henv⟩ := gaussianLocalizedSeries_fourierEnvelope hk.le
+  let W (i : ι) := ‖c i‖ * Real.exp (k * |(ρ i).im|)
+  have hW : ∀ i, 0 ≤ W i := fun i ↦ mul_nonneg (norm_nonneg _) (Real.exp_nonneg _)
+  refine ⟨C₀ * ∑' i, W i, mul_nonneg hC₀ (tsum_nonneg hW), ?_⟩
+  intro a U ha hU
+  let u (i : ι) := ρ i - (a : ℂ)
+  let w (i : ι) := c i * Complex.exp (u i * (U : ℂ))
+  have hu (i : ι) : |(u i).re| ≤ 1 := by
+    change |(ρ i - (a : ℂ)).re| ≤ 1
+    rw [Complex.sub_re, Complex.ofReal_re, abs_le]
+    have h := hρ i
+    exact ⟨by linarith [ha.2, h.1], by linarith [ha.1, h.2]⟩
+  have hmass (i : ι) : ‖w i‖ * Real.exp (k * |(u i).im|) ≤ Real.exp ((B - a) * U) * W i := by
+    dsimp only [w, u, W]
+    rw [norm_mul, Complex.norm_exp, Complex.mul_re, Complex.sub_re, Complex.sub_im,
+      Complex.ofReal_re, Complex.ofReal_re, Complex.ofReal_im, Complex.ofReal_im,
+      sub_zero, mul_zero, sub_zero]
+    calc
+      _ = Real.exp (((ρ i).re - a) * U) * (‖c i‖ * Real.exp (k * |(ρ i).im|)) := by ring
+      _ ≤ _ := by
+        apply mul_le_mul_of_nonneg_right (Real.exp_le_exp.mpr ?_) (by positivity)
+        exact mul_le_mul_of_nonneg_right (sub_le_sub_right (hB i) a) hU
+  have hw : Summable (fun i ↦ ‖w i‖ * Real.exp (k * |(u i).im|)) :=
+    (hc.mul_left (Real.exp ((B - a) * U))).of_nonneg_of_le (fun _ ↦ by positivity) hmass
+  have hts : (∑' i, ‖w i‖ * Real.exp (k * |(u i).im|)) ≤ Real.exp ((B - a) * U) * ∑' i, W i :=
+    (hw.tsum_le_tsum hmass (hc.mul_left _)).trans_eq tsum_mul_left
+  have hH : centeredGaussianZeroSeries ρ c a U = gaussianLocalizedSeries u w := by
+    funext v
+    rw [centeredGaussianZeroSeries, gaussianLocalizedSeries, ← tsum_mul_right]
+    refine tsum_congr fun i ↦ ?_
+    have he : Complex.exp (u i * ((U + v : ℝ) : ℂ)) =
+        Complex.exp (u i * (U : ℂ)) * Complex.exp (u i * (v : ℂ)) := by
+      rw [← Complex.exp_add, Complex.ofReal_add, mul_add]
+    change c i * Complex.exp (u i * ((U + v : ℝ) : ℂ)) * Complex.exp (-(v : ℂ) ^ 2) =
+      c i * Complex.exp (u i * (U : ℂ)) * gaussianPhysicalTerm (u i) v
+    rw [he, gaussianPhysicalTerm, sub_eq_add_neg, Complex.exp_add]
+    ring
+  rw [hH]
+  obtain ⟨hI, hFC, hh⟩ := henv hu hw
+  obtain ⟨hD, hDi, hDc⟩ := gaussianLocalizedSeries_derivativeProperties hk hu hw
+  refine ⟨hI, hD, hDi, hDc, hFC, fun j hj ξ ↦ (hh j hj ξ).trans ?_⟩
+  calc
+    _ ≤ C₀ * (Real.exp ((B - a) * U) * ∑' i, W i) * Real.exp (-(2 * Real.pi * k) * |ξ|) := by
+      exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hts hC₀) (Real.exp_nonneg _)
+    _ = (C₀ * ∑' i, W i) * (Real.exp ((B - a) * U) * Real.exp (-(2 * Real.pi * k) * |ξ|)) := by ring
+    _ = _ := by rw [← Real.exp_add, neg_mul, ← sub_eq_add_neg]
+
+section JacobiZeros
+
+open NumberField
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "U𝔽" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+local notation "D(" χ ")" => MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ
+
+/-- The actual completed-Hecke zeros with Jacobi Mellin weights have the uniform
+Gaussian-localized Fourier derivative envelope. -/
+private theorem jacobiZeroSeries_fourierEnvelope (χ : U𝔽) {B : ℝ}
+    (hB : ∀ s : ℂ, 0 < D(χ) s → s.re ≤ B)
+    (hW : Summable (fun s : {s : ℂ // 0 < D(χ) s} ↦
+      (D(χ) s.val : ℝ) * ‖mellin fourSquareJacobiLocalizer s.val‖ *
+        Real.exp ((Real.pi / 32) * |s.val.im|))) :
+    ∃ C ≥ 0, ∀ {a U : ℝ}, a ∈ Icc (0 : ℝ) 1 → 0 ≤ U →
+      let H (v : ℝ) := Complex.exp (-(a : ℂ) * ((U + v : ℝ) : ℂ) - (v : ℂ) ^ 2) *
+        ∑' s : {s : ℂ // 0 < D(χ) s}, (D(χ) s.val : ℂ) *
+          mellin fourSquareJacobiLocalizer s.val * Complex.exp (s.val * ((U + v : ℝ) : ℂ))
+      Integrable H ∧ Differentiable ℝ H ∧ Integrable (deriv H) ∧ Continuous (deriv H) ∧
+      ContDiff ℝ 2 (𝓕 H) ∧
+      ∀ j ≤ 2, ∀ ξ : ℝ, ‖iteratedDeriv j (𝓕 H) ξ‖ ≤
+        C * Real.exp ((B - a) * U - (2 * Real.pi * (Real.pi / 32)) * |ξ|) := by
+  let Z := {s : ℂ // 0 < D(χ) s}
+  let ρ (s : Z) : ℂ := s.val
+  let c (s : Z) : ℂ := (D(χ) s.val : ℂ) * mellin fourSquareJacobiLocalizer s.val
+  have hS := explicitFormulaCompletedHeckeL_summable_divisor_div_sq χ
+  let : Countable Z := Set.countable_univ_iff.mp (hS.countable_support.mono fun s _ ↦ by
+    have hn : 0 < (D(χ) s.val : ℝ) := by exact_mod_cast s.property
+    exact (div_pos hn (by positivity)).ne')
+  have hc : Summable (fun s : Z ↦ ‖c s‖ * Real.exp ((Real.pi / 32) * |(ρ s).im|)) := by
+    refine hW.congr fun s ↦ ?_
+    have hn : 0 ≤ (D(χ) s.val : ℝ) := by exact_mod_cast (le_of_lt s.property)
+    simp only [c, ρ, norm_mul, Complex.norm_intCast, abs_of_nonneg hn]
+  obtain ⟨C, hC, henv⟩ := centeredGaussianZeroSeries_fourierEnvelope
+    (ρ := ρ) (c := c) (k := Real.pi / 32) (by positivity)
+    (fun s ↦ explicitFormulaCompletedHeckeL_zero_re_mem χ s.property)
+    (fun s ↦ hB s.val s.property) hc
+  refine ⟨C, hC, ?_⟩
+  intro a U ha hU
+  let H (v : ℝ) := Complex.exp (-(a : ℂ) * ((U + v : ℝ) : ℂ) - (v : ℂ) ^ 2) *
+    ∑' s : Z, c s * Complex.exp (ρ s * ((U + v : ℝ) : ℂ))
+  have hH : H = centeredGaussianZeroSeries ρ c a U := by
+    funext v
+    simp only [H, centeredGaussianZeroSeries, ← tsum_mul_left, ← tsum_mul_right]
+    refine tsum_congr fun s ↦ ?_
+    let t : ℂ := ((U + v : ℝ) : ℂ)
+    change Complex.exp (-(a : ℂ) * t - (v : ℂ) ^ 2) * (c s * Complex.exp (ρ s * t)) =
+      (c s * Complex.exp ((ρ s - (a : ℂ)) * t)) * Complex.exp (-(v : ℂ) ^ 2)
+    have he : Complex.exp (-(a : ℂ) * t - (v : ℂ) ^ 2) * Complex.exp (ρ s * t) =
+      Complex.exp ((ρ s - (a : ℂ)) * t) * Complex.exp (-(v : ℂ) ^ 2) := by
+      rw [← Complex.exp_add, ← Complex.exp_add]
+      congr 1
+      ring
+    linear_combination c s * he
+  change Integrable H ∧ Differentiable ℝ H ∧ Integrable (deriv H) ∧ Continuous (deriv H) ∧
+    ContDiff ℝ 2 (𝓕 H) ∧
+    ∀ j ≤ 2, ∀ ξ : ℝ, ‖iteratedDeriv j (𝓕 H) ξ‖ ≤
+      C * Real.exp ((B - a) * U - (2 * Real.pi * (Real.pi / 32)) * |ξ|)
+  rw [hH]
+  exact henv ha hU
+
+end JacobiZeros
+
+private theorem fourier_conj (f : ℝ → ℂ) (ξ : ℝ) :
+    𝓕 (fun t ↦ conj (f t)) ξ = conj (𝓕 f (-ξ)) := by
+  rw [Real.fourier_real_eq_integral_exp_smul, Real.fourier_real_eq_integral_exp_smul,
+    ← integral_conj]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun t ↦ ?_)
+  simp only [smul_eq_mul, map_mul, ← Complex.exp_conj, Complex.conj_ofReal, Complex.conj_I]
+  congr 2
+  simp only [Complex.ofReal_mul, Complex.ofReal_neg, Complex.ofReal_ofNat]
+  ring
+
+/-- The Fourier transform of the real part averages the spectrum with its conjugate reflection. -/
+private theorem fourier_ofReal_re {f : ℝ → ℂ} (hf : Integrable f) (ξ : ℝ) :
+    𝓕 (fun t ↦ ((f t).re : ℂ)) ξ = (𝓕 f ξ + conj (𝓕 f (-ξ))) / 2 := by
+  let e (v : ℝ) := Complex.exp ((↑(-2 * Real.pi * v * ξ) : ℂ) * Complex.I)
+  have he (v : ℝ) : ‖e v‖ = 1 := by
+    simp [e, Complex.norm_exp, Complex.mul_re, Complex.mul_im]
+  have hfc : Integrable (fun v ↦ conj (f v)) := Complex.conjCLE.toContinuousLinearMap.integrable_comp hf
+  have hI (g : ℝ → ℂ) (hg : Integrable g) : Integrable (fun v ↦ e v * g v) := by
+    have hc : Continuous e := by dsimp [e]; fun_prop
+    refine hg.norm.mono' (hc.aestronglyMeasurable.mul hg.aestronglyMeasurable) ?_
+    exact Filter.Eventually.of_forall fun v ↦ by rw [norm_mul, he, one_mul]
+  rw [← fourier_conj f ξ]
+  simp_rw [Real.fourier_real_eq_integral_exp_smul, smul_eq_mul, Complex.re_eq_add_conj]
+  change (∫ v, e v * ((f v + conj (f v)) / 2)) =
+    ((∫ v, e v * f v) + ∫ v, e v * conj (f v)) / 2
+  simp_rw [← mul_div_assoc, mul_add]
+  rw [integral_div, integral_add (hI f hf) (hI (fun v ↦ conj (f v)) hfc)]
+
+/-- A two-derivative exponential envelope passes to the real part of a Fourier signal. -/
+private theorem fourierRealPart_envelope {f : ℝ → ℂ} {A a : ℝ} (hf : Integrable f)
+    (hC : ContDiff ℝ 2 (𝓕 f))
+    (hB : ∀ j ≤ 2, ∀ ξ : ℝ, ‖iteratedDeriv j (𝓕 f) ξ‖ ≤ A * Real.exp (-a * |ξ|)) :
+    let h (t : ℝ) := ((f t).re : ℂ)
+    Integrable h ∧ ContDiff ℝ 2 (𝓕 h) ∧
+      ∀ j ≤ 2, ∀ ξ : ℝ, ‖iteratedDeriv j (𝓕 h) ξ‖ ≤ A * Real.exp (-a * |ξ|) := by
+  let h (t : ℝ) := ((f t).re : ℂ)
+  let F := 𝓕 f
+  let G (ξ : ℝ) := conj (F (-ξ))
+  have hi : Integrable h := (Complex.ofRealCLM.comp Complex.reCLM).integrable_comp hf
+  have hN : ContDiff ℝ 2 (fun ξ : ℝ ↦ F (-ξ)) := hC.comp contDiff_neg
+  have hG : ContDiff ℝ 2 G := Complex.conjCLE.contDiff.comp hN
+  have he : 𝓕 h = (fun ξ : ℝ ↦ (F ξ + G ξ) / 2) := funext (fourier_ofReal_re hf)
+  refine ⟨hi, by rw [he]; exact (hC.add hG).div_const 2, ?_⟩
+  intro j hj ξ
+  have hnorm : ‖iteratedDeriv j G ξ‖ = ‖iteratedDeriv j F (-ξ)‖ := by
+    rw [← norm_iteratedFDeriv_eq_norm_iteratedDeriv]
+    change ‖iteratedFDeriv ℝ j (Complex.conjLIE ∘ (fun x : ℝ ↦ F (-x))) ξ‖ = _
+    rw [Complex.conjLIE.norm_iteratedFDeriv_comp_left, norm_iteratedFDeriv_eq_norm_iteratedDeriv,
+      iteratedDeriv_comp_neg, norm_smul, norm_pow, norm_neg, norm_one, one_pow, one_mul]
+  have hFj : ContDiff ℝ j F := hC.of_le (by exact_mod_cast hj)
+  have hGj : ContDiff ℝ j G := hG.of_le (by exact_mod_cast hj)
+  rw [he, iteratedDeriv_div_const, iteratedDeriv_fun_add hFj.contDiffAt hGj.contDiffAt,
+    norm_div, norm_ofNat]
+  have hz : ‖iteratedDeriv j G ξ‖ ≤ A * Real.exp (-a * |ξ|) := by
+    rw [hnorm]
+    simpa only [abs_neg] using hB j hj (-ξ)
+  refine (div_le_div_of_nonneg_right ((norm_add_le _ _).trans (add_le_add (hB j hj ξ) hz)) (by norm_num)).trans_eq ?_
+  ring
+
+/-- The real part inherits the physical differentiability and integrability used in the cutoff bound. -/
+private theorem realPart_derivativeProperties {f : ℝ → ℂ}
+    (hf : Differentiable ℝ f) (hi : Integrable (deriv f)) (hc : Continuous (deriv f)) :
+    let h (t : ℝ) := ((f t).re : ℂ)
+    Differentiable ℝ h ∧ Integrable (deriv h) ∧ Continuous (deriv h) := by
+  let L : ℂ →L[ℝ] ℂ := Complex.ofRealCLM.comp Complex.reCLM
+  let h (t : ℝ) := ((f t).re : ℂ)
+  have hd (x : ℝ) : HasDerivAt h (L (deriv f x)) x :=
+    L.hasFDerivAt.comp_hasDerivAt x (hf x).hasDerivAt
+  have he : deriv h = L ∘ deriv f := funext (fun x ↦ (hd x).deriv)
+  refine ⟨fun x ↦ (hd x).differentiableAt, ?_, ?_⟩
+  · change Integrable (deriv h)
+    rw [he]
+    exact L.integrable_comp hi
+  · change Continuous (deriv h)
+    rw [he]
+    exact L.continuous.comp hc
+
+section JacobiRealZeros
+
+open NumberField
+variable {F : Type*} [Field F] [NumberField F]
+local notation "U𝔽" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+local notation "D(" χ ")" => MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ
+
+/-- The real-valued Jacobi zero observable satisfies every input to the Fourier cutoff estimate. -/
+private theorem jacobiRealZeroSeries_fourierEnvelope (χ : U𝔽) {B : ℝ}
+    (hB : ∀ s : ℂ, 0 < D(χ) s → s.re ≤ B)
+    (hW : Summable (fun s : {s : ℂ // 0 < D(χ) s} ↦
+      (D(χ) s.val : ℝ) * ‖mellin fourSquareJacobiLocalizer s.val‖ *
+        Real.exp ((Real.pi / 32) * |s.val.im|))) :
+    ∃ C ≥ 0, ∀ {a U : ℝ}, a ∈ Icc (0 : ℝ) 1 → 0 ≤ U →
+      let f (v : ℝ) := Complex.exp (-(a : ℂ) * ((U + v : ℝ) : ℂ) - (v : ℂ) ^ 2) *
+        ∑' s : {s : ℂ // 0 < D(χ) s}, (D(χ) s.val : ℂ) *
+          mellin fourSquareJacobiLocalizer s.val * Complex.exp (s.val * ((U + v : ℝ) : ℂ))
+      let H (v : ℝ) := ((f v).re : ℂ)
+      Integrable H ∧ Differentiable ℝ H ∧ Integrable (deriv H) ∧ Continuous (deriv H) ∧
+      ContDiff ℝ 2 (𝓕 H) ∧
+      ∀ j ≤ 2, ∀ ξ : ℝ, ‖iteratedDeriv j (𝓕 H) ξ‖ ≤
+        C * Real.exp ((B - a) * U - (2 * Real.pi * (Real.pi / 32)) * |ξ|) := by
+  obtain ⟨C, hC, henv⟩ := jacobiZeroSeries_fourierEnvelope χ hB hW
+  refine ⟨C, hC, ?_⟩
+  intro a U ha hU
+  let f (v : ℝ) := Complex.exp (-(a : ℂ) * ((U + v : ℝ) : ℂ) - (v : ℂ) ^ 2) *
+    ∑' s : {s : ℂ // 0 < D(χ) s}, (D(χ) s.val : ℂ) *
+      mellin fourSquareJacobiLocalizer s.val * Complex.exp (s.val * ((U + v : ℝ) : ℂ))
+  let H (v : ℝ) := ((f v).re : ℂ)
+  have h := henv ha hU
+  change Integrable f ∧ Differentiable ℝ f ∧ Integrable (deriv f) ∧ Continuous (deriv f) ∧
+    ContDiff ℝ 2 (𝓕 f) ∧ _ at h
+  obtain ⟨hI, hD, hDi, hDc, hFC, hh⟩ := h
+  obtain ⟨hHD, hHDi, hHDc⟩ := realPart_derivativeProperties hD hDi hDc
+  have hb (j : ℕ) (hj : j ≤ 2) (ξ : ℝ) : ‖iteratedDeriv j (𝓕 f) ξ‖ ≤
+      (C * Real.exp ((B - a) * U)) * Real.exp (-(2 * Real.pi * (Real.pi / 32)) * |ξ|) := by
+    rw [mul_assoc, ← Real.exp_add, neg_mul, ← sub_eq_add_neg]
+    exact hh j hj ξ
+  obtain ⟨hHI, hHFC, hHb⟩ := fourierRealPart_envelope hI hFC hb
+  change Integrable H ∧ Differentiable ℝ H ∧ Integrable (deriv H) ∧ Continuous (deriv H) ∧
+    ContDiff ℝ 2 (𝓕 H) ∧ _
+  refine ⟨hHI, hHD, hHDi, hHDc, hHFC, fun j hj ξ ↦ ?_⟩
+  rw [sub_eq_add_neg, Real.exp_add, ← neg_mul, ← mul_assoc]
+  exact hHb j hj ξ
+
+end JacobiRealZeros
+
+end RiemannMasullo.Isolated
+
+end
+
+section
+
+open Filter MeasureTheory
+open scoped ContDiff Convolution FourierTransform Real RealInnerProductSpace Topology
+
+namespace RiemannMasullo.Isolated
+
+set_option maxHeartbeats 800000
+
+private theorem continuous_fourier {g : ℝ → ℂ} (hg : Integrable g) : Continuous (𝓕 g) :=
+  VectorFourier.fourierIntegral_continuous Real.continuous_fourierChar
+    (innerSL ℝ).continuous₂ hg
+
+/-- The inverse Fourier transform is integrable with an explicit bound from two derivatives. -/
+private theorem fourierInv_integral_norm_le {g : ℝ → ℂ} (hg : ContDiff ℝ 2 g)
+    (hi : ∀ j ≤ 2, Integrable (iteratedDeriv j g)) :
+    Integrable (𝓕⁻ g) ∧
+      (∫ x, ‖𝓕⁻ g x‖) ≤
+        Real.pi * ((∫ t, ‖g t‖) + (4 * Real.pi ^ 2)⁻¹ * ∫ t, ‖iteratedDeriv 2 g t‖) := by
+  let C := (∫ t, ‖g t‖) + (4 * Real.pi ^ 2)⁻¹ * ∫ t, ‖iteratedDeriv 2 g t‖
+  have hc : Continuous (𝓕⁻ g) := by
+    have hg₀ : Integrable g := by simpa using hi 0 (by decide)
+    rw [show 𝓕⁻ g = (fun x : ℝ ↦ 𝓕 g (-x)) from funext (Real.fourierInv_eq_fourier_neg g)]
+    exact (continuous_fourier hg₀).comp continuous_neg
+  have hbound (x : ℝ) : ‖𝓕⁻ g x‖ ≤ C * (1 + x ^ 2)⁻¹ := by
+    rw [Real.fourierInv_eq_fourier_neg, ← div_eq_mul_inv, le_div_iff₀ (by positivity), mul_comm]
+    simpa only [neg_sq, C] using Real.one_add_sq_mul_norm_fourier_le hg hi (-x)
+  have hmaj := (integrable_inv_one_add_sq : Integrable (fun x : ℝ ↦ (1 + x ^ 2)⁻¹)).const_mul C
+  have hgi : Integrable (𝓕⁻ g) :=
+    hmaj.mono' hc.aestronglyMeasurable (Filter.Eventually.of_forall hbound)
+  refine ⟨hgi, ?_⟩
+  calc
+    _ ≤ ∫ x : ℝ, C * (1 + x ^ 2)⁻¹ := integral_mono hgi.norm hmaj hbound
+    _ = _ := by rw [integral_const_mul, integral_univ_inv_one_add_sq, mul_comm]
+
+/-- A spectral tail starting at `T` pays the full exponential rate up to arbitrary fixed slack. -/
+private theorem integral_norm_of_expSpectralTail {g : ℝ → ℂ} {a d A T : ℝ}
+    (hd : 0 < d) (had : d < a) (hA : 0 ≤ A) (hgm : AEStronglyMeasurable g volume)
+    (hs : ∀ x : ℝ, |x| < T → g x = 0)
+    (he : ∀ x : ℝ, ‖g x‖ ≤ A * (1 + |x|) * Real.exp (-a * |x|)) :
+    let c := (a - d) / 2
+    Integrable g ∧ (∫ x, ‖g x‖) ≤
+      (1 + c⁻¹) * (∫ x : ℝ, Real.exp (-(c * |x|))) * A * Real.exp (-d * T) := by
+  let c : ℝ := (a - d) / 2
+  let D : ℝ := (1 + c⁻¹) * A * Real.exp (-d * T)
+  have hc : 0 < c := by dsimp [c]; linarith
+  have hD : 0 ≤ D := by dsimp [D]; positivity
+  have hb (x : ℝ) : ‖g x‖ ≤ D * Real.exp (-(c * |x|)) := by
+    by_cases h : |x| < T
+    · rw [hs x h, norm_zero]
+      positivity
+    have hx : T ≤ |x| := le_of_not_gt h
+    have hx₀ : 0 ≤ |x| := abs_nonneg _
+    have hp : |x| ≤ c⁻¹ * Real.exp (c * |x|) := by
+      rw [← div_eq_inv_mul, le_div_iff₀ hc]
+      linarith [Real.add_one_le_exp (c * |x|)]
+    have hP : 1 + |x| ≤ (1 + c⁻¹) * Real.exp (c * |x|) := by
+      rw [add_mul, one_mul]
+      exact add_le_add (Real.one_le_exp (mul_nonneg hc.le hx₀)) hp
+    have hE : -a * |x| + c * |x| ≤ -d * T - c * |x| := by
+      have hd' := mul_le_mul_of_nonneg_left hx hd.le
+      dsimp [c]
+      dsimp [c] at hP
+      nlinarith only [hd']
+    calc
+      _ ≤ A * ((1 + c⁻¹) * Real.exp (c * |x|)) * Real.exp (-a * |x|) := by
+        exact (he x).trans <| mul_le_mul_of_nonneg_right
+          (mul_le_mul_of_nonneg_left hP hA) (Real.exp_nonneg _)
+      _ = ((1 + c⁻¹) * A) * Real.exp (-a * |x| + c * |x|) := by
+        rw [Real.exp_add]; ring
+      _ ≤ ((1 + c⁻¹) * A) * Real.exp (-d * T - c * |x|) :=
+        mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr hE) (by positivity)
+      _ = _ := by rw [sub_eq_add_neg, Real.exp_add, neg_mul]; dsimp [D]; ring_nf
+  have hmaj := (RiemannMasullo.integrable_exp_neg_mul_abs hc).const_mul D
+  have hgi : Integrable g := hmaj.mono' hgm (Filter.Eventually.of_forall hb)
+  refine ⟨hgi, ?_⟩
+  calc
+    _ ≤ ∫ x : ℝ, D * Real.exp (-(c * |x|)) := integral_mono hgi.norm hmaj hb
+    _ = _ := by rw [integral_const_mul]; dsimp [D, c]; ring
+
+/-- The norm integral of a convolution is bounded by the product of the norm integrals. -/
+private theorem integral_norm_convolution_le {f g : ℝ → ℂ}
+    (hf : Integrable f) (hg : Integrable g) :
+    (∫ x, ‖(f ⋆[ContinuousLinearMap.mul ℂ ℂ, volume] g) x‖) ≤
+      (∫ x, ‖f x‖) * ∫ x, ‖g x‖ := by
+  let lf := ContinuousLinearMap.mul ℂ ℂ
+  let lr := ContinuousLinearMap.mul ℝ ℝ
+  have hfc := hf.integrable_convolution (L := lf) hg
+  have hrc := hf.norm.integrable_convolution (L := lr) hg.norm
+  have hpt (x : ℝ) : ‖(f ⋆[lf, volume] g) x‖ ≤
+      ((fun y ↦ ‖f y‖) ⋆[lr, volume] (fun y ↦ ‖g y‖)) x := by
+    change ‖∫ t, f t * g (x - t)‖ ≤ ∫ t, ‖f t‖ * ‖g (x - t)‖
+    simpa only [norm_mul] using norm_integral_le_integral_norm (fun t ↦ f t * g (x - t))
+  exact (integral_mono hfc.norm hrc hpt).trans_eq (integral_convolution lr hf.norm hg.norm)
+
+/-- Scaling a spectral multiplier by `T` in value and argument scales its inverse by `T²`. -/
+private theorem fourierInv_scaled_multiplier (m : ℝ → ℂ) {T : ℝ} (hT : 0 < T) (x : ℝ) :
+    𝓕⁻ (fun ξ : ℝ ↦ (T : ℂ) * m (T⁻¹ * ξ)) x =
+      (T : ℂ) ^ 2 * 𝓕⁻ m (T * x) := by
+  let F (ξ : ℝ) := Complex.exp ((↑(2 * Real.pi * (ξ * x)) : ℂ) * Complex.I) *
+    ((T : ℂ) * m (T⁻¹ * ξ))
+  have he : (∫ ξ : ℝ, F ξ) = (T : ℂ) * ∫ ξ : ℝ, F (T * ξ) := by
+    rw [Measure.integral_comp_mul_left, abs_of_pos (inv_pos.mpr hT), Complex.real_smul,
+      ← mul_assoc, ← Complex.ofReal_mul, mul_inv_cancel₀ hT.ne', Complex.ofReal_one, one_mul]
+  rw [Real.fourierInv_eq', Real.fourierInv_eq']
+  simp only [Real.inner_apply, smul_eq_mul]
+  change (∫ ξ : ℝ, F ξ) = _
+  rw [he, ← integral_const_mul, ← integral_const_mul]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ ↦ ?_)
+  dsimp only [F]
+  rw [← mul_assoc T⁻¹ T, inv_mul_cancel₀ hT.ne', one_mul,
+    show T * ξ * x = ξ * (T * x) by ring]
+  ring
+
+
+private theorem fourierInv_continuous {m : ℝ → ℂ} (hm : Integrable m) :
+    Continuous (𝓕⁻ m) := by
+  rw [show 𝓕⁻ m = (fun x : ℝ ↦ 𝓕 m (-x)) from funext (Real.fourierInv_eq_fourier_neg m)]
+  exact (continuous_fourier hm).comp continuous_neg
+
+private theorem fourierInv_add {f g : ℝ → ℂ} (hf : Integrable f) (hg : Integrable g) (x : ℝ) :
+    𝓕⁻ (fun v ↦ f v + g v) x = 𝓕⁻ f x + 𝓕⁻ g x := by
+  rw [Real.fourierInv_eq, Real.fourierInv_eq f, Real.fourierInv_eq g]
+  simp_rw [smul_add]
+  exact integral_add (by
+    simpa only [inner_neg_right, neg_neg] using (Real.fourierIntegral_convergent_iff (-x)).2 hf)
+    (by simpa only [inner_neg_right, neg_neg] using (Real.fourierIntegral_convergent_iff (-x)).2 hg)
+
+/-- The inverse of a product with a smooth multiplier is the physical convolution. -/
+private theorem fourierInv_mul_eq {H M : ℝ → ℂ}
+    (hH : Integrable H) (hM : Integrable M) (hMc : Continuous M) (hK : Integrable (𝓕⁻ M)) :
+    Integrable (fun ξ ↦ M ξ * 𝓕 H ξ) ∧
+      𝓕⁻ (fun ξ ↦ M ξ * 𝓕 H ξ) = (𝓕⁻ M) ⋆[ContinuousLinearMap.mul ℂ ℂ, volume] H := by
+  let K := 𝓕⁻ M
+  let low := K ⋆[ContinuousLinearMap.mul ℂ ℂ, volume] H
+  have hL : Integrable low := hK.integrable_convolution (L := ContinuousLinearMap.mul ℂ ℂ) hH
+  have hKb : BddAbove (Set.range fun x ↦ ‖K x‖) := by
+    refine ⟨∫ t, ‖M t‖, ?_⟩
+    rintro y ⟨x, rfl⟩
+    change ‖𝓕⁻ M x‖ ≤ _
+    rw [Real.fourierInv_eq_fourier_neg]
+    exact Real.norm_fourier_le_integral_norm _ _
+  have hLc : Continuous low :=
+    hKb.continuous_convolution_left_of_integrable (ContinuousLinearMap.mul ℂ ℂ)
+      (fourierInv_continuous hM) hH
+  have hFM : 𝓕 K = M := by
+    have hr : Integrable (𝓕 M) := by
+      have he : 𝓕 M = (fun x : ℝ ↦ K (-x)) := by
+        funext x
+        change _ = 𝓕⁻ M (-x)
+        rw [Real.fourierInv_eq_fourier_neg, neg_neg]
+      rw [he]
+      exact hK.comp_neg
+    exact hMc.fourier_fourierInv_eq hM hr
+  have hFL : 𝓕 low = fun ξ : ℝ ↦ M ξ * 𝓕 H ξ := by
+    funext ξ
+    change 𝓕 (K ⋆[ContinuousLinearMap.mul ℂ ℂ, volume] H) ξ = _
+    rw [Real.fourier_mul_convolution_eq hK hH, hFM]
+  have hFLi : Integrable (𝓕 low) := by
+    refine (hM.norm.mul_const (∫ t, ‖H t‖)).mono' ?_ (Filter.Eventually.of_forall fun ξ ↦ ?_)
+    · exact (continuous_fourier hL).aestronglyMeasurable
+    · change ‖𝓕 low ξ‖ ≤ ‖M ξ‖ * ∫ t, ‖H t‖
+      rw [hFL, norm_mul]
+      exact mul_le_mul_of_nonneg_left (Real.norm_fourier_le_integral_norm H ξ) (norm_nonneg _)
+  rw [← hFL]
+  exact ⟨hFLi, hLc.fourierInv_fourier_eq hL hFLi⟩
+
+private theorem norm_scaled_multiplier (m : ℝ → ℂ) {T : ℝ} (hT : 0 < T)
+    (hmI : Integrable (𝓕⁻ m)) :
+    let M (ξ : ℝ) := (T : ℂ) * m (T⁻¹ * ξ)
+    Integrable (𝓕⁻ M) ∧ (∫ x, ‖𝓕⁻ M x‖) = T * ∫ x, ‖𝓕⁻ m x‖ := by
+  dsimp only
+  rw [funext (fourierInv_scaled_multiplier m hT)]
+  refine ⟨(hmI.comp_mul_left' hT.ne').const_mul _, ?_⟩
+  simp_rw [norm_mul, norm_pow, Complex.norm_real, Real.norm_of_nonneg hT.le]
+  rw [integral_const_mul, Measure.integral_comp_mul_left (fun x ↦ ‖𝓕⁻ m x‖) T,
+    abs_of_pos (inv_pos.mpr hT), smul_eq_mul, ← mul_assoc, pow_two, mul_assoc T,
+    mul_inv_cancel₀ hT.ne', mul_one]
+
+/-- A fixed low-frequency multiplier and an integrable high-frequency remainder give an
+exact L¹ estimate for the differentiated signal. -/
+private theorem derivativeCost_of_fourierSplit {H m G : ℝ → ℂ} {T : ℝ} (hT : 0 < T)
+    (hH : Integrable H) (hD : Integrable (deriv H)) (hDc : Continuous (deriv H))
+    (hm : Integrable m) (hmc : Continuous m) (hmI : Integrable (𝓕⁻ m))
+    (hG : Integrable G) (hGI : Integrable (𝓕⁻ G))
+    (hSplit : ∀ ξ : ℝ, 𝓕 (deriv H) ξ = (T : ℂ) * m (T⁻¹ * ξ) * 𝓕 H ξ + G ξ) :
+    (∫ x, ‖deriv H x‖) ≤
+      T * (∫ x, ‖𝓕⁻ m x‖) * (∫ x, ‖H x‖) + ∫ x, ‖𝓕⁻ G x‖ := by
+  let M (ξ : ℝ) := (T : ℂ) * m (T⁻¹ * ξ)
+  let K := 𝓕⁻ M
+  let F (ξ : ℝ) := M ξ * 𝓕 H ξ
+  let low := K ⋆[ContinuousLinearMap.mul ℂ ℂ, volume] H
+  have hM : Integrable M := (hm.comp_mul_left' (inv_ne_zero hT.ne')).const_mul _
+  have hMc : Continuous M := continuous_const.mul (hmc.comp (continuous_const.mul continuous_id))
+  have hScale := norm_scaled_multiplier m hT hmI
+  have hK : Integrable K := hScale.1
+  have hKn : (∫ x, ‖K x‖) = T * ∫ x, ‖𝓕⁻ m x‖ := hScale.2
+  have hL : Integrable low := hK.integrable_convolution (L := ContinuousLinearMap.mul ℂ ℂ) hH
+  have hProd := fourierInv_mul_eq (H := H) (M := M) hH hM hMc hK
+  have hFi : Integrable F := hProd.1
+  have hF : 𝓕⁻ F = low := hProd.2
+  have hEq : 𝓕 (deriv H) = fun ξ ↦ F ξ + G ξ := funext hSplit
+  have hFDi : Integrable (𝓕 (deriv H)) := by rw [hEq]; exact hFi.add hG
+  have hsplit (x : ℝ) : deriv H x = low x + 𝓕⁻ G x := by
+    calc
+      _ = 𝓕⁻ (𝓕 (deriv H)) x := (hD.fourierInv_fourier_eq hFDi hDc.continuousAt).symm
+      _ = 𝓕⁻ F x + 𝓕⁻ G x :=
+        (congrArg (fun g : ℝ → ℂ ↦ 𝓕⁻ g x) hEq).trans
+          (fourierInv_add (f := F) (g := G) hFi hG x)
+      _ = _ := congrArg (fun g : ℝ → ℂ ↦ g x + 𝓕⁻ G x) hF
+  calc
+    _ ≤ ∫ x, ‖low x‖ + ‖𝓕⁻ G x‖ := integral_mono hD.norm (hL.norm.add hGI.norm)
+      (fun x ↦ by change ‖deriv H x‖ ≤ ‖low x‖ + ‖𝓕⁻ G x‖; rw [hsplit x]; exact norm_add_le _ _)
+    _ = (∫ x, ‖low x‖) + ∫ x, ‖𝓕⁻ G x‖ := integral_add hL.norm hGI.norm
+    _ ≤ (∫ x, ‖K x‖) * (∫ x, ‖H x‖) + ∫ x, ‖𝓕⁻ G x‖ :=
+      add_le_add (integral_norm_convolution_le (f := K) (g := H) hK hH) le_rfl
+    _ = _ := congrArg (fun y : ℝ ↦ y * (∫ x, ‖H x‖) + ∫ x, ‖𝓕⁻ G x‖) hKn
+
+/-- A scaled smooth plateau preserves the exponential estimates for the first two spectral derivatives. -/
+private theorem smoothFourierTail {χ q : ℝ → ℂ} {T A B a : ℝ}
+    (hT : 1 ≤ T) (hA : 0 ≤ A) (hB : 0 ≤ B)
+    (hχ : ContDiff ℝ 2 χ) (hq : ContDiff ℝ 2 q)
+    (hOne : ∀ x : ℝ, |x| ≤ 1 → χ x = 1)
+    (hχB : ∀ j ≤ 2, ∀ x, ‖iteratedDeriv j χ x‖ ≤ B)
+    (hqB : ∀ j ≤ 2, ∀ x, ‖iteratedDeriv j q x‖ ≤ A * (1 + |x|) * Real.exp (-a * |x|)) :
+    let G (x : ℝ) := (1 - χ (T⁻¹ * x)) * q x
+    ContDiff ℝ 2 G ∧ (∀ j ≤ 2, ∀ x : ℝ, |x| < T → iteratedDeriv j G x = 0) ∧
+      (∀ j ≤ 2, ∀ x : ℝ, ‖iteratedDeriv j G x‖ ≤
+        (4 * (1 + B) * A) * (1 + |x|) * Real.exp (-a * |x|)) := by
+  let P (x : ℝ) := 1 - χ (T⁻¹ * x)
+  let G (x : ℝ) := P x * q x
+  have hTc : 0 < T := zero_lt_one.trans_le hT
+  have hScaled : ContDiff ℝ 2 (fun x : ℝ ↦ χ (T⁻¹ * x)) := by fun_prop
+  have hP : ContDiff ℝ 2 P := contDiff_const.sub hScaled
+  have hG : ContDiff ℝ 2 G := hP.mul hq
+  have hPconst (x : ℝ) (hx : |x| < T) : P x = 0 := by
+    have hb : |T⁻¹ * x| ≤ 1 := by
+      rw [abs_mul, abs_of_pos (inv_pos.mpr hTc)]
+      exact (mul_le_mul_of_nonneg_left hx.le (inv_nonneg.mpr hTc.le)).trans_eq (inv_mul_cancel₀ hTc.ne')
+    simp only [P, hOne _ hb, sub_self]
+  have hsupp (j : ℕ) (x : ℝ) (hx : |x| < T) : iteratedDeriv j G x = 0 := by
+    have hGzero : G =ᶠ[𝓝 x] (fun _ : ℝ ↦ (0 : ℂ)) := by
+      filter_upwards [(isOpen_lt continuous_abs continuous_const).mem_nhds hx] with y hy
+      change P y * q y = 0
+      rw [hPconst y hy, zero_mul]
+    rw [hGzero.iteratedDeriv_eq j]
+    simp
+  have hPnorm (j : ℕ) (hj : j ≤ 2) (x : ℝ) : ‖iteratedDeriv j P x‖ ≤ 1 + B := by
+    have hχj : ContDiff ℝ j χ := hχ.of_le (by exact_mod_cast hj)
+    have hSj : ContDiff ℝ j (fun u : ℝ ↦ χ (T⁻¹ * u)) := hScaled.of_le (by exact_mod_cast hj)
+    change ‖iteratedDeriv j (fun u : ℝ ↦ 1 - χ (T⁻¹ * u)) x‖ ≤ _
+    rw [iteratedDeriv_fun_sub contDiff_const.contDiffAt hSj.contDiffAt,
+      iteratedDeriv_comp_const_smul hχj]
+    have hconst : ‖iteratedDeriv j (fun _ : ℝ ↦ (1 : ℂ)) x‖ ≤ 1 := by
+      cases j with
+      | zero => simp only [iteratedDeriv_zero, norm_one, le_rfl]
+      | succ j => simp only [iteratedDeriv_const, Nat.succ_ne_zero, ite_false, norm_zero, zero_le_one]
+    refine (norm_sub_le _ _).trans (add_le_add hconst ?_)
+    rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+    have hI : T⁻¹ ^ j ≤ 1 := pow_le_one₀ (inv_nonneg.mpr hTc.le) (inv_le_one_of_one_le₀ hT)
+    exact (mul_le_mul_of_nonneg_left (hχB j hj _) (by positivity)).trans
+      (by simpa only [one_mul] using mul_le_mul_of_nonneg_right hI hB)
+  refine ⟨hG, fun j _ x hx ↦ hsupp j x hx, fun j hj x ↦ ?_⟩
+  change ‖iteratedDeriv j (fun u : ℝ ↦ P u * q u) x‖ ≤ _
+  rw [iteratedDeriv_fun_mul (hP.of_le (by exact_mod_cast hj)).contDiffAt
+    (hq.of_le (by exact_mod_cast hj)).contDiffAt]
+  calc
+    _ ≤ ∑ i ∈ Finset.range (j + 1),
+        ‖(j.choose i : ℂ) * iteratedDeriv i P x * iteratedDeriv (j - i) q x‖ := norm_sum_le _ _
+    _ ≤ ∑ i ∈ Finset.range (j + 1), (j.choose i : ℝ) *
+        ((1 + B) * (A * (1 + |x|) * Real.exp (-a * |x|))) := by
+      apply Finset.sum_le_sum
+      intro i hi
+      have hij : i ≤ j := Nat.lt_succ_iff.mp (Finset.mem_range.mp hi)
+      rw [norm_mul, norm_mul, Complex.norm_natCast, mul_assoc]
+      refine mul_le_mul_of_nonneg_left ?_ (Nat.cast_nonneg _)
+      exact mul_le_mul (hPnorm i (hij.trans hj) x)
+        (hqB (j - i) ((Nat.sub_le ..).trans hj) x) (norm_nonneg _) (by positivity)
+    _ = (2 : ℝ) ^ j * ((1 + B) * (A * (1 + |x|) * Real.exp (-a * |x|))) := by
+      rw [← Finset.sum_mul, ← Nat.cast_sum, Nat.sum_range_choose, Nat.cast_pow, Nat.cast_ofNat]
+    _ ≤ (4 * (1 + B) * A) * (1 + |x|) * Real.exp (-a * |x|) := by
+      calc
+        _ ≤ 4 * ((1 + B) * (A * (1 + |x|) * Real.exp (-a * |x|))) :=
+          mul_le_mul_of_nonneg_right (by convert pow_le_pow_right₀ (by norm_num : (1 : ℝ) ≤ 2) hj using 1; norm_num)
+            (by positivity)
+        _ = _ := by ring
+
+private theorem iteratedDeriv_compact {f : ℝ → ℂ} (hf : HasCompactSupport f) (j : ℕ) :
+    HasCompactSupport (iteratedDeriv j f) := by
+  induction j with
+  | zero => simpa only [iteratedDeriv_zero] using hf
+  | succ j ih => rw [iteratedDeriv_succ]; exact ih.deriv
+
+private noncomputable def fourierDerivativeSymbol (x : ℝ) : ℂ :=
+  2 * (Real.pi : ℂ) * Complex.I * (x : ℂ)
+
+private theorem fourierDerivativeSymbol_contDiff :
+    ContDiff ℝ 2 fourierDerivativeSymbol := by
+  have he : fourierDerivativeSymbol = fun x ↦ x • (2 * (Real.pi : ℂ) * Complex.I) := by
+    funext x
+    rw [fourierDerivativeSymbol, Complex.real_smul]
+    ring
+  rw [he]
+  exact contDiff_id.smul contDiff_const
+
+private theorem symbol_norm_derivatives (j : ℕ) (x : ℝ) :
+    ‖iteratedDeriv j fourierDerivativeSymbol x‖ ≤
+      ‖2 * (Real.pi : ℂ) * Complex.I‖ * (1 + |x|) := by
+  let Z : ℂ := 2 * (Real.pi : ℂ) * Complex.I
+  have he : fourierDerivativeSymbol = fun x ↦ x • Z := by
+    funext x
+    rw [fourierDerivativeSymbol, Complex.real_smul]
+    dsimp [Z]
+    ring
+  rw [he, iteratedDeriv_smul_const contDiff_id.contDiffAt Z, norm_smul, mul_comm, Real.norm_eq_abs]
+  apply mul_le_mul_of_nonneg_left _ (norm_nonneg _)
+  rw [iteratedDeriv_fun_id]
+  split_ifs <;> simp [abs_nonneg]; positivity
+
+private theorem fourierDerivativeSymbol_growth {f : ℝ → ℂ} {A a : ℝ}
+    (hA : 0 ≤ A) (hf : ContDiff ℝ 2 f)
+    (hB : ∀ j ≤ 2, ∀ x, ‖iteratedDeriv j f x‖ ≤ A * Real.exp (-a * |x|)) :
+    ∀ j ≤ 2, ∀ x, ‖iteratedDeriv j (fun u ↦ fourierDerivativeSymbol u * f u) x‖ ≤
+      (4 * ‖2 * (Real.pi : ℂ) * Complex.I‖ * A) * (1 + |x|) * Real.exp (-a * |x|) := by
+  intro j hj x
+  let Z : ℝ := ‖2 * (Real.pi : ℂ) * Complex.I‖
+  have hS : ContDiff ℝ j fourierDerivativeSymbol := fourierDerivativeSymbol_contDiff.of_le (by exact_mod_cast hj)
+  have hfj : ContDiff ℝ j f := hf.of_le (by exact_mod_cast hj)
+  rw [iteratedDeriv_fun_mul hS.contDiffAt hfj.contDiffAt]
+  calc
+    _ ≤ ∑ i ∈ Finset.range (j + 1),
+        ‖(j.choose i : ℂ) * iteratedDeriv i fourierDerivativeSymbol x * iteratedDeriv (j - i) f x‖ :=
+      norm_sum_le _ _
+    _ ≤ ∑ i ∈ Finset.range (j + 1), (j.choose i : ℝ) *
+        ((Z * (1 + |x|)) * (A * Real.exp (-a * |x|))) := by
+      apply Finset.sum_le_sum
+      intro i hi
+      rw [norm_mul, norm_mul, Complex.norm_natCast, mul_assoc]
+      refine mul_le_mul_of_nonneg_left ?_ (Nat.cast_nonneg _)
+      exact mul_le_mul (symbol_norm_derivatives i x)
+        (hB (j - i) ((Nat.sub_le ..).trans hj) x) (norm_nonneg _) (by dsimp [Z]; positivity)
+    _ = (2 : ℝ) ^ j * ((Z * (1 + |x|)) * (A * Real.exp (-a * |x|))) := by
+      rw [← Finset.sum_mul, ← Nat.cast_sum, Nat.sum_range_choose, Nat.cast_pow, Nat.cast_ofNat]
+    _ ≤ _ := by
+      calc
+        _ ≤ 4 * ((Z * (1 + |x|)) * (A * Real.exp (-a * |x|))) :=
+          mul_le_mul_of_nonneg_right (by convert pow_le_pow_right₀ (by norm_num : (1 : ℝ) ≤ 2) hj using 1; norm_num)
+            (by dsimp [Z]; positivity)
+        _ = _ := by dsimp [Z]; ring
+
+
+private noncomputable def spectralEnvelope (a x : ℝ) : ℝ :=
+  (1 + |x|) * Real.exp (-a * |x|)
+
+private theorem spectralEnvelope_integrable {a : ℝ} (ha : 0 < a) :
+    Integrable (spectralEnvelope a) := by
+  have h := integral_norm_of_expSpectralTail (g := fun x ↦ (spectralEnvelope a x : ℂ))
+    (a := a) (d := a / 2) (A := 1) (T := 0) (by linarith) (by linarith) zero_le_one
+    ((by unfold spectralEnvelope; fun_prop : Continuous (fun x ↦ (spectralEnvelope a x : ℂ))).aestronglyMeasurable)
+    (fun x hx ↦ (not_lt_of_ge (abs_nonneg x) hx).elim) (fun x ↦ by
+      rw [Complex.norm_real, Real.norm_of_nonneg (by dsimp [spectralEnvelope]; positivity), one_mul]
+      rfl)
+  exact h.1.re.congr (Filter.Eventually.of_forall fun x ↦ Complex.ofReal_re _)
+
+/-- A tail starting at `T` has the exact exponential decay rate with a linear prefactor. -/
+private theorem integral_norm_of_exactExpSpectralTail {g : ℝ → ℂ} {a A T : ℝ}
+    (ha : 0 < a) (hA : 0 ≤ A) (hT : 0 ≤ T) (hgm : AEStronglyMeasurable g volume)
+    (hs : ∀ x : ℝ, |x| < T → g x = 0)
+    (he : ∀ x : ℝ, ‖g x‖ ≤ A * (1 + |x|) * Real.exp (-a * |x|)) :
+    Integrable g ∧ (∫ x, ‖g x‖) ≤
+      (2 * ∫ x, spectralEnvelope a x) * A * (1 + T) * Real.exp (-a * T) := by
+  let E := spectralEnvelope a
+  let D := A * (1 + T) * Real.exp (-a * T)
+  have hD : 0 ≤ D := by dsimp [D]; positivity
+  have hE (x : ℝ) : 0 ≤ E x := by dsimp [E, spectralEnvelope]; positivity
+  have htranslate (x r : ℝ) (hr : 0 ≤ r) (heq : |x| = T + r) :
+      ‖g x‖ ≤ D * ((1 + r) * Real.exp (-a * r)) := by
+    have hh := he x
+    rw [heq, show -a * (T + r) = -a * T + -a * r by ring, Real.exp_add] at hh
+    refine hh.trans ?_
+    calc
+      _ ≤ A * ((1 + T) * (1 + r)) * (Real.exp (-a * T) * Real.exp (-a * r)) := by
+        gcongr
+        nlinarith [mul_nonneg hT hr]
+      _ = _ := by dsimp [D]; ring
+  have hbound (x : ℝ) : ‖g x‖ ≤ D * (E (x - T) + E (x + T)) := by
+    by_cases h : |x| < T
+    · rw [hs x h, norm_zero]
+      exact mul_nonneg hD (add_nonneg (hE _) (hE _))
+    have hx : T ≤ |x| := le_of_not_gt h
+    by_cases hx₀ : 0 ≤ x
+    · have heq : |x| = T + |x - T| := by
+        rw [abs_of_nonneg hx₀] at hx ⊢
+        rw [abs_of_nonneg (sub_nonneg.mpr hx)]
+        ring
+      exact (htranslate x |x - T| (abs_nonneg _) heq).trans
+        (mul_le_mul_of_nonneg_left (le_add_of_nonneg_right (hE _)) hD)
+    · have hnx : x ≤ 0 := le_of_not_ge hx₀
+      have heq : |x| = T + |x + T| := by
+        rw [abs_of_nonpos hnx] at hx ⊢
+        rw [abs_of_nonpos (by linarith : x + T ≤ 0)]
+        ring
+      exact (htranslate x |x + T| (abs_nonneg _) heq).trans
+        (mul_le_mul_of_nonneg_left (le_add_of_nonneg_left (hE _)) hD)
+  have hE₀ : Integrable E := spectralEnvelope_integrable ha
+  have hEm := hE₀.comp_sub_right T
+  have hEp := hE₀.comp_add_right T
+  have hmaj := (hEm.add hEp).const_mul D
+  have hg : Integrable g := hmaj.mono' hgm (Filter.Eventually.of_forall hbound)
+  refine ⟨hg, ?_⟩
+  calc
+    _ ≤ ∫ x, D * (E (x - T) + E (x + T)) := integral_mono hg.norm hmaj hbound
+    _ = _ := by
+      rw [integral_const_mul, integral_add hEm hEp]
+      simp only [sub_eq_add_neg, integral_add_right_eq_self E]
+      dsimp [D, E]
+      ring
+
+/-- Polynomially weighted frequency tails invert with the exact decay rate `a`. -/
+private theorem fourierInv_norm_of_exactExpSpectralTail {g : ℝ → ℂ} {a A T : ℝ}
+    (ha : 0 < a) (hA : 0 ≤ A) (hT : 0 ≤ T) (hg : ContDiff ℝ 2 g)
+    (hs : ∀ j ≤ 2, ∀ x : ℝ, |x| < T → iteratedDeriv j g x = 0)
+    (he : ∀ j ≤ 2, ∀ x : ℝ, ‖iteratedDeriv j g x‖ ≤ A * (1 + |x|) * Real.exp (-a * |x|)) :
+    Integrable g ∧ Integrable (𝓕⁻ g) ∧
+      (∫ x, ‖𝓕⁻ g x‖) ≤
+        (Real.pi * (1 + (4 * Real.pi ^ 2)⁻¹) * (2 * ∫ x, spectralEnvelope a x)) *
+          A * (1 + T) * Real.exp (-a * T) := by
+  let B := (2 * ∫ x, spectralEnvelope a x) * A * (1 + T) * Real.exp (-a * T)
+  have hj (j : ℕ) (hj : j ≤ 2) : Integrable (iteratedDeriv j g) ∧
+      (∫ x, ‖iteratedDeriv j g x‖) ≤ B :=
+    integral_norm_of_exactExpSpectralTail ha hA hT
+      (hg.continuous_iteratedDeriv j (by exact_mod_cast hj)).aestronglyMeasurable (hs j hj) (he j hj)
+  have hg₀ : Integrable g := by simpa using (hj 0 (by decide)).1
+  have h₀ : (∫ x, ‖g x‖) ≤ B := by simpa using (hj 0 (by decide)).2
+  obtain ⟨hInv, hB⟩ := fourierInv_integral_norm_le hg (fun j hj' ↦ (hj j hj').1)
+  refine ⟨hg₀, hInv, hB.trans ?_⟩
+  calc
+    _ ≤ Real.pi * (B + (4 * Real.pi ^ 2)⁻¹ * B) := by
+      refine mul_le_mul_of_nonneg_left (add_le_add h₀ ?_) Real.pi_nonneg
+      exact mul_le_mul_of_nonneg_left (hj 2 le_rfl).2 (by positivity)
+    _ = _ := by dsimp [B]; ring
+
+/-- Exponentially controlled Fourier derivatives imply an L¹ first-derivative cost, with a
+linear cutoff cost and an exponentially small remainder. -/
+private theorem derivativeCost_of_compactFourierCutoff {χ : ℝ → ℂ} {a B : ℝ}
+    (ha : 0 < a) (hB : 0 ≤ B)
+    (hχ : ContDiff ℝ 2 χ) (hχs : HasCompactSupport χ)
+    (hOne : ∀ x : ℝ, |x| ≤ 1 → χ x = 1)
+    (hχB : ∀ j ≤ 2, ∀ x, ‖iteratedDeriv j χ x‖ ≤ B) :
+    ∃ C₁ ≥ 0, ∃ C₂ ≥ 0, ∀ {H : ℝ → ℂ} {A T : ℝ},
+      0 ≤ A → 1 ≤ T → Integrable H → Differentiable ℝ H →
+      Integrable (deriv H) → Continuous (deriv H) → ContDiff ℝ 2 (𝓕 H) →
+      (∀ j ≤ 2, ∀ x, ‖iteratedDeriv j (𝓕 H) x‖ ≤ A * Real.exp (-a * |x|)) →
+      (∫ x, ‖deriv H x‖) ≤ C₁ * T * (∫ x, ‖H x‖) + C₂ * A * (1 + T) * Real.exp (-a * T) := by
+  let m (ξ : ℝ) := fourierDerivativeSymbol ξ * χ ξ
+  let C₁ := ∫ x, ‖𝓕⁻ m x‖
+  let Z : ℝ := ‖2 * (Real.pi : ℂ) * Complex.I‖
+  let C₂ := (Real.pi * (1 + (4 * Real.pi ^ 2)⁻¹) * (2 * ∫ x, spectralEnvelope a x)) *
+    (16 * (1 + B) * Z)
+  have hEI : 0 ≤ ∫ x, spectralEnvelope a x :=
+    integral_nonneg (fun x ↦ by unfold spectralEnvelope; positivity)
+  refine ⟨C₁, by positivity, C₂, by dsimp [C₂]; positivity, ?_⟩
+  intro H A T hA hT hH hHD hDi hDc hFC hFB
+  let q := 𝓕 (deriv H)
+  have hqeq : q = fun x ↦ fourierDerivativeSymbol x * 𝓕 H x := by
+    simpa only [q, fourierDerivativeSymbol, smul_eq_mul] using Real.fourier_deriv hH hHD hDi
+  have hS : ContDiff ℝ 2 fourierDerivativeSymbol := fourierDerivativeSymbol_contDiff
+  have hqC : ContDiff ℝ 2 q := by rw [hqeq]; exact hS.mul hFC
+  have hqB : ∀ j ≤ 2, ∀ x, ‖iteratedDeriv j q x‖ ≤
+      (4 * Z * A) * (1 + |x|) * Real.exp (-a * |x|) := by
+    rw [hqeq]
+    exact fourierDerivativeSymbol_growth hA hFC hFB
+  let G (x : ℝ) := (1 - χ (T⁻¹ * x)) * q x
+  obtain ⟨hGC, hGs, hGB⟩ := smoothFourierTail hT (by dsimp [Z]; positivity) hB hχ hqC hOne hχB hqB
+  obtain ⟨hGi, hGI, htail⟩ := fourierInv_norm_of_exactExpSpectralTail ha
+    (A := 4 * (1 + B) * (4 * Z * A)) (by dsimp [Z]; positivity) (zero_le_one.trans hT) hGC hGs hGB
+  have hmC : ContDiff ℝ 2 m := hS.mul hχ
+  have hms : HasCompactSupport m := hχs.mul_left
+  have hmi (j : ℕ) (hj : j ≤ 2) : Integrable (iteratedDeriv j m) :=
+    (hmC.continuous_iteratedDeriv j (by exact_mod_cast hj)).integrable_of_hasCompactSupport
+      (iteratedDeriv_compact hms j)
+  have hm : Integrable m := by simpa using hmi 0 (by decide)
+  have hmI := (fourierInv_integral_norm_le hmC hmi).1
+  have hsplit (ξ : ℝ) : 𝓕 (deriv H) ξ = (T : ℂ) * m (T⁻¹ * ξ) * 𝓕 H ξ + G ξ := by
+    have hT' : T ≠ 0 := (zero_lt_one.trans_le hT).ne'
+    have he : (T : ℂ) * fourierDerivativeSymbol (T⁻¹ * ξ) = fourierDerivativeSymbol ξ := by
+      unfold fourierDerivativeSymbol
+      rw [Complex.ofReal_mul, Complex.ofReal_inv]
+      have hn : (T : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hT'
+      field_simp [hn]
+    change q ξ = (T : ℂ) * m (T⁻¹ * ξ) * 𝓕 H ξ + G ξ
+    dsimp only [m, G]
+    rw [← mul_assoc, he, hqeq]
+    ring
+  calc
+    _ ≤ T * C₁ * (∫ x, ‖H x‖) + ∫ x, ‖𝓕⁻ G x‖ :=
+      derivativeCost_of_fourierSplit (zero_lt_one.trans_le hT) hH hDi hDc hm hmC.continuous
+        hmI hGi hGI hsplit
+    _ ≤ _ := by
+      have hb : (∫ x, ‖𝓕⁻ G x‖) ≤ C₂ * A * (1 + T) * Real.exp (-a * T) := by
+        refine htail.trans_eq ?_
+        dsimp only [C₂]
+        ring
+      rw [mul_comm C₁ T]
+      exact add_le_add le_rfl hb
+
+/-- A fixed smooth plateau yields a derivative-cost bound uniformly in the chosen bandwidth. -/
+private theorem exists_derivativeCost_of_compactFourierCutoff {a : ℝ} (ha : 0 < a) :
+    ∃ C₁ ≥ 0, ∃ C₂ ≥ 0, ∀ {H : ℝ → ℂ} {A T : ℝ},
+      0 ≤ A → 1 ≤ T → Integrable H → Differentiable ℝ H →
+      Integrable (deriv H) → Continuous (deriv H) → ContDiff ℝ 2 (𝓕 H) →
+      (∀ j ≤ 2, ∀ x, ‖iteratedDeriv j (𝓕 H) x‖ ≤ A * Real.exp (-a * |x|)) →
+      (∫ x, ‖deriv H x‖) ≤ C₁ * T * (∫ x, ‖H x‖) + C₂ * A * (1 + T) * Real.exp (-a * T) := by
+  let ρ : ContDiffBump (0 : ℝ) := ⟨1, 2, by norm_num, by norm_num⟩
+  let χ (x : ℝ) := (ρ x : ℂ)
+  have hχ : ContDiff ℝ ∞ χ := Complex.ofRealCLM.contDiff.comp ρ.contDiff
+  have hχs : HasCompactSupport χ := by
+    change IsCompact (closure (Function.support χ))
+    have he : Function.support χ = Function.support (ρ : ℝ → ℝ) := by
+      ext x
+      simp [χ, Function.mem_support]
+    rw [he]
+    exact ρ.hasCompactSupport
+  obtain ⟨B, hB, hh⟩ := hχs.exists_bound_iteratedFDeriv hχ 2
+  have hχ₂ : ContDiff ℝ 2 χ := Complex.ofRealCLM.contDiff.comp ρ.contDiff
+  refine derivativeCost_of_compactFourierCutoff ha hB hχ₂
+    hχs ?_ (fun j hj x ↦ by simpa only [norm_iteratedFDeriv_eq_norm_iteratedDeriv] using hh j hj x)
+  intro x hx
+  have hρ : ρ x = 1 := ρ.one_of_mem_closedBall (by simpa [ρ, Metric.mem_closedBall, Real.dist_eq] using hx)
+  simp [χ, hρ]
+
+/-- The linear-plus-logarithmic cutoff makes the exact exponential remainder uniformly bounded. -/
+private theorem exponentialCutoffBudget {a η U : ℝ} (ha : 0 < a) (hη : 0 ≤ η) (hU : 0 ≤ U) :
+    let T := 1 + (η * U + 2 * Real.log (1 + U)) / a
+    1 ≤ T ∧ Real.exp (η * U) * (1 + T) * Real.exp (-a * T) ≤ 2 + (η + 2) / a := by
+  let T := 1 + (η * U + 2 * Real.log (1 + U)) / a
+  let D : ℝ := 2 + (η + 2) / a
+  have hUp : 0 < 1 + U := by linarith
+  have hlog₀ : 0 ≤ Real.log (1 + U) := Real.log_nonneg (by linarith)
+  have hlog₁ : Real.log (1 + U) ≤ U := by linarith [Real.log_le_sub_one_of_pos hUp]
+  have hD : 0 ≤ D := by dsimp [D]; positivity
+  change 1 ≤ T ∧ Real.exp (η * U) * (1 + T) * Real.exp (-a * T) ≤ D
+  constructor
+  · change 1 ≤ 1 + (η * U + 2 * Real.log (1 + U)) / a
+    exact le_add_of_nonneg_right (by positivity)
+  · have hdiv : (η * U + 2 * Real.log (1 + U)) / a ≤ ((η + 2) * U) / a :=
+      div_le_div_of_nonneg_right (by nlinarith only [hlog₁]) ha.le
+    have hT : 1 + T ≤ D * (1 + U) := by
+      calc
+        _ ≤ 2 + ((η + 2) * U) / a := by dsimp [T]; linarith only [hdiv]
+        _ = 2 + ((η + 2) / a) * U := by ring
+        _ ≤ _ := by
+          dsimp [D]
+          nlinarith only [hU, div_nonneg (by positivity : 0 ≤ η + 2) ha.le]
+    have hExp : Real.exp (η * U) * Real.exp (-a * T) = Real.exp (-a) / (1 + U) ^ 2 := by
+      rw [← Real.exp_add, show η * U + -a * T = -a - (↑(2 : ℕ) : ℝ) * Real.log (1 + U) by
+        dsimp [T]; field_simp; ring, Real.exp_sub, Real.exp_nat_mul, Real.exp_log hUp]
+    calc
+      _ = (1 + T) * (Real.exp (η * U) * Real.exp (-a * T)) := by ring
+      _ = (1 + T) * (Real.exp (-a) / (1 + U) ^ 2) := by rw [hExp]
+      _ ≤ (D * (1 + U)) * (Real.exp (-a) / (1 + U) ^ 2) :=
+        mul_le_mul_of_nonneg_right hT (by positivity)
+      _ = D * (Real.exp (-a) / (1 + U)) := by field_simp
+      _ ≤ D * 1 := by
+        apply mul_le_mul_of_nonneg_left _ hD
+        rw [div_le_iff₀ hUp, one_mul]
+        exact (Real.exp_le_one_iff.mpr (neg_nonpos.mpr ha.le)).trans (by linarith)
+      _ = _ := mul_one _
+
+end RiemannMasullo.Isolated
+
+
+end
+
+section
+
+open Classical Filter MeasureTheory NumberField Set
+open scoped Real NumberField.AdeleRing
+
+namespace RiemannMasullo.Isolated
+
+/-- Bounding the negative mass by less than half the absolute mass bounds the total below. -/
+private theorem integral_ge_neg_two_of_negPart_le {h : ℝ → ℝ} (hh : Integrable h)
+    {C ε : ℝ} (hε : ε ≤ 1 / 2)
+    (hneg : (∫ x, max (-h x) 0) ≤ C + ε * ∫ x, |h x|) :
+    -2 * C ≤ ∫ x, h x := by
+  have hid := integral_abs_eq_two_mul_integral_negPart_add_integral hh
+  simp only [NegPart.negPart] at hid
+  have hpos : 0 ≤ ∫ x, |h x| := integral_nonneg fun x ↦ abs_nonneg (h x)
+  have hε' : 0 ≤ 1 - 2 * ε := by linarith
+  nlinarith only [hid, hneg, mul_nonneg hε' hpos]
+
+/-- A linear endpoint budget in log scale is absorbed by any strictly larger exponential rate. -/
+private theorem exp_mul_integral_ge_of_negPart_linear {h : ℝ → ℝ} (hh : Integrable h)
+    {C ε a b U : ℝ} (hC : 0 ≤ C) (hε : ε ≤ 1 / 2) (hab : a < b) (hU : 0 ≤ U)
+    (hneg : (∫ x, max (-h x) 0) ≤ C * (1 + U) + ε * ∫ x, |h x|) :
+    -(2 * C * (1 + (b - a)⁻¹)) * Real.exp (b * U) ≤
+      Real.exp (a * U) * ∫ x, h x := by
+  have hlow := integral_ge_neg_two_of_negPart_le hh hε hneg
+  have hD : 0 < b - a := sub_pos.mpr hab
+  have h1 : 1 ≤ Real.exp ((b - a) * U) := Real.one_le_exp (mul_nonneg hD.le hU)
+  have h2 : U ≤ (b - a)⁻¹ * Real.exp ((b - a) * U) := by
+    rw [inv_mul_eq_div, le_div_iff₀ hD, mul_comm U]
+    linarith [Real.add_one_le_exp ((b - a) * U)]
+  have hbnd : 1 + U ≤ (1 + (b - a)⁻¹) * Real.exp ((b - a) * U) := by
+    rw [add_mul, one_mul]
+    exact add_le_add h1 h2
+  calc
+    _ = (-2 * C * ((1 + (b - a)⁻¹) * Real.exp ((b - a) * U))) * Real.exp (a * U) := by
+      rw [show b * U = (b - a) * U + a * U by ring, Real.exp_add]
+      ring
+    _ ≤ (-2 * (C * (1 + U))) * Real.exp (a * U) := by
+      apply mul_le_mul_of_nonneg_right _ (Real.exp_nonneg _)
+      simpa only [mul_assoc] using mul_le_mul_of_nonpos_left hbnd (by linarith : -2 * C ≤ 0)
+    _ ≤ _ := by
+      rw [mul_comm _ (Real.exp (a * U))]
+      exact mul_le_mul_of_nonneg_left hlow (Real.exp_nonneg _)
+
+end RiemannMasullo.Isolated
+namespace RiemannMasullo.Isolated
+
+/-- A left-endpoint lower bound and integrated first derivative control the negative part. -/
+private theorem anchorNegPart_integral_le_left {f f' : ℝ → ℝ} {a b C : ℝ}
+    (hab : a ≤ b) (hC : 0 ≤ C) (ha : -C ≤ f a)
+    (hf : ∀ t, HasDerivAt f (f' t) t) (hf' : Continuous f') :
+    (∫ t in a..b, max (-f t) 0) ≤ (b - a) * (C + ∫ t in a..b, |f' t|) := by
+  have hfcont : Continuous f := continuous_iff_continuousAt.mpr fun t ↦ (hf t).continuousAt
+  have hnon : 0 ≤ ∫ t in a..b, |f' t| :=
+    intervalIntegral.integral_nonneg_of_forall hab fun t ↦ abs_nonneg _
+  calc
+    _ ≤ ∫ t in a..b, (C + ∫ u in a..b, |f' u|) := by
+      refine intervalIntegral.integral_mono_on hab
+        ((hfcont.neg.max continuous_const).intervalIntegrable _ _)
+        (continuous_const.intervalIntegrable _ _) ?_
+      intro t ht
+      have hh := intervalIntegral.integral_eq_sub_of_hasDerivAt (fun x _ ↦ hf x)
+        (hf'.intervalIntegrable a t)
+      have hnorm : |f t - f a| ≤ ∫ u in a..b, |f' u| := by
+        rw [← hh]
+        exact (intervalIntegral.abs_integral_le_integral_abs ht.1).trans <|
+          intervalIntegral.integral_mono_interval le_rfl ht.1 ht.2
+            (Filter.Eventually.of_forall fun x ↦ abs_nonneg _) (hf'.abs.intervalIntegrable _ _)
+      exact max_le (by linarith [(abs_le.mp hnorm).1]) (add_nonneg hC hnon)
+    _ = _ := by rw [intervalIntegral.integral_const, smul_eq_mul]
+
+/-- On an irregular finite anchor mesh, the integrated error costs just one derivative
+and the maximum gap. Only lower bounds at the left endpoints are needed. -/
+private theorem anchorNegPart_integral_le_leftMesh {f f' : ℝ → ℝ} {p : ℕ → ℝ}
+    {n : ℕ} {δ C : ℝ} (hp : Monotone p) (hC : 0 ≤ C)
+    (hgap : ∀ k < n, p (k + 1) - p k ≤ δ)
+    (hleft : ∀ k < n, -C ≤ f (p k))
+    (hf : ∀ t, HasDerivAt f (f' t) t) (hf' : Continuous f') :
+    (∫ t in p 0..p n, max (-f t) 0) ≤
+      (p n - p 0) * C + δ * (∫ t in p 0..p n, |f' t|) := by
+  have hfcont : Continuous f := continuous_iff_continuousAt.mpr fun t ↦ (hf t).continuousAt
+  have hINeg (k : ℕ) (hk : k < n) :
+      IntervalIntegrable (fun t ↦ max (-f t) 0) volume (p k) (p (k + 1)) :=
+    ((hfcont.neg).max (continuous_const : Continuous (fun _ : ℝ ↦ (0 : ℝ)))).intervalIntegrable _ _
+  have hIAbs (k : ℕ) (hk : k < n) :
+      IntervalIntegrable (fun t ↦ |f' t|) volume (p k) (p (k + 1)) :=
+    hf'.abs.intervalIntegrable _ _
+  rw [← intervalIntegral.sum_integral_adjacent_intervals hINeg,
+    ← intervalIntegral.sum_integral_adjacent_intervals hIAbs,
+    ← Finset.sum_range_sub p n, Finset.mul_sum, Finset.sum_mul, ← Finset.sum_add_distrib]
+  apply Finset.sum_le_sum
+  intro k hk
+  have hk' := Finset.mem_range.mp hk
+  have hp' : p k ≤ p (k + 1) := hp (Nat.le_succ k)
+  have hJ : 0 ≤ ∫ t in p k..p (k + 1), |f' t| :=
+    intervalIntegral.integral_nonneg_of_forall hp' (fun t ↦ abs_nonneg _)
+  refine (anchorNegPart_integral_le_left hp' hC (hleft k hk') hf hf').trans ?_
+  rw [mul_add]
+  exact add_le_add_right (mul_le_mul_of_nonneg_right (hgap k hk') hJ) _
+
+end RiemannMasullo.Isolated
+namespace RiemannMasullo.Isolated
+
+/-- Small neighborhoods of good log-scales yield an ordered finite mesh around the test scale. -/
+private theorem eventually_exists_logAnchorMesh {good : ℝ → Prop} {K : ℝ} (hK : 0 ≤ K)
+    (hdense : ∀ᶠ u in atTop, ∃ t, good t ∧ |t - u| ≤ K / u) :
+    ∀ᶠ U : ℝ in atTop, ∃ n : ℕ, ∃ x : ℕ → ℝ,
+      Monotone x ∧ (∀ i, good (x i)) ∧ 0 ≤ x 0 ∧ x 0 ≤ U / 2 ∧
+      2 * U ≤ x n ∧ x n ≤ 3 * U ∧
+      (∀ i < n, x (i + 1) - x i ≤ 16 * (K + 1) / U) := by
+  obtain ⟨A, hA⟩ := eventually_atTop.mp hdense
+  filter_upwards [eventually_ge_atTop (max 1 (max (48 * (K + 1)) (3 * A)))] with U hU
+  have hU1 : 1 ≤ U := (le_max_left _ _).trans hU
+  have hUp : 0 < U := zero_lt_one.trans_le hU1
+  have hUK : 48 * (K + 1) ≤ U := (le_max_left _ _).trans ((le_max_right _ _).trans hU)
+  have hUA : 3 * A ≤ U := (le_max_right _ _).trans ((le_max_right _ _).trans hU)
+  let d : ℝ := 8 * (K + 1) / U
+  let e : ℝ := d * (3 / 8)
+  have hd : 0 < d := by dsimp [d]; positivity
+  have hde : e ≤ d := by dsimp [e]; linarith
+  have hdU : d ≤ U / 6 := by
+    change 8 * (K + 1) / U ≤ U / 6
+    refine (div_le_iff₀ hUp).2 ?_
+    have hUU : U ≤ U * U := by simpa using mul_le_mul_of_nonneg_right hU1 hUp.le
+    nlinarith only [hUK, hUU]
+  let c (i : ℕ) : ℝ := U / 3 + i * d
+  have hc_lower (i : ℕ) : U / 3 ≤ c i :=
+    le_add_of_nonneg_right (mul_nonneg (Nat.cast_nonneg i) hd.le)
+  have hc_pos (i : ℕ) : 0 < c i := (by positivity : 0 < U / 3).trans_le (hc_lower i)
+  have hc_succ (i : ℕ) : c (i + 1) = c i + d := by
+    simp only [c, Nat.cast_add, Nat.cast_one]
+    ring
+  have hgood (i : ℕ) : ∃ t, good t ∧ |t - c i| ≤ e := by
+    obtain ⟨t, ht, hnear⟩ := hA (c i) ((by linarith : A ≤ U / 3).trans (hc_lower i))
+    refine ⟨t, ht, hnear.trans ?_⟩
+    calc
+      K / c i ≤ K / (U / 3) := div_le_div_of_nonneg_left hK (by positivity) (hc_lower i)
+      _ ≤ (K + 1) / (U / 3) := div_le_div_of_nonneg_right (by linarith) (by positivity)
+      _ = e := by dsimp [e, d]; ring
+  choose x hx hxnear using hgood
+  have hdist (i : ℕ) : -e ≤ x i - c i ∧ x i - c i ≤ e := abs_le.mp (hxnear i)
+  have hmono : Monotone x := monotone_nat_of_le_succ (fun i ↦ by
+    have hl := (hdist (i + 1)).1
+    have hr := (hdist i).2
+    rw [hc_succ] at hl
+    have he : 2 * e ≤ d := by dsimp [e]; linarith
+    linarith)
+  let n : ℕ := ⌈2 * U / d⌉₊
+  have hn_lo : 2 * U ≤ (n : ℝ) * d := (div_le_iff₀ hd).mp (Nat.le_ceil _)
+  have hn_hi : (n : ℝ) * d ≤ 2 * U + d := by
+    have h := (Nat.ceil_lt_add_one (by positivity : 0 ≤ 2 * U / d)).le
+    have h' := mul_le_mul_of_nonneg_right h hd.le
+    rwa [add_mul, div_mul_cancel₀ _ hd.ne', one_mul] at h'
+  have hc0 : c 0 = U / 3 := by simp [c]
+  have hc_n : c n = U / 3 + (n : ℝ) * d := rfl
+  have hx0 := hdist 0
+  have hxn := hdist n
+  rw [hc0] at hx0
+  rw [hc_n] at hxn
+  refine ⟨n, x, hmono, hx, ?_, ?_, ?_, ?_, ?_⟩
+  · linarith [hx0.1]
+  · linarith [hx0.2]
+  · linarith [hxn.1]
+  · linarith [hxn.2]
+  · intro i _
+    have hl := (hdist i).1
+    have hr := (hdist (i + 1)).2
+    rw [hc_succ] at hr
+    have hgap : x (i + 1) - x i ≤ 2 * d := by
+      have he : 2 * e ≤ d := by dsimp [e]; linarith
+      linarith
+    calc
+      _ ≤ 2 * d := hgap
+      _ = 16 * (K + 1) / U := by dsimp [d]; ring
+
+end RiemannMasullo.Isolated
+
+namespace RiemannMasullo.Isolated
+
+/-- A logarithmic net of lower anchors gives a lower bound for the integrated test
+when its integrated first derivative fits the gap budget. -/
+private theorem eventually_exp_mul_integral_ge_of_logAnchorMesh
+    {good : ℝ → Prop} {H H' : ℝ → ℝ → ℝ} {a b K C D ε : ℝ}
+    (hab : a < b) (hK : 0 ≤ K) (hC : 0 ≤ C) (hD : 0 ≤ D) (hε : ε ≤ 1 / 2)
+    (hdense : ∀ᶠ u in atTop, ∃ t, good t ∧ |t - u| ≤ K / u)
+    (hanchor : ∀ U t, good t → -C ≤ H U t)
+    (hreg : ∀ᶠ U in atTop, Integrable (H U) ∧ Integrable (H' U) ∧
+      (∀ t, HasDerivAt (H U) (H' U t) t) ∧ Continuous (H' U))
+    (hbudget : ∀ᶠ U in atTop,
+      (16 * (K + 1) / U) * (∫ t, |H' U t|) ≤ D + ε * (∫ t, |H U t|))
+    (htail : ∀ᶠ U in atTop,
+      (∫ t in (Ioc (U / 2) (2 * U))ᶜ, max (-H U t) 0) ≤ D) :
+    ∃ B ≥ 0, ∀ᶠ U in atTop,
+      -B * Real.exp (b * U) ≤ Real.exp (a * U) * ∫ t, H U t := by
+  let C₀ := 3 * C + 2 * D
+  have hC₀ : 0 ≤ C₀ := by dsimp [C₀]; positivity
+  refine ⟨2 * C₀ * (1 + (b - a)⁻¹), by positivity, ?_⟩
+  filter_upwards [eventually_exists_logAnchorMesh hK hdense, hreg, hbudget, htail,
+      eventually_ge_atTop (1 : ℝ)] with U hmesh hr hb ht hU
+  obtain ⟨n, x, hxmono, hxgood, hx0lo, hx0hi, hxNlo, hxNhi, hxgap⟩ := hmesh
+  obtain ⟨hI, hI', hDeriv, hCont⟩ := hr
+  let d := 16 * (K + 1) / U
+  have hd : 0 ≤ d := by dsimp [d]; positivity
+  have hnegative (t : ℝ) : 0 ≤ max (-H U t) 0 := le_max_right _ _
+  have hINeg : Integrable (fun t ↦ max (-H U t) 0) := by
+    have hcont : Continuous (H U) :=
+      continuous_iff_continuousAt.mpr fun t ↦ (hDeriv t).continuousAt
+    exact (hI.abs).mono' (hcont.neg.max continuous_const).aestronglyMeasurable <|
+      Eventually.of_forall fun t ↦ by
+        rw [Real.norm_eq_abs, abs_of_nonneg (hnegative t)]
+        exact max_le (neg_le_abs _) (abs_nonneg _)
+  have hIoc : Ioc (U / 2) (2 * U) ⊆ Ioc (x 0) (x n) := Ioc_subset_Ioc hx0hi hxNlo
+  have hcentral : (∫ t in Ioc (U / 2) (2 * U), max (-H U t) 0) ≤
+      ∫ t in x 0..x n, max (-H U t) 0 := by
+    rw [intervalIntegral.integral_of_le (hxmono (Nat.zero_le n))]
+    exact setIntegral_mono_set hINeg.integrableOn
+      (Eventually.of_forall hnegative) hIoc.eventuallySubset
+  have haabs : (∫ t in x 0..x n, |H' U t|) ≤ ∫ t, |H' U t| := by
+    rw [intervalIntegral.integral_of_le (hxmono (Nat.zero_le n))]
+    exact setIntegral_le_integral hI'.abs (Eventually.of_forall fun _ ↦ abs_nonneg _)
+  have hmeshBound := anchorNegPart_integral_le_leftMesh hxmono hC hxgap
+    (fun i _ ↦ hanchor U (x i) (hxgood i)) hDeriv hCont
+  have hS : (x n - x 0) * C ≤ (3 * U) * C := by
+    exact mul_le_mul_of_nonneg_right (by linarith) hC
+  have hneg : (∫ t, max (-H U t) 0) ≤ C₀ * (1 + U) + ε * (∫ t, |H U t|) := by
+    rw [← integral_add_compl (s := Ioc (U / 2) (2 * U)) measurableSet_Ioc hINeg]
+    have hderivBound := mul_le_mul_of_nonneg_left haabs hd
+    change d * (∫ t, |H' U t|) ≤ D + ε * (∫ t, |H U t|) at hb
+    have hbase : 3 * U * C + 2 * D ≤ C₀ * (1 + U) := by
+      dsimp [C₀]
+      nlinarith only [hC, hD, mul_nonneg hD (show 0 ≤ U by linarith)]
+    linarith
+  exact exp_mul_integral_ge_of_negPart_linear hI hC₀ hε hab (by linarith) hneg
+
+end RiemannMasullo.Isolated
+
+
+namespace RiemannMasullo.Isolated
+
+/-- The actual weighted function used to test a log-scale profile near `U`. -/
+private noncomputable def centeredAnchorTest (E : ℝ → ℝ) (a U t : ℝ) : ℝ :=
+  Real.exp (-a * t) * E t * Real.exp (-(t - U) ^ 2)
+
+/-- A fixed exponential approximation on the positive half-line transfers through the centered
+Gaussian when its exponent is at most the damping exponent. -/
+private theorem integral_centeredAnchorTest_indicator_ge {E S : ℝ → ℝ} {a b₀ U C : ℝ}
+    (ha : a ≤ 1) (hb₀ : b₀ ≤ a) (hU : 0 ≤ U) (hC : 0 ≤ C)
+    (hE : Measurable E) (hS : Measurable S)
+    (hpos : ∀ t > 0, |S t - E t| ≤ C * Real.exp (b₀ * t))
+    (hneg : ∀ t ≤ 0, |S t| ≤ C)
+    (hInt : Integrable (centeredAnchorTest S a U)) :
+    (∫ t, centeredAnchorTest S a U t) -
+      C * (Real.sqrt Real.pi + Real.exp (1 / 2) * Real.sqrt (2 * Real.pi)) ≤
+        ∫ t, centeredAnchorTest ((Ioi (0 : ℝ)).indicator E) a U t := by
+  let E₀ := (Ioi (0 : ℝ)).indicator E
+  let d t := centeredAnchorTest S a U t - centeredAnchorTest E₀ a U t
+  let g t := C * Real.exp (-(t - U) ^ 2) +
+    (C * Real.exp (1 / 2)) * Real.exp (-(1 / 2 : ℝ) * t ^ 2)
+  have hd : Measurable d := by
+    have hE₀ := hE.indicator (measurableSet_Ioi (a := (0 : ℝ)))
+    dsimp only [d, centeredAnchorTest]
+    fun_prop
+  have hg₁ : Integrable (fun t : ℝ ↦ C * Real.exp (-(t - U) ^ 2)) := by
+    simpa only [neg_mul, one_mul] using
+      ((integrable_exp_neg_mul_sq (show 0 < (1 : ℝ) by norm_num)).comp_sub_right U).const_mul C
+  have hg₂ : Integrable (fun t : ℝ ↦ (C * Real.exp (1 / 2)) * Real.exp (-(1 / 2 : ℝ) * t ^ 2)) :=
+    (integrable_exp_neg_mul_sq (show 0 < (1 / 2 : ℝ) by norm_num)).const_mul _
+  have hg : Integrable g := hg₁.add hg₂
+  have habs (t : ℝ) : |d t| = Real.exp (-a * t) * |S t - E₀ t| * Real.exp (-(t - U) ^ 2) := by
+    have he : d t = Real.exp (-a * t) * (S t - E₀ t) * Real.exp (-(t - U) ^ 2) := by
+      dsimp only [d, centeredAnchorTest]
+      ring
+    rw [he, abs_mul, abs_mul, abs_of_nonneg (Real.exp_nonneg _), abs_of_nonneg (Real.exp_nonneg _)]
+  have hdom (t : ℝ) : ‖d t‖ ≤ g t := by
+    rw [Real.norm_eq_abs, habs]
+    by_cases ht : 0 < t
+    · have hE₀ : E₀ t = E t := indicator_of_mem ht _
+      have hfactor : Real.exp (-a * t) * Real.exp (b₀ * t) ≤ 1 := by
+        rw [← Real.exp_add, Real.exp_le_one_iff]
+        nlinarith only [mul_nonneg (sub_nonneg.mpr hb₀) ht.le]
+      calc
+        _ ≤ Real.exp (-a * t) * (C * Real.exp (b₀ * t)) * Real.exp (-(t - U) ^ 2) := by
+          rw [hE₀]
+          gcongr
+          exact hpos t ht
+        _ = (C * (Real.exp (-a * t) * Real.exp (b₀ * t))) * Real.exp (-(t - U) ^ 2) := by ring
+        _ ≤ (C * 1) * Real.exp (-(t - U) ^ 2) := by gcongr
+        _ ≤ g t := by rw [mul_one]; exact le_add_of_nonneg_right (by positivity)
+    · have ht₀ := le_of_not_gt ht
+      have hE₀ : E₀ t = 0 := indicator_of_notMem ht _
+      have hfactor : -a * t - (t - U) ^ 2 ≤ 1 / 2 - (1 / 2 : ℝ) * t ^ 2 := by
+        nlinarith only [mul_nonneg (sub_nonneg.mpr ha) (neg_nonneg.mpr ht₀),
+          mul_nonpos_of_nonpos_of_nonneg ht₀ hU, sq_nonneg U, sq_nonneg (t + 1)]
+      calc
+        _ ≤ Real.exp (-a * t) * C * Real.exp (-(t - U) ^ 2) := by
+          rw [hE₀, sub_zero]
+          gcongr
+          exact hneg t ht₀
+        _ = C * Real.exp (-a * t - (t - U) ^ 2) := by rw [Real.exp_sub, div_eq_mul_inv, Real.exp_neg]; ring
+        _ ≤ C * Real.exp (1 / 2 - (1 / 2 : ℝ) * t ^ 2) :=
+          mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr hfactor) hC
+        _ = (C * Real.exp (1 / 2)) * Real.exp (-(1 / 2 : ℝ) * t ^ 2) := by
+          rw [Real.exp_sub, div_eq_mul_inv, show -(1 / 2 : ℝ) * t ^ 2 = -(1 / 2 * t ^ 2) by ring, Real.exp_neg]
+          ring
+        _ ≤ g t := le_add_of_nonneg_left (by positivity)
+  have hdi : Integrable d := hg.mono' hd.aestronglyMeasurable (Filter.Eventually.of_forall hdom)
+  have hEInt : Integrable (centeredAnchorTest E₀ a U) := by
+    convert hInt.sub hdi using 1
+    funext t
+    dsimp only [Pi.sub_apply, d]
+    ring
+  have hgi : (∫ t, g t) = C * (Real.sqrt Real.pi + Real.exp (1 / 2) * Real.sqrt (2 * Real.pi)) := by
+    unfold g
+    rw [integral_add hg₁ hg₂]
+    have hG₁ : (∫ t : ℝ, Real.exp (-(t - U) ^ 2)) = Real.sqrt Real.pi := by
+      simp only [sub_eq_add_neg, integral_add_right_eq_self (fun v : ℝ ↦ Real.exp (-v ^ 2))]
+      simpa only [neg_mul, one_mul, div_one] using integral_gaussian 1
+    have hG₂ : (∫ t : ℝ, Real.exp (-(1 / 2 : ℝ) * t ^ 2)) = Real.sqrt (2 * Real.pi) := by
+      rw [integral_gaussian]
+      congr 1
+      ring
+    rw [integral_const_mul, integral_const_mul, hG₁, hG₂]
+    ring
+  have hle : (∫ t, d t) ≤ ∫ t, g t :=
+    integral_mono hdi hg fun t ↦ (le_abs_self _).trans (by simpa only [Real.norm_eq_abs] using hdom t)
+  rw [hgi] at hle
+  change (∫ t, centeredAnchorTest S a U t - centeredAnchorTest E₀ a U t) ≤ _ at hle
+  rw [integral_sub hInt hEInt] at hle
+  linarith
+
+
+private theorem centeredAnchorTest_majorant {S : ℝ → ℝ} {a U C : ℝ}
+    (ha : a ∈ Icc (0 : ℝ) 1) (hC : 0 ≤ C)
+    (hS : ∀ t, |S t| ≤ C * (1 + Real.exp t)) (t : ℝ) :
+    |centeredAnchorTest S a U t| ≤ 2 * C * Real.exp (2 * |t| - (t - U) ^ 2) := by
+  have he : Real.exp t ≤ Real.exp |t| := Real.exp_le_exp.mpr (le_abs_self t)
+  have he₁ : 1 ≤ Real.exp |t| := Real.one_le_exp (abs_nonneg t)
+  have hw : -a * t ≤ |t| := by
+    calc
+      _ = a * (-t) := by ring
+      _ ≤ a * |t| := mul_le_mul_of_nonneg_left (neg_le_abs t) ha.1
+      _ ≤ |t| := mul_le_of_le_one_left (abs_nonneg t) ha.2
+  rw [centeredAnchorTest, abs_mul, abs_mul, abs_of_nonneg (Real.exp_nonneg _),
+    abs_of_nonneg (Real.exp_nonneg _)]
+  calc
+    _ ≤ Real.exp |t| * (C * (Real.exp |t| + Real.exp |t|)) * Real.exp (-(t - U) ^ 2) := by
+      apply mul_le_mul_of_nonneg_right _ (Real.exp_nonneg _)
+      exact mul_le_mul (Real.exp_le_exp.mpr hw)
+        ((hS t).trans (mul_le_mul_of_nonneg_left (add_le_add he₁ he) hC)) (abs_nonneg _) (Real.exp_nonneg _)
+    _ = _ := by
+      rw [show 2 * |t| - (t - U) ^ 2 = |t| + |t| + -(t - U) ^ 2 by ring,
+        Real.exp_add, Real.exp_add]
+      ring
+
+private theorem centeredAnchorTest_integrable_tail {S : ℝ → ℝ} {a U C : ℝ}
+    (ha : a ∈ Icc (0 : ℝ) 1) (hC : 0 ≤ C) (hSm : Measurable S)
+    (hS : ∀ t, |S t| ≤ C * (1 + Real.exp t)) (hU : 0 ≤ U) :
+    Integrable (centeredAnchorTest S a U) ∧
+      (∫ t in (Ioc (U / 2) (2 * U))ᶜ, max (-centeredAnchorTest S a U t) 0) ≤
+        (2 * C * Real.exp 18) * Real.sqrt (2 * Real.pi) := by
+  let H := centeredAnchorTest S a U
+  let G (t : ℝ) := Real.exp (-(1 / 2 : ℝ) * (t - U) ^ 2)
+  let ng (t : ℝ) := max (-H t) 0
+  have hG : Integrable G :=
+    (integrable_exp_neg_mul_sq (show 0 < (1 / 2 : ℝ) by norm_num)).comp_sub_right U
+  have hH : Measurable H := by unfold H centeredAnchorTest; fun_prop
+  have hab (t : ℝ) : |t| ≤ |t - U| + |U| := by
+    calc
+      |t| = |(t - U) + U| := by rw [sub_add_cancel]
+      _ ≤ _ := abs_add_le _ _
+  have hdom (t : ℝ) : ‖H t‖ ≤ (2 * C * Real.exp (2 * |U| + 2)) * G t := by
+    rw [Real.norm_eq_abs]
+    refine (centeredAnchorTest_majorant ha hC hS t).trans ?_
+    dsimp only [G]
+    rw [mul_assoc (2 * C), ← Real.exp_add]
+    apply mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr ?_) (by positivity)
+    nlinarith only [hab t, sq_nonneg (|t - U| - 2), sq_abs (t - U)]
+  have hI : Integrable H := (hG.const_mul _).mono' hH.aestronglyMeasurable
+    (Eventually.of_forall hdom)
+  have hng (t : ℝ) : 0 ≤ ng t := le_max_right _ _
+  have hngHi (t : ℝ) : ng t ≤ |H t| := max_le (neg_le_abs _) (abs_nonneg _)
+  have hngI : Integrable ng := hI.abs.mono' (hH.neg.max measurable_const).aestronglyMeasurable
+    (Eventually.of_forall fun t ↦ by
+      rw [Real.norm_eq_abs, abs_of_nonneg (hng t)]
+      exact hngHi t)
+  refine ⟨hI, ?_⟩
+  have htbound (t : ℝ) (ht : t ∈ (Ioc (U / 2) (2 * U))ᶜ) :
+      ng t ≤ (2 * C * Real.exp 18) * G t := by
+    have hu : U / 2 ≤ |t - U| := by
+      by_cases h : t ≤ U / 2
+      · exact (show U / 2 ≤ -(t - U) by linarith).trans (neg_le_abs _)
+      · have ht' : 2 * U < t := by
+          by_contra! hle
+          exact ht ⟨lt_of_not_ge h, hle⟩
+        exact (show U / 2 ≤ t - U by linarith).trans (le_abs_self _)
+    have ht_abs : |t| ≤ 3 * |t - U| := by linarith [hab t, abs_of_nonneg hU]
+    refine (hngHi t).trans ((centeredAnchorTest_majorant ha hC hS t).trans ?_)
+    dsimp only [G]
+    rw [mul_assoc (2 * C), ← Real.exp_add]
+    apply mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr ?_) (by positivity)
+    nlinarith only [ht_abs, sq_nonneg (|t - U| - 6), sq_abs (t - U)]
+  have hg (t : ℝ) : 0 ≤ (2 * C * Real.exp 18) * G t := by dsimp [G]; positivity
+  have hgI := hG.const_mul (2 * C * Real.exp 18)
+  have hgsum : (∫ t, G t) = Real.sqrt (2 * Real.pi) := by
+    simp only [G, sub_eq_add_neg, integral_add_right_eq_self (fun v ↦ Real.exp (-(1 / 2 : ℝ) * v ^ 2))]
+    rw [integral_gaussian]
+    congr 1
+    ring
+  have hf := (setIntegral_mono_on hngI.integrableOn hgI.integrableOn measurableSet_Ioc.compl htbound).trans
+    (setIntegral_le_integral hgI (Eventually.of_forall hg))
+  simpa only [integral_const_mul, hgsum] using hf
+
+private theorem anchorSmoothReal_eq_centered {E : ℝ → ℝ} (a U : ℝ) :
+    anchorSmoothReal a E U = Real.exp (a * U) *
+      ∫ t, centeredAnchorTest ((Ioi (0 : ℝ)).indicator E) a U t := by
+  rw [anchorSmoothReal, anchorDampedSmooth_ofReal, Complex.ofReal_re]
+  congr 1
+  calc
+    _ = ∫ t, centeredAnchorTest ((Ioi (0 : ℝ)).indicator E) a U (U + t) := by
+      apply integral_congr_ae (ae_of_all _ ?_)
+      intro t
+      by_cases ht : 0 < U + t
+      · simp [centeredAnchorTest, mem_Ioi, ht]
+        ring
+      · simp [centeredAnchorTest, mem_Ioi, ht]
+    _ = _ := integral_add_left_eq_self (μ := volume) _ U
+
+section
+
+variable {F : Type*} [Field F] [NumberField F]
+local notation "U𝔽" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+
+/-- A finite-window lower anchor gives a uniform lower bound after damping its full arithmetic
+profile at any larger nonnegative exponent. -/
+private theorem jacobi_damped_lower_of_window (χ : U𝔽) {a b A B : ℝ}
+    (ha : 0 ≤ a) (hba : b ≤ a) (hA : 0 ≤ A) (hB : 0 ≤ B)
+    (hcut : ∀ P ≥ 4, |jacobiPrimeLogProfile χ (Real.log P) -
+      fourSquareJacobiPrimeWindow χ P| ≤ B / P ^ (3 : ℕ))
+    {P : ℕ} (hP : 4 ≤ P) (hfloor : -A * (P : ℝ) ^ b ≤ fourSquareJacobiPrimeWindow χ P) :
+    0 < Real.log (P : ℝ) ∧
+      -(A + B) ≤ Real.exp (-a * Real.log (P : ℝ)) * jacobiPrimeLogProfile χ (Real.log P) := by
+  have hP₄ : (4 : ℝ) ≤ P := by exact_mod_cast hP
+  have hP₁ : (1 : ℝ) ≤ P := by linarith
+  have hP₀ : (0 : ℝ) < P := by linarith
+  have hpow : (P : ℝ) ^ b ≤ (P : ℝ) ^ a := Real.rpow_le_rpow_of_exponent_le hP₁ hba
+  have hpow₀ : 1 ≤ (P : ℝ) ^ a := Real.one_le_rpow hP₁ ha
+  have htail : B / (P : ℝ) ^ (3 : ℕ) ≤ B * (P : ℝ) ^ a :=
+    (div_le_self hB (one_le_pow₀ hP₁)).trans (le_mul_of_one_le_right hB hpow₀)
+  have hcut' := (abs_le.mp (hcut (P : ℝ) hP₄)).1
+  have hactual : -(A + B) * (P : ℝ) ^ a ≤ jacobiPrimeLogProfile χ (Real.log P) := by
+    linarith only [hfloor, hcut', htail, mul_le_mul_of_nonneg_left hpow hA]
+  have hexp : Real.exp (-a * Real.log (P : ℝ)) * (P : ℝ) ^ a = 1 := by
+    rw [Real.rpow_def_of_pos hP₀, ← Real.exp_add, show
+      -a * Real.log (P : ℝ) + Real.log (P : ℝ) * a = 0 by ring, Real.exp_zero]
+  refine ⟨Real.log_pos (by linarith), ?_⟩
+  calc
+    _ = -(A + B) * (Real.exp (-a * Real.log (P : ℝ)) * (P : ℝ) ^ a) := by rw [hexp, mul_one]
+    _ = Real.exp (-a * Real.log (P : ℝ)) * (-(A + B) * (P : ℝ) ^ a) := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_left hactual (Real.exp_nonneg _)
+
+/-- Sparse finite Jacobi anchors imply an eventual smoothed lower bound once the derivative
+of the centered spectral test satisfies the integrated mesh budget. -/
+private theorem eventually_anchorSmoothReal_ge_of_jacobiLogAnchors
+    (χ : U𝔽) (S : ℝ → ℝ) (H' : ℝ → ℝ → ℝ)
+    {b b₀ a β K A C₀ C₁ D ε : ℝ}
+    (ha : a ∈ Icc (0 : ℝ) 1) (hba : b ≤ a) (hb₀a : b₀ ≤ a) (haβ : a < β)
+    (hK : 0 ≤ K) (hA : 0 ≤ A) (hC₀ : 0 ≤ C₀) (hC₁ : 0 ≤ C₁) (hD : 0 ≤ D)
+    (hε : ε ≤ 1 / 2) (hSm : Measurable S)
+    (hpos : ∀ t > 0, |S t - jacobiPrimeLogProfile χ t| ≤ C₀ * Real.exp (b₀ * t))
+    (hneg : ∀ t ≤ 0, |S t| ≤ C₀)
+    (hGrowth : ∀ t, |S t| ≤ C₁ * (1 + Real.exp t))
+    (hanchors : ∀ᶠ u : ℝ in atTop, ∃ P : ℕ, 4 ≤ P ∧ |Real.log (P : ℝ) - u| ≤ K / u ∧
+      -A * (P : ℝ) ^ b ≤ fourSquareJacobiPrimeWindow χ P)
+    (hreg : ∀ᶠ U in atTop, Integrable (H' U) ∧
+      (∀ t, HasDerivAt (centeredAnchorTest S a U) (H' U t) t) ∧ Continuous (H' U))
+    (hbudget : ∀ᶠ U in atTop, (16 * (K + 1) / U) * (∫ t, |H' U t|) ≤
+      D + ε * (∫ t, |centeredAnchorTest S a U t|)) :
+    ∃ B ≥ 0, ∀ᶠ U : ℝ in atTop,
+      -B * Real.exp (β * U) ≤ anchorSmoothReal a (jacobiPrimeLogProfile χ) U := by
+  obtain ⟨B, hB, hcut⟩ := jacobiPrimeLogProfile_cutoff_error χ
+  let good (t : ℝ) : Prop := ∃ P : ℕ, 4 ≤ P ∧ t = Real.log (P : ℝ) ∧
+    -A * (P : ℝ) ^ b ≤ fourSquareJacobiPrimeWindow χ P
+  have hdense : ∀ᶠ u in atTop, ∃ t, good t ∧ |t - u| ≤ K / u := by
+    filter_upwards [hanchors] with u hu
+    obtain ⟨P, hP, hdist, hfloor⟩ := hu
+    exact ⟨Real.log (P : ℝ), ⟨P, hP, rfl, hfloor⟩, hdist⟩
+  have hanchor (U t : ℝ) (ht : good t) : -(A + B + C₀) ≤ centeredAnchorTest S a U t := by
+    obtain ⟨P, hP, rfl, hfloor⟩ := ht
+    obtain ⟨ht, htBound⟩ := jacobi_damped_lower_of_window χ ha.1 hba hA hB hcut hP hfloor
+    let t := Real.log (P : ℝ)
+    have hdiff := (abs_le.mp (hpos t ht)).1
+    have hweight : Real.exp (-a * t) * Real.exp (b₀ * t) ≤ 1 := by
+      rw [← Real.exp_add, Real.exp_le_one_iff]
+      nlinarith only [mul_nonneg (sub_nonneg.mpr hb₀a) ht.le]
+    have hsmall : -(A + B + C₀) ≤ Real.exp (-a * t) * S t := by
+      have hd := mul_le_mul_of_nonneg_left hdiff (Real.exp_nonneg (-a * t))
+      have hw := mul_le_mul_of_nonneg_left hweight hC₀
+      change -(A + B) ≤ Real.exp (-a * t) * jacobiPrimeLogProfile χ t at htBound
+      nlinarith only [hd, hw, htBound]
+    have hG : Real.exp (-(t - U) ^ 2) ≤ 1 :=
+      Real.exp_le_one_iff.mpr (neg_nonpos.mpr (sq_nonneg _))
+    have hABC : 0 ≤ A + B + C₀ := by positivity
+    calc
+      _ = -(A + B + C₀) * 1 := by rw [mul_one]
+      _ ≤ -(A + B + C₀) * Real.exp (-(t - U) ^ 2) :=
+        mul_le_mul_of_nonpos_left hG (neg_nonpos.mpr hABC)
+      _ ≤ _ := mul_le_mul_of_nonneg_right hsmall (Real.exp_nonneg _)
+  let T := (2 * C₁ * Real.exp 18) * Real.sqrt (2 * Real.pi)
+  have hT : 0 ≤ T := by dsimp [T]; positivity
+  have hD' : 0 ≤ D + T := add_nonneg hD hT
+  have hreg' : ∀ᶠ U in atTop, Integrable (centeredAnchorTest S a U) ∧ Integrable (H' U) ∧
+      (∀ t, HasDerivAt (centeredAnchorTest S a U) (H' U t) t) ∧ Continuous (H' U) := by
+    filter_upwards [hreg, eventually_ge_atTop (0 : ℝ)] with U hU hU₀
+    exact ⟨(centeredAnchorTest_integrable_tail ha hC₁ hSm hGrowth hU₀).1, hU⟩
+  have hbudget' : ∀ᶠ U in atTop, (16 * (K + 1) / U) * (∫ t, |H' U t|) ≤
+       D + T + ε * (∫ t, |centeredAnchorTest S a U t|) := by
+    filter_upwards [hbudget] with U hU
+    linarith
+  have htail : ∀ᶠ U in atTop,
+      (∫ t in (Ioc (U / 2) (2 * U))ᶜ, max (-centeredAnchorTest S a U t) 0) ≤ D + T := by
+    filter_upwards [eventually_ge_atTop (0 : ℝ)] with U hU
+    exact (centeredAnchorTest_integrable_tail ha hC₁ hSm hGrowth hU).2.trans
+      (le_add_of_nonneg_left hD)
+  obtain ⟨B', hB', hfloor⟩ := eventually_exp_mul_integral_ge_of_logAnchorMesh haβ hK
+    (by positivity) hD' hε hdense hanchor hreg' hbudget' htail
+  let L := C₀ * (Real.sqrt Real.pi + Real.exp (1 / 2) * Real.sqrt (2 * Real.pi))
+  have hL : 0 ≤ L := by dsimp [L]; positivity
+  refine ⟨B' + L, add_nonneg hB' hL, ?_⟩
+  filter_upwards [hfloor, hreg', eventually_ge_atTop (0 : ℝ)] with U hfloor' hU hU₀
+  have htransfer := integral_centeredAnchorTest_indicator_ge ha.2 hb₀a hU₀ hC₀
+    (measurable_jacobiPrimeLogProfile χ) hSm hpos hneg hU.1
+  rw [anchorSmoothReal_eq_centered]
+  have hweight : Real.exp (a * U) ≤ Real.exp (β * U) :=
+    Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_right haβ.le hU₀)
+  have htrans := mul_le_mul_of_nonneg_left htransfer (Real.exp_nonneg (a * U))
+  change Real.exp (a * U) * ((∫ t, centeredAnchorTest S a U t) - L) ≤ _ at htrans
+  linarith only [hfloor', htrans, mul_le_mul_of_nonneg_left hweight hL]
+
+end
+end RiemannMasullo.Isolated
+
+end
+
+section
+
+open Asymptotics Filter
+open scoped Topology
+
+namespace RiemannMasullo.Isolated
+
+/-- The extra logarithmic bandwidth costs arbitrarily little relative to log scale. -/
+private theorem eventually_log_one_add_le_mul_atTop {c : ℝ} (hc : 0 < c) :
+    ∀ᶠ u : ℝ in atTop, Real.log (1 + u) ≤ c * u := by
+  have ht : Tendsto (fun u : ℝ ↦ 1 + u) atTop atTop := by
+    apply tendsto_atTop.2
+    intro x
+    filter_upwards [eventually_ge_atTop (x - 1)] with u hu
+    linarith
+  have h := (Real.isLittleO_log_id_atTop.comp_tendsto ht).def (half_pos hc)
+  filter_upwards [h, eventually_ge_atTop (1 : ℝ)] with u hu hu₀
+  change ‖Real.log (1 + u)‖ ≤ (c / 2) * ‖1 + u‖ at hu
+  rw [Real.norm_eq_abs, Real.norm_eq_abs, abs_of_nonneg (Real.log_nonneg (by linarith)),
+    abs_of_nonneg (by linarith)] at hu
+  have h' := mul_le_mul_of_nonneg_left (show 1 + u ≤ 2 * u by linarith) (half_pos hc).le
+  linarith
+
+/-- A small spectral gap absorbs the derivative cost on a logarithmic anchor mesh. -/
+private theorem eventually_logCutoff_gap_budget {d η L : ℝ} (hd : 0 < d) (hη : 0 ≤ η) (hL : 0 ≤ L)
+    (hsmall : η ≤ d / (16 * (L + 1))) :
+    ∀ᶠ u : ℝ in atTop,
+      L / u * (1 + (η * u + 2 * Real.log (1 + u)) / d) ≤ 1 / 4 := by
+  let c := (16 * (L + 1) * (1 + 2 / d))⁻¹
+  have hc : 0 < c := by dsimp [c]; positivity
+  have hprod : L * c * (1 + 2 / d) ≤ 1 / 16 := by
+    have hp : (0 : ℝ) < 1 + 2 / d := by positivity
+    have hLp : 0 < L + 1 := by linarith
+    calc
+      _ = L / (16 * (L + 1)) := by
+        dsimp only [c]
+        field_simp [hd.ne', hp.ne', hLp.ne']
+      _ ≤ _ := (div_le_iff₀ (by positivity)).mpr (by linarith)
+  have hbase : L * η / d ≤ 1 / 16 := by
+    have hden : 0 < 16 * (L + 1) := by positivity
+    have h' := (le_div_iff₀ hden).mp hsmall
+    apply (div_le_iff₀ hd).mpr
+    have h'' := mul_le_mul_of_nonneg_left (show L ≤ L + 1 by linarith) hη
+    linarith
+  filter_upwards [eventually_log_one_add_le_mul_atTop hc, eventually_ge_atTop (c⁻¹)] with u hulog hu
+  have hp : 0 < u := (inv_pos.mpr hc).trans_le hu
+  have hcu : 1 ≤ c * u := by simpa only [mul_comm] using (inv_le_iff_one_le_mul₀ hc).mp hu
+  have hBandwidth : 1 + (η * u + 2 * Real.log (1 + u)) / d ≤
+      (η / d + c * (1 + 2 / d)) * u := by
+    have hdiv := div_le_div_of_nonneg_right (show η * u + 2 * Real.log (1 + u) ≤
+      η * u + 2 * (c * u) by linarith) hd.le
+    linear_combination hcu + hdiv
+  calc
+    _ ≤ L / u * ((η / d + c * (1 + 2 / d)) * u) :=
+      mul_le_mul_of_nonneg_left hBandwidth (div_nonneg hL hp.le)
+    _ = L * η / d + L * c * (1 + 2 / d) := by field_simp [hp.ne', hd.ne']
+    _ ≤ _ := by linarith
+
+end RiemannMasullo.Isolated
+
+end
+
+section
+
+open Complex Filter MeasureTheory NumberField Set
+open scoped NNReal Topology
+
+namespace RiemannMasullo.Isolated
+
+variable {F : Type*} [Field F] [NumberField F]
+local notation "U𝔽" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+
+private noncomputable def finiteHeckePositiveZeroRealParts (χ : U𝔽) : Set ℝ :=
+  insert (1 / 2 : ℝ) {x | ∃ z : ℂ, z.re = x ∧
+    0 < meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose z}
+
+/-- The supremum of real parts of finite Hecke zeros, together with one half. -/
+private noncomputable def jacobiPrimeZeroFrontier (χ : U𝔽) : ℝ :=
+  sSup (finiteHeckePositiveZeroRealParts χ)
+
+private theorem finiteHeckePositiveZeroRealParts_le_one (χ : U𝔽) :
+    ∀ x ∈ finiteHeckePositiveZeroRealParts χ, x ≤ 1 := by
+  intro x hx
+  rcases mem_insert_iff.mp hx with h | ⟨z, rfl, hz⟩
+  · linarith
+  · by_contra! h
+    rw [LogModulusDivisor.finite_order_eq_zero_of_one_lt χ z h] at hz
+    exact (lt_irrefl _ hz)
+
+/-- For a fixed character, a floor below its hypothetical zero frontier
+suffices to exclude every zero to the right of a target abscissa. -/
+private theorem finiteHeckeL_order_nonpos_of_smoothedJacobiBelowFrontier
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : Function.RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1) {b : ℝ}
+    (hbound : b < jacobiPrimeZeroFrontier χ →
+      ∃ (β a D : ℝ), 1 / 2 < β ∧ β < jacobiPrimeZeroFrontier χ ∧ 0 ≤ D ∧
+        ∀ᶠ t : ℝ in atTop,
+          -D * Real.exp (β * t) ≤ anchorSmoothReal a (jacobiPrimeLogProfile χ) t)
+    {s : ℂ} (hs : b < s.re) :
+    meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose s ≤ 0 := by
+  let E := finiteHeckePositiveZeroRealParts χ
+  have hE : E.Nonempty := ⟨1 / 2, by simp [E, finiteHeckePositiveZeroRealParts]⟩
+  have hB : BddAbove E := ⟨1, finiteHeckePositiveZeroRealParts_le_one χ⟩
+  by_contra! hzero
+  have hsE : s.re ∈ E := mem_insert_of_mem _ ⟨s, rfl, hzero⟩
+  obtain ⟨β, a, D, hβ₀, hβB, hD, hlow⟩ := hbound (lt_csSup_of_lt hB hsE hs)
+  obtain ⟨x, hx, hβx⟩ := (lt_csSup_iff hB hE).mp hβB
+  have hx₁ := finiteHeckePositiveZeroRealParts_le_one χ x hx
+  rcases mem_insert_iff.mp hx with rfl | ⟨z, rfl, hz⟩
+  · linarith
+  · exact (not_lt_of_ge (noExteriorZero_of_smoothedJacobiEventuallyLower τ hτ χ hχ
+      hβ₀ (hβx.trans_le hx₁) hD hlow hβx (by linarith))) hz
+
+end RiemannMasullo.Isolated
+
+end
+
+open Classical Complex Filter Function MeasureTheory NumberField Real Set
+open scoped Asymptotics FourierTransform NNReal NumberField.AdeleRing Topology
+namespace RiemannMasullo.Isolated
+section
+variable {F : Type*} [Field F] [NumberField F]
+local notation "C" => IdeleClassGroup (𝓞 F) F
+local notation "U𝔽" => PontryaginDual C
+local notation "D(" χ ")" => MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ
+local notation "M" => mellin fourSquareJacobiLocalizer
+
+private theorem zeroSeries_left_bound (χ : U𝔽) :
+    ∃ K ≥ 0, ∀ t ≤ (0 : ℝ), ‖jacobiExplicitZeroSeries χ t‖ ≤ K := by
+  let Z := {z : ℂ // 0 < D(χ) z}
+  let c (z : Z) := (D(χ) z.val : ℂ) * M z.val
+  let w (z : Z) := (D(χ) z.val : ℝ) * ‖M z.val‖ * Real.exp ((Real.pi / 32) * |z.val.im|)
+  have hw : Summable w := summable_expWeighted_jacobiZeros χ
+    (exists_norm_mellin_fourSquareJacobiLocalizer_le_exp_closed (by norm_num : (-1 : ℝ) ≤ 0)
+      (by norm_num : (1 : ℝ) < 2))
+  have hnon (z : Z) : 0 ≤ (D(χ) z.val : ℝ) := by exact_mod_cast z.property.le
+  have hw₀ (z : Z) : 0 ≤ w z := by dsimp [w]; positivity [hnon z]
+  refine ⟨∑' z, w z, tsum_nonneg hw₀, fun t ht ↦ ?_⟩
+  have hdom (z : Z) : ‖c z * Complex.exp (z.val * (t : ℂ))‖ ≤ w z := by
+    have he : ‖Complex.exp (z.val * (t : ℂ))‖ ≤ 1 := by
+      rw [Complex.norm_exp, Real.exp_le_one_iff]
+      simpa only [Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, mul_zero, sub_zero] using
+        mul_nonpos_of_nonneg_of_nonpos (explicitFormulaCompletedHeckeL_zero_re_mem χ z.property).1 ht
+    have hcn : ‖c z‖ = (D(χ) z.val : ℝ) * ‖M z.val‖ := by
+      dsimp only [c]
+      rw [norm_mul, ← Complex.ofReal_intCast, Complex.norm_real, Real.norm_eq_abs,
+        abs_of_nonneg (hnon z)]
+    rw [norm_mul, hcn]
+    apply (mul_le_of_le_one_right (mul_nonneg (hnon z) (norm_nonneg _)) he).trans
+    exact le_mul_of_one_le_right (mul_nonneg (hnon z) (norm_nonneg _)) (Real.one_le_exp (by positivity))
+  have hs := hw.of_nonneg_of_le (fun _ ↦ norm_nonneg _) hdom
+  exact (norm_tsum_le_tsum_norm hs).trans (hs.tsum_le_tsum hdom hw)
+
+/-- The arithmetic floor on sparse finite Jacobi windows implies an eventual Gaussian-smoothed
+floor below any hypothetical bound B that exceeds the anchor exponent. -/
+private theorem smoothedFloor_of_jacobiAnchorsBelow
+    (τ : ℝ≥0ˣ →ₜ* C) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1) {B b K A : ℝ}
+    (hb : 1 / 2 ≤ b) (hbB : b < B) (hB₁ : B ≤ 1) (hK : 0 ≤ K) (hA : 0 ≤ A)
+    (hB : ∀ z : ℂ, 0 < D(χ) z → z.re ≤ B)
+    (hanchors : ∀ᶠ u : ℝ in atTop, ∃ P : ℕ, 4 ≤ P ∧ |Real.log (P : ℝ) - u| ≤ K / u ∧
+      -A * (P : ℝ) ^ b ≤ fourSquareJacobiPrimeWindow χ P) :
+    ∃ β a R : ℝ, 1 / 2 < β ∧ β < B ∧ 0 ≤ R ∧
+      ∀ᶠ t : ℝ in atTop, -R * Real.exp (β * t) ≤ anchorSmoothReal a (jacobiPrimeLogProfile χ) t := by
+  let d : ℝ := 2 * Real.pi * (Real.pi / 32)
+  have hd : 0 < d := by dsimp [d]; positivity
+  obtain ⟨C₁, hC₁, C₂, hC₂, hcost⟩ := exists_derivativeCost_of_compactFourierCutoff hd
+  let L : ℝ := 16 * (K + 1) * C₁
+  have hL : 0 ≤ L := by dsimp [L]; positivity
+  let η₀ : ℝ := min ((B - b) / 2) (d / (16 * (L + 1)))
+  have hη₀ : 0 < η₀ := lt_min (by linarith) (by positivity)
+  let a := B - η₀
+  let β := (a + B) / 2
+  let b₀ := (1 / 2 + a) / 2
+  let η := B - a
+  have haB : a < B := by dsimp [a]; linarith
+  have hba : b < a := by
+    have hle : η₀ ≤ (B - b) / 2 := min_le_left _ _
+    dsimp [a]
+    linarith
+  have hη : 0 < η := sub_pos.mpr haB
+  have hsmall : η ≤ d / (16 * (L + 1)) := by
+    dsimp only [η, a]
+    rw [sub_sub_cancel]
+    exact min_le_right _ _
+  have ha : a ∈ Icc (0 : ℝ) 1 := ⟨by linarith, by linarith⟩
+  have hb₀ : 1 / 2 < b₀ := by dsimp [b₀]; linarith
+  have hb₀a : b₀ ≤ a := by dsimp [b₀]; linarith
+  have haβ : a < β := by dsimp [β]; linarith
+  have hβB : β < B := by dsimp [β]; linarith
+  let S (t : ℝ) := -(jacobiExplicitZeroSeries χ t).re
+  let u (U : ℝ) (v : ℝ) :=
+    ((Complex.exp (-(a : ℂ) * ((U + v : ℝ) : ℂ) - (v : ℂ) ^ 2) *
+      jacobiExplicitZeroSeries χ (U + v : ℝ)).re : ℂ)
+  let H' (U : ℝ) (t : ℝ) := -(deriv (u U) (t - U)).re
+  have hbridge (U t : ℝ) : centeredAnchorTest S a U t = -(u U (t - U)).re := by
+    dsimp only [centeredAnchorTest, S, u]
+    rw [show U + (t - U) = t by ring]
+    have he : Complex.exp (-(a : ℂ) * (t : ℂ) - ((t - U : ℝ) : ℂ) ^ 2) =
+        ((Real.exp (-a * t) * Real.exp (-(t - U) ^ 2) : ℝ) : ℂ) := by
+      rw [← Real.exp_add, Complex.ofReal_exp]
+      congr 1
+      push_cast
+      ring
+    rw [he, Complex.re_ofReal_mul, Complex.ofReal_re]
+    ring
+  have hnormBridge (U t : ℝ) : |centeredAnchorTest S a U t| = ‖u U (t - U)‖ := by
+    rw [hbridge, abs_neg]
+    simp only [u, Complex.norm_real, Real.norm_eq_abs, Complex.ofReal_re]
+  have hW := summable_expWeighted_jacobiZeros χ
+    (exists_norm_mellin_fourSquareJacobiLocalizer_le_exp_closed (by norm_num : (-1 : ℝ) ≤ 0)
+      (by norm_num : (1 : ℝ) < 2))
+  obtain ⟨CF, hCF, hfour⟩ := jacobiRealZeroSeries_fourierEnvelope χ hB hW
+  have hU (U : ℝ) (hU₀ : 0 ≤ U) := hfour ha hU₀
+  have hUI (U : ℝ) (hU₀ : 0 ≤ U) : Integrable (u U) := (hU U hU₀).1
+  have hUD (U : ℝ) (hU₀ : 0 ≤ U) : Differentiable ℝ (u U) := (hU U hU₀).2.1
+  have hUDi (U : ℝ) (hU₀ : 0 ≤ U) : Integrable (deriv (u U)) := (hU U hU₀).2.2.1
+  have hUDc (U : ℝ) (hU₀ : 0 ≤ U) : Continuous (deriv (u U)) := (hU U hU₀).2.2.2.1
+  have htest (U : ℝ) (hU₀ : 0 ≤ U) : Integrable (H' U) ∧
+      (∀ t, HasDerivAt (centeredAnchorTest S a U) (H' U t) t) ∧ Continuous (H' U) := by
+    refine ⟨((Complex.reCLM.integrable_comp (hUDi U hU₀)).comp_sub_right U).neg, ?_, ?_⟩
+    · intro t
+      have hd' := Complex.reCLM.hasFDerivAt.comp_hasDerivAt (t - U)
+        ((hUD U hU₀ (t - U)).hasDerivAt)
+      have hc' := (hd'.comp t ((hasDerivAt_id t).sub_const U)).neg
+      have he : centeredAnchorTest S a U = fun y ↦ -(u U (y - U)).re := funext (hbridge U)
+      rw [he]
+      have hce : (fun y : ℝ ↦ -(u U (y - U)).re) =ᶠ[𝓝 t]
+          -((Complex.reCLM : ℂ → ℝ) ∘ u U) ∘ (fun y ↦ y - U) :=
+        Filter.Eventually.of_forall fun y ↦ by simp only [Function.comp_apply, Pi.neg_apply, Complex.reCLM_apply]
+      simpa only [H', Complex.reCLM_apply, id_eq, mul_one] using hc'.congr_of_eventuallyEq hce
+    · exact (Complex.continuous_re.comp ((hUDc U hU₀).comp (continuous_id.sub continuous_const))).neg
+  have hreg : ∀ᶠ U : ℝ in atTop, Integrable (H' U) ∧
+      (∀ t, HasDerivAt (centeredAnchorTest S a U) (H' U t) t) ∧ Continuous (H' U) :=
+    (eventually_ge_atTop (0 : ℝ)).mono fun U hU₀ ↦ htest U hU₀
+  let D₀ := 16 * (K + 1) * (C₂ * CF * (2 + (η + 2) / d))
+  have hD₀ : 0 ≤ D₀ := by dsimp [D₀]; positivity
+  have hbudget : ∀ᶠ U : ℝ in atTop, (16 * (K + 1) / U) * (∫ t, |H' U t|) ≤
+      D₀ + (1 / 4 : ℝ) * (∫ t, |centeredAnchorTest S a U t|) := by
+    filter_upwards [eventually_ge_atTop (1 : ℝ), eventually_logCutoff_gap_budget hd hη.le hL hsmall] with U hU₁ hgap
+    let T := 1 + (η * U + 2 * Real.log (1 + U)) / d
+    have hU₀ : 0 ≤ U := by linarith
+    obtain ⟨hTI, hTbound⟩ := exponentialCutoffBudget hd hη.le hU₀
+    have henv (j : ℕ) (hj : j ≤ 2) (ξ : ℝ) : ‖iteratedDeriv j (𝓕 (u U)) ξ‖ ≤
+        (CF * Real.exp (η * U)) * Real.exp (-d * |ξ|) := by
+      rw [mul_assoc, ← Real.exp_add, neg_mul, ← sub_eq_add_neg]
+      exact (hU U hU₀).2.2.2.2.2 j hj ξ
+    have hdc := hcost (H := u U) (T := T) (A := CF * Real.exp (η * U)) (by positivity)
+      hTI (hUI U hU₀) (hUD U hU₀) (hUDi U hU₀) (hUDc U hU₀) (hU U hU₀).2.2.2.2.1 henv
+    have htI : (∫ t, |H' U t|) ≤ ∫ v, ‖deriv (u U) v‖ := by
+      have hh := integral_mono (htest U hU₀).1.abs ((hUDi U hU₀).norm.comp_sub_right U)
+        (fun t ↦ by simp only [H', abs_neg]; exact Complex.abs_re_le_norm _)
+      simpa only [sub_eq_add_neg, integral_add_right_eq_self (fun v ↦ ‖deriv (u U) v‖)] using hh
+    have hnI : (∫ t, |centeredAnchorTest S a U t|) = ∫ v, ‖u U v‖ := by
+      simp_rw [hnormBridge, sub_eq_add_neg, integral_add_right_eq_self (fun v ↦ ‖u U v‖)]
+    rw [hnI]
+    have hgap' : (16 * (K + 1) / U) * (C₁ * T) ≤ 1 / 4 := by
+      change L / U * T ≤ 1 / 4 at hgap
+      calc
+        _ = L / U * T := by dsimp only [L]; ring
+        _ ≤ _ := hgap
+    have htail' : C₂ * (CF * Real.exp (η * U)) * (1 + T) * Real.exp (-d * T) ≤
+        C₂ * CF * (2 + (η + 2) / d) := by
+      calc
+        _ = (C₂ * CF) * (Real.exp (η * U) * (1 + T) * Real.exp (-d * T)) := by ring
+        _ ≤ _ := mul_le_mul_of_nonneg_left hTbound (by positivity)
+    calc
+      _ ≤ (16 * (K + 1) / U) * (∫ v, ‖deriv (u U) v‖) := by gcongr
+      _ ≤ (16 * (K + 1) / U) *
+          ((C₁ * T) * (∫ v, ‖u U v‖) + C₂ * (CF * Real.exp (η * U)) * (1 + T) * Real.exp (-d * T)) := by gcongr
+      _ ≤ _ := by
+        rw [mul_add, ← mul_assoc]
+        have hscale : 16 * (K + 1) / U ≤ 16 * (K + 1) := div_le_self (by positivity) hU₁
+        rw [add_comm D₀]
+        exact add_le_add (mul_le_mul_of_nonneg_right hgap' (integral_nonneg (fun _ ↦ norm_nonneg _)))
+          (mul_le_mul hscale htail' (by positivity) (by positivity))
+  obtain ⟨Kneg, hKneg, hneg⟩ := zeroSeries_left_bound χ
+  obtain ⟨Kpos, hKpos, hpos⟩ := jacobiSpectralTubeBound χ
+    (fun z hz ↦ (hB z hz).trans hB₁)
+    (exists_norm_mellin_fourSquareJacobiLocalizer_le_exp_closed (by norm_num : (-1 : ℝ) ≤ 0)
+      (by norm_num : (1 : ℝ) < 2))
+  have hpos' (x : ℝ) (hx : 0 ≤ x) : ‖jacobiExplicitZeroSeries χ x‖ ≤ Kpos * Real.exp x := by
+    simpa [jacobiExplicitZeroSeries] using (hpos (x : ℂ) (by simpa using hx)
+      (by simp only [Complex.ofReal_im, abs_zero]; positivity)).2
+  have hSm : Measurable S := by
+    have hm : Measurable (fun t : ℝ ↦ jacobiExplicitZeroSeries χ t) := by
+      let Z := {z : ℂ // 0 < D(χ) z}
+      have hCount := explicitFormulaCompletedHeckeL_summable_divisor_div_sq χ
+      let : Countable Z := Set.countable_univ_iff.mp (hCount.countable_support.mono fun z _ ↦ by
+        have hn : 0 < (D(χ) z.val : ℝ) := by exact_mod_cast z.property
+        exact (div_pos hn (by positivity)).ne')
+      change Measurable (fun t : ℝ ↦ ∑' z : Z,
+        (D(χ) z.val : ℂ) * M z.val * Complex.exp (z.val * (t : ℂ)))
+      exact Measurable.tsum (fun _ ↦ by fun_prop)
+    exact (Complex.continuous_re.measurable.comp hm).neg
+  obtain ⟨KE, hKE, hE⟩ := exists_jacobiPrimeLogProfile_spectral_error τ hτ χ hχ hb₀
+  have hposE (t : ℝ) (ht : 0 < t) : |S t - jacobiPrimeLogProfile χ t| ≤ (KE + Kneg) * Real.exp (b₀ * t) := by
+    have he : S t - jacobiPrimeLogProfile χ t =
+        -(jacobiPrimeLogProfile χ t + (jacobiExplicitZeroSeries χ t).re) := by dsimp [S]; ring
+    rw [he, abs_neg]
+    exact (hE t ht.le).trans (by gcongr; exact le_add_of_nonneg_right hKneg)
+  have hnegS (t : ℝ) (ht : t ≤ 0) : |S t| ≤ KE + Kneg := by
+    change |-(jacobiExplicitZeroSeries χ t).re| ≤ _
+    rw [abs_neg]
+    exact ((Complex.abs_re_le_norm _).trans (hneg t ht)).trans (le_add_of_nonneg_left hKE)
+  have hgrowth (t : ℝ) : |S t| ≤ (Kpos + Kneg) * (1 + Real.exp t) := by
+    change |-(jacobiExplicitZeroSeries χ t).re| ≤ _
+    rw [abs_neg]
+    apply (Complex.abs_re_le_norm _).trans
+    by_cases ht : 0 ≤ t
+    · calc
+        _ ≤ Kpos * Real.exp t := hpos' t ht
+        _ ≤ (Kpos + Kneg) * (1 + Real.exp t) :=
+          mul_le_mul (le_add_of_nonneg_right hKneg) (le_add_of_nonneg_left zero_le_one)
+            (Real.exp_nonneg _) (add_nonneg hKpos.le hKneg)
+    · exact (hneg t (le_of_not_ge ht)).trans ((le_add_of_nonneg_left hKpos.le).trans
+        (le_mul_of_one_le_right (add_nonneg hKpos.le hKneg) (le_add_of_nonneg_right (Real.exp_nonneg _))))
+  obtain ⟨R, hR, hFloor⟩ := eventually_anchorSmoothReal_ge_of_jacobiLogAnchors χ S H' ha hba.le hb₀a haβ
+    hK hA (add_nonneg hKE hKneg) (add_nonneg hKpos.le hKneg) hD₀
+    (by norm_num : (1 / 4 : ℝ) ≤ 1 / 2) hSm hposE hnegS hgrowth hanchors hreg hbudget
+  exact ⟨β, a, R, hb₀.trans (hb₀a.trans_lt haβ), hβB, hR, hFloor⟩
+
+end
+
+section
+variable {F : Type*} [Field F] [NumberField F]
+local notation "C" => IdeleClassGroup (𝓞 F) F
+local notation "U𝔽" => PontryaginDual C
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520. It suffices to find one good finite Jacobi
+prime-window value on each logarithmic interval of the indicated size. -/
+public theorem traceFormula_exteriorZeros_of_sparseJacobiPrimeWindows
+    (τ : ℝ≥0ˣ →ₜ* C) (hτ : RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport C) (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0)
+    {α : ℝ} (hα : 0 < α)
+    (hbound : ∀ χ : U𝔽, (∀ t, χ (τ t) = 1) → ∀ b ∈ Ioo (1 / 2 : ℝ) 1,
+      ∃ (K A : ℝ), 0 ≤ K ∧ 0 ≤ A ∧ ∀ᶠ u : ℝ in atTop,
+        ∃ P : ℕ, 4 ≤ P ∧ |Real.log (P : ℝ) - u| ≤ K / u ∧
+          -A * (P : ℝ) ^ b ≤ fourSquareJacobiPrimeWindow χ P) :
+    let Z := {z : {χ : U𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.1.val) univ z.2 ∧
+        α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.val.1.val) univ z.val.2 : ℂ) *
+        modulatedFourierMellin (continuousIdeleClassNorm F) univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩
+          (ideleClassTamagawaMeasure F) φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_normalized_right_bound τ hτ φ hφ
+  intro χ hχ w hz
+  by_contra! hfail
+  have hw : (1 / 2 : ℝ) < w.re := by linarith
+  let b := ((1 / 2 : ℝ) + min (1 : ℝ) w.re) / 2
+  have hb₀ : (1 / 2 : ℝ) < b := by
+    have hb' : (1 / 2 : ℝ) < min (1 : ℝ) w.re := lt_min (by norm_num) hw
+    dsimp [b]
+    linarith
+  have hb₁ : b < 1 := by
+    have h := min_le_left (1 : ℝ) w.re
+    dsimp [b]
+    linarith
+  have hbw : b < w.re := by
+    have h := min_le_right (1 : ℝ) w.re
+    dsimp [b]
+    linarith
+  obtain ⟨K, A, hK, hA, hanchors⟩ := hbound χ hχ b ⟨hb₀, hb₁⟩
+  have hfinite : meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose w ≤ 0 := by
+    apply finiteHeckeL_order_nonpos_of_smoothedJacobiBelowFrontier τ hτ χ hχ _ hbw
+    intro hbB
+    let E := finiteHeckePositiveZeroRealParts χ
+    let B := jacobiPrimeZeroFrontier χ
+    have hE : E.Nonempty := ⟨1 / 2, by simp [E, finiteHeckePositiveZeroRealParts]⟩
+    have hEbd : BddAbove E := ⟨1, finiteHeckePositiveZeroRealParts_le_one χ⟩
+    have hB₁ : B ≤ 1 := csSup_le hE (finiteHeckePositiveZeroRealParts_le_one χ)
+    have hBh : (1 / 2 : ℝ) ≤ B := le_csSup hEbd (by simp [finiteHeckePositiveZeroRealParts])
+    have hB (z : ℂ) (hz' : 0 < MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ z) :
+        z.re ≤ B := by
+      by_cases hzre : z.re ≤ (1 / 2 : ℝ)
+      · exact hzre.trans hBh
+      · have hz₀ : 0 < z.re := by linarith
+        have hf : 0 < meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose z := by
+          by_contra! hf
+          rw [LogModulusDivisor.finite_order_eq_completed χ z hz₀] at hf
+          change meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) z ≤ 0 at hf
+          rw [MeromorphicOn.divisor_apply (explicitFormulaCompletedHeckeL_spec χ).1.meromorphicOn (mem_univ z)] at hz'
+          exact (not_lt_of_ge (WithTop.untop₀_le_untop₀ (by simp : (0 : WithTop ℤ) ≠ ⊤) hf)) hz'
+        exact le_csSup hEbd (mem_insert_of_mem _ ⟨z, rfl, hf⟩)
+    exact smoothedFloor_of_jacobiAnchorsBelow τ hτ χ hχ hb₀.le hbB hB₁ hK hA hB hanchors
+  rw [LogModulusDivisor.finite_order_eq_completed χ w (by linarith)] at hfinite
+  rw [MeromorphicOn.divisor_apply (continuedCompletedHeckeL_spec χ).1.meromorphicOn (mem_univ w)] at hz
+  exact (not_lt_of_ge (WithTop.untop₀_le_untop₀ (by simp : (0 : WithTop ℤ) ≠ ⊤) hfinite)) hz
+
+end
 
 end RiemannMasullo.Isolated
