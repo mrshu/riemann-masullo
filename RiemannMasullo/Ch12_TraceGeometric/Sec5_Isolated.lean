@@ -839,6 +839,102 @@ theorem sLocalTraceSharpMass_tendsto_globalDiagonal_sub_omittedJets
 
 end SharpOrbitalJetDeficit
 
+section ShrinkingLagDeficit
+
+open Filter
+open scoped Topology
+
+private theorem eventually_dyadicLagDeficit_le {E : ℝ → ℝ} {C : ℝ}
+    (hE : Tendsto E (𝓝[>] (0 : ℝ)) (𝓝 0))
+    (hStep : ∀ᶠ t in 𝓝[>] (0 : ℝ), E t - E (t / 2) ≤ C * t) :
+    ∀ᶠ t in 𝓝[>] (0 : ℝ), E t ≤ 2 * C * t := by
+  obtain ⟨r, hr, hStep⟩ := mem_nhdsGT_iff_exists_Ioo_subset.mp hStep
+  filter_upwards [Ioo_mem_nhdsGT hr] with t ht
+  let u (n : ℕ) := t * (1 / 2 : ℝ) ^ n
+  have hpos (n : ℕ) : 0 < u n := mul_pos ht.1 (by positivity)
+  have hlt (n : ℕ) : u n < r :=
+    (mul_le_of_le_one_right ht.1.le (pow_le_one₀ (by norm_num) (by norm_num))).trans_lt ht.2
+  have hu : Tendsto u atTop (𝓝 0) := by
+    simpa [u] using
+      (tendsto_pow_atTop_nhds_zero_of_lt_one (by norm_num : (0 : ℝ) ≤ 1 / 2)
+        (by norm_num : (1 / 2 : ℝ) < 1)).const_mul t
+  have hu' : Tendsto u atTop (𝓝[>] (0 : ℝ)) :=
+    tendsto_nhdsWithin_iff.mpr ⟨hu, Eventually.of_forall hpos⟩
+  have hMono : Monotone (fun n ↦ E (u n) - 2 * C * u n) := by
+    apply monotone_nat_of_le_succ
+    intro n
+    have hnext : u (n + 1) = u n / 2 := by
+      simp only [u, pow_succ]
+      ring
+    have h : E (u n) - E (u n / 2) ≤ C * u n :=
+      hStep (show u n ∈ Ioo 0 r from ⟨hpos n, hlt n⟩)
+    rw [hnext]
+    change E (u n) - 2 * C * u n ≤ E (u n / 2) - 2 * C * (u n / 2)
+    linarith
+  have hlim : Tendsto (fun n ↦ E (u n) - 2 * C * u n) atTop (𝓝 0) := by
+    simpa using (hE.comp hu').sub (hu.const_mul (2 * C))
+  have hzero : E (u 0) - 2 * C * u 0 ≤ 0 :=
+    le_of_tendsto_of_tendsto tendsto_const_nhds hlim
+      (Eventually.of_forall fun n ↦ hMono (Nat.zero_le n))
+  simpa [u, sub_nonpos] using hzero
+
+/-- Paper: (12.5.1.4), p. 520. The omitted-jet mass on a shrinking profile is
+controlled by a one-sided estimate on its difference at two consecutive scales.
+If the normalized profile majorizes finite sums of limiting site weights up to
+an error tending to zero, the same estimate bounds every such finite sum. -/
+theorem sum_shrinkingLagWeights_le_of_dyadicDeficit
+    {ι : Type*} (mass : ℝ → ℝ) (profile : ι → ℝ → ℝ) (weight : ι → ℝ)
+    (error : ℝ → ℝ) {C : ℝ} (sites : Finset ι)
+    (hMass : Tendsto mass (𝓝[>] (0 : ℝ)) (𝓝 0))
+    (hError : Tendsto error (𝓝[>] (0 : ℝ)) (𝓝 0))
+    (hWeight : ∀ i ∈ sites, Tendsto (profile i) (𝓝[>] (0 : ℝ)) (𝓝 (weight i)))
+    (hComparison : ∀ᶠ t in 𝓝[>] (0 : ℝ), (∑ i ∈ sites, profile i t) ≤ mass t / t + error t)
+    (hDeficit : ∀ᶠ t in 𝓝[>] (0 : ℝ), mass t - mass (t / 2) ≤ C * t) :
+    (∑ i ∈ sites, weight i) ≤ 2 * C := by
+  have hBound := eventually_dyadicLagDeficit_le hMass hDeficit
+  refine le_of_tendsto_of_tendsto (g := fun t ↦ 2 * C + error t)
+    (tendsto_finsetSum sites hWeight) ?_ ?_
+  · simpa using hError.const_add (2 * C)
+  filter_upwards [hComparison, hBound, self_mem_nhdsWithin (s := Ioi (0 : ℝ))]
+    with t ht hMassBound htpos
+  exact ht.trans (add_le_add ((div_le_iff₀ (show 0 < t from htpos)).mpr hMassBound) le_rfl)
+
+/-- Paper: (12.5.1.4), p. 520. Given the comparison to a summable nonnegative
+Fourier profile, a sublinear upper bound on the two-scale deficit excludes
+every omitted site. The profile at zero must be positive. -/
+theorem isEmpty_of_shrinkingLagDeficit
+    {ι : Type*} (mass error profile : ℝ → ℝ) (weight ordinate : ι → ℝ)
+    (hMass : Tendsto mass (𝓝[>] (0 : ℝ)) (𝓝 0))
+    (hError : Tendsto error (𝓝[>] (0 : ℝ)) (𝓝 0))
+    (hProfile : ContinuousAt profile 0) (hProfileNonneg : ∀ x, 0 ≤ profile x)
+    (hProfileZero : 0 < profile 0)
+    (hPositive : ∀ i, 0 < weight i)
+    (hSummable : ∀ᶠ t in 𝓝[>] (0 : ℝ), Summable fun i ↦ weight i * profile (t * ordinate i))
+    (hComparison : ∀ᶠ t in 𝓝[>] (0 : ℝ),
+      (∑' i, weight i * profile (t * ordinate i)) ≤ mass t / t + error t)
+    (hDeficit : ∀ C > 0, ∀ᶠ t in 𝓝[>] (0 : ℝ), mass t - mass (t / 2) ≤ C * t) :
+    IsEmpty ι := by
+  refine ⟨fun i ↦ ?_⟩
+  have hWeight (j : ι) : Tendsto (fun t ↦ weight j * profile (t * ordinate j))
+      (𝓝[>] (0 : ℝ)) (𝓝 (weight j * profile 0)) := by
+    have hContinuous : Continuous (fun t : ℝ ↦ t * ordinate j) :=
+      continuous_id.mul continuous_const
+    have hScale : Tendsto (fun t : ℝ ↦ t * ordinate j) (𝓝[>] (0 : ℝ)) (𝓝 0) := by
+      simpa using (hContinuous.continuousAt (x := (0 : ℝ))).mono_left nhdsWithin_le_nhds
+    exact (hProfile.tendsto.comp hScale).const_mul (weight j)
+  have hOne : ∀ᶠ t in 𝓝[>] (0 : ℝ), weight i * profile (t * ordinate i) ≤ mass t / t + error t := by
+    filter_upwards [hSummable, hComparison] with t hs ht
+    exact (hs.le_tsum i (fun j _ ↦ mul_nonneg (hPositive j).le (hProfileNonneg _))).trans ht
+  have hw := mul_pos (hPositive i) hProfileZero
+  have h := sum_shrinkingLagWeights_le_of_dyadicDeficit mass
+    (fun j t ↦ weight j * profile (t * ordinate j)) (fun j ↦ weight j * profile 0)
+    error {i} hMass hError (fun j _ ↦ hWeight j) (by simpa using hOne)
+    (hDeficit (weight i * profile 0 / 4) (div_pos hw (by norm_num)))
+  simp only [Finset.sum_singleton] at h
+  linarith
+
+end ShrinkingLagDeficit
+
 section ExteriorProbe
 
 local notation "normalizedHecke(" τ ")" =>
