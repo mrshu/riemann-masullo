@@ -55373,6 +55373,414 @@ end PrimeNormHeckeLaguerre
 
 end PoissonClock
 
+section RationalLogGcdGaussian
+
+open ArithmeticFunction
+open scoped ArithmeticFunction
+
+private abbrev CommonDivisorPairs :=
+  Σ p : ℕ+ × ℕ+, {d : ℕ // d ∈ (Nat.gcd (p.1 : ℕ) (p.2 : ℕ)).divisors}
+
+private def pairDivisorMap (q : ℕ+ × (ℕ+ × ℕ+)) : CommonDivisorPairs :=
+  ⟨(q.1 * q.2.1, q.1 * q.2.2), ⟨q.1, Nat.mem_divisors.mpr
+    ⟨Nat.dvd_gcd ⟨q.2.1, rfl⟩ ⟨q.2.2, rfl⟩,
+      (Nat.gcd_pos_of_pos_left _ (q.1 * q.2.1).pos).ne'⟩⟩⟩
+
+private noncomputable def pairDivisorEquiv : (ℕ+ × (ℕ+ × ℕ+)) ≃ CommonDivisorPairs :=
+  Equiv.ofBijective pairDivisorMap (by
+    constructor
+    · rintro ⟨d, j, k⟩ ⟨e, l, m⟩ h
+      have hde : d = e := PNat.coe_injective (congrArg (fun p : CommonDivisorPairs ↦ p.2.val) h)
+      subst e
+      exact Prod.ext rfl (Prod.ext (mul_left_cancel (congrArg (fun p : CommonDivisorPairs ↦ p.1.1) h))
+        (mul_left_cancel (congrArg (fun p : CommonDivisorPairs ↦ p.1.2) h)))
+    · rintro ⟨⟨j, k⟩, d⟩
+      let e : ℕ+ := ⟨d, Nat.pos_of_mem_divisors d.property⟩
+      have hd := (Nat.mem_divisors.mp d.property).1
+      have hj : e ∣ j := PNat.dvd_iff.mpr (hd.trans (Nat.gcd_dvd_left _ _))
+      have hk : e ∣ k := PNat.dvd_iff.mpr (hd.trans (Nat.gcd_dvd_right _ _))
+      exact ⟨(e, PNat.divExact j e, PNat.divExact k e), Sigma.subtype_ext
+        (Prod.ext (PNat.mul_div_exact hj) (PNat.mul_div_exact hk)) rfl⟩)
+
+/-- The log-gcd weighted sum of two nonnegative sequences converges if the first
+sequence has a finite first moment and the second is summable. -/
+theorem summable_logGcd_mul {f g : ℕ+ → ℝ} (hf₀ : 0 ≤ f) (hg₀ : 0 ≤ g)
+    (hf₁ : Summable (fun n : ℕ+ ↦ ((n : ℕ) : ℝ) * f n)) (hg : Summable g) :
+    Summable (fun p : ℕ+ × ℕ+ ↦
+      Real.log (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) * f p.1 * g p.2) := by
+  refine (hf₁.mul_of_nonneg hg (fun n ↦ mul_nonneg (by positivity) (hf₀ n)) hg₀).of_nonneg_of_le
+    (fun p ↦ ?_) (fun p ↦ ?_)
+  · have hpos := Nat.gcd_pos_of_pos_left (p.2 : ℕ) p.1.pos
+    exact mul_nonneg (mul_nonneg (Real.log_nonneg (by exact_mod_cast hpos)) (hf₀ p.1)) (hg₀ p.2)
+  · have hle : (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) ≤ ((p.1 : ℕ) : ℝ) := by
+      exact_mod_cast Nat.le_of_dvd p.1.pos (Nat.gcd_dvd_left _ _)
+    exact mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_right ((Real.log_le_self (by positivity)).trans hle) (hf₀ p.1)) (hg₀ p.2)
+
+private theorem hasSum_reindex_nonneg_rows
+    {α β κ : Type*} {ι : α → Type*} (e : (β × κ) ≃ (Σ i, ι i))
+    {w : (Σ i, ι i) → ℝ} (hw₀ : 0 ≤ w) {a : α → ℝ} {b : β → ℝ}
+    (hs : Summable a) (ha : ∀ i, HasSum (fun j ↦ w ⟨i, j⟩) (a i))
+    (hb : ∀ d, HasSum (fun q ↦ w (e (d, q))) (b d)) :
+    HasSum b (∑' i, a i) := by
+  have hw : Summable w := (summable_sigma_of_nonneg hw₀).mpr
+    ⟨fun i ↦ (ha i).summable, by simpa only [(ha _).tsum_eq] using hs⟩
+  have he : Summable (fun q ↦ w (e q)) := e.summable_iff.mpr hw
+  have hsum : (∑' q, w (e q)) = ∑' i, a i :=
+    (e.tsum_eq w).trans (hw.hasSum.sigma ha).tsum_eq.symm
+  exact hsum ▸ he.hasSum.prod_fiberwise hb
+
+/-- Expanding log gcd by the von Mangoldt divisor formula turns the weighted
+lattice sum into a sum of products of dilated one-dimensional sums. -/
+theorem hasSum_vonMangoldt_dilated_product {f g : ℕ+ → ℝ} (hf₀ : 0 ≤ f) (hg₀ : 0 ≤ g)
+    (hf₁ : Summable (fun n : ℕ+ ↦ ((n : ℕ) : ℝ) * f n)) (hg : Summable g) :
+    HasSum (fun d : ℕ+ ↦ Λ (d : ℕ) * (∑' j : ℕ+, f (d * j)) * (∑' k : ℕ+, g (d * k)))
+      (∑' p : ℕ+ × ℕ+, Real.log (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) * f p.1 * g p.2) := by
+  let w (p : CommonDivisorPairs) := Λ p.2.val * f p.1.1 * g p.1.2
+  have hw₀ (p : CommonDivisorPairs) : 0 ≤ w p :=
+    mul_nonneg (mul_nonneg vonMangoldt_nonneg (hf₀ p.1.1)) (hg₀ p.1.2)
+  have hrow (p : ℕ+ × ℕ+) :
+      (∑' d : ↥(Nat.gcd (p.1 : ℕ) (p.2 : ℕ)).divisors, w ⟨p, d⟩) =
+        Real.log (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) * f p.1 * g p.2 := by
+    rw [tsum_fintype]
+    change (∑ d : ↥(Nat.gcd (p.1 : ℕ) (p.2 : ℕ)).divisors, Λ d.val * f p.1 * g p.2) = _
+    rw [← Finset.sum_mul, ← Finset.sum_mul]
+    have hdiv :
+        (∑ d : ↥(Nat.gcd (p.1 : ℕ) (p.2 : ℕ)).divisors, Λ d.val) =
+          Real.log (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) :=
+      (Finset.sum_coe_sort (Nat.gcd (p.1 : ℕ) (p.2 : ℕ)).divisors
+        (fun d : ℕ ↦ Λ d)).trans vonMangoldt_sum
+    exact congrArg (fun x ↦ x * f p.1 * g p.2) hdiv
+  have hf : Summable f := hf₁.of_nonneg_of_le hf₀ (fun n ↦
+    le_mul_of_one_le_left (hf₀ n) (by exact_mod_cast n.pos))
+  have ha (p : ℕ+ × ℕ+) :
+      HasSum (fun d : ↥(Nat.gcd (p.1 : ℕ) (p.2 : ℕ)).divisors ↦ w ⟨p, d⟩)
+        (Real.log (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) * f p.1 * g p.2) := by
+    rw [← hrow p]
+    exact (hasSum_fintype _).summable.hasSum
+  have hb (d : ℕ+) :
+      HasSum (fun p : ℕ+ × ℕ+ ↦ w (pairDivisorEquiv (d, p)))
+        (Λ (d : ℕ) * (∑' j : ℕ+, f (d * j)) * (∑' k : ℕ+, g (d * k))) := by
+    have hfd : Summable (fun n : ℕ+ ↦ f (d * n)) :=
+      hf.comp_injective (fun _ _ h ↦ mul_left_cancel h)
+    have hgd : Summable (fun n : ℕ+ ↦ g (d * n)) :=
+      hg.comp_injective (fun _ _ h ↦ mul_left_cancel h)
+    change HasSum (fun p : ℕ+ × ℕ+ ↦ Λ (d : ℕ) * f (d * p.1) * g (d * p.2)) _
+    have hprod := hfd.hasSum.mul hgd.hasSum
+      (hfd.mul_of_nonneg hgd (fun n ↦ hf₀ (d * n)) (fun n ↦ hg₀ (d * n)))
+    simpa only [mul_assoc] using hprod.mul_left (Λ (d : ℕ))
+  exact hasSum_reindex_nonneg_rows pairDivisorEquiv hw₀
+    (summable_logGcd_mul hf₀ hg₀ hf₁ hg) ha hb
+
+/-- The positive-half Gaussian theta sum, with its coefficient of the square
+as parameter. At coefficient πt it is half of Jacobi's theta sum with the
+zero-index term removed. -/
+noncomputable def positiveRationalGaussianTheta (a : ℝ) : ℝ :=
+  ∑' n : ℕ+, Real.exp (-a * ((n : ℕ) : ℝ) ^ 2)
+
+private theorem summable_pnat_gaussian_mul (k : ℕ) {a : ℝ} (ha : 0 < a) :
+    Summable (fun n : ℕ+ ↦ ((n : ℕ) : ℝ) ^ k * Real.exp (-a * ((n : ℕ) : ℝ) ^ 2)) := by
+  have hmajor : Summable (fun n : ℕ+ ↦ ((n : ℕ) : ℝ) ^ k * Real.exp (-a * ((n : ℕ) : ℝ))) :=
+    (Real.summable_pow_mul_exp_neg_nat_mul k ha).comp_injective PNat.coe_injective
+  refine hmajor.of_nonneg_of_le (fun _ ↦ by positivity) (fun n ↦ ?_)
+  have hn : (1 : ℝ) ≤ ((n : ℕ) : ℝ) := by exact_mod_cast n.pos
+  exact mul_le_mul_of_nonneg_left
+    (Real.exp_monotone (mul_le_mul_of_nonpos_left (le_self_pow₀ hn (by decide : (2 : ℕ) ≠ 0))
+      (neg_nonpos.mpr ha.le))) (by positivity)
+
+private theorem tsum_dilated_gaussian (a : ℝ) (d : ℕ+) :
+    (∑' n : ℕ+, Real.exp (-a * (((d * n : ℕ+) : ℕ) : ℝ) ^ 2)) =
+      positiveRationalGaussianTheta (a * ((d : ℕ) : ℝ) ^ 2) := by
+  unfold positiveRationalGaussianTheta
+  apply tsum_congr
+  intro n
+  rw [PNat.mul_coe, Nat.cast_mul]
+  congr 1
+  ring
+
+/-- The positive rectangular log-gcd Gaussian lattice sum converges. -/
+theorem summable_logGcd_gaussian {a b : ℝ} (ha : 0 < a) (hb : 0 < b) :
+    Summable (fun p : ℕ+ × ℕ+ ↦ Real.log (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) *
+      Real.exp (-a * ((p.1 : ℕ) : ℝ) ^ 2 - b * ((p.2 : ℕ) : ℝ) ^ 2)) := by
+  let f : ℕ+ → ℝ := fun n ↦ Real.exp (-a * ((n : ℕ) : ℝ) ^ 2)
+  let g : ℕ+ → ℝ := fun n ↦ Real.exp (-b * ((n : ℕ) : ℝ) ^ 2)
+  have hf : Summable (fun n : ℕ+ ↦ ((n : ℕ) : ℝ) * f n) := by
+    simpa only [f, pow_one] using summable_pnat_gaussian_mul 1 ha
+  have hg : Summable g := by
+    simpa only [g, pow_zero, one_mul] using summable_pnat_gaussian_mul 0 hb
+  refine (summable_logGcd_mul (f := f) (g := g)
+    (fun _ ↦ Real.exp_nonneg _) (fun _ ↦ Real.exp_nonneg _) hf hg).congr (fun p ↦ ?_)
+  simp only [f, g, sub_eq_add_neg, neg_mul, Real.exp_add, mul_assoc]
+
+/-- Reconstruction for (12.5.1.4), p. 520.
+Exact two-theta pairing for the rational log-gcd Gaussian average.
+The von Mangoldt dilation sum and the rectangular lattice sum converge
+to the same real value. -/
+theorem hasSum_vonMangoldt_positiveRationalGaussianTheta {a b : ℝ} (ha : 0 < a) (hb : 0 < b) :
+    HasSum (fun d : ℕ+ ↦ Λ (d : ℕ) *
+      positiveRationalGaussianTheta (a * ((d : ℕ) : ℝ) ^ 2) *
+      positiveRationalGaussianTheta (b * ((d : ℕ) : ℝ) ^ 2))
+      (∑' p : ℕ+ × ℕ+, Real.log (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) *
+        Real.exp (-a * ((p.1 : ℕ) : ℝ) ^ 2 - b * ((p.2 : ℕ) : ℝ) ^ 2)) := by
+  let f : ℕ+ → ℝ := fun n ↦ Real.exp (-a * ((n : ℕ) : ℝ) ^ 2)
+  let g : ℕ+ → ℝ := fun n ↦ Real.exp (-b * ((n : ℕ) : ℝ) ^ 2)
+  have hf : Summable (fun n : ℕ+ ↦ ((n : ℕ) : ℝ) * f n) := by
+    simpa only [f, pow_one] using summable_pnat_gaussian_mul 1 ha
+  have hg : Summable g := by
+    simpa only [g, pow_zero, one_mul] using summable_pnat_gaussian_mul 0 hb
+  have h := hasSum_vonMangoldt_dilated_product (f := f) (g := g)
+    (fun _ ↦ Real.exp_nonneg _) (fun _ ↦ Real.exp_nonneg _) hf hg
+  have hval : (∑' p : ℕ+ × ℕ+, Real.log (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) *
+      f p.1 * g p.2) =
+      (∑' p : ℕ+ × ℕ+, Real.log (Nat.gcd (p.1 : ℕ) (p.2 : ℕ) : ℝ) *
+        Real.exp (-a * ((p.1 : ℕ) : ℝ) ^ 2 - b * ((p.2 : ℕ) : ℝ) ^ 2)) := by
+    apply tsum_congr
+    intro p
+    simp only [f, g, sub_eq_add_neg, neg_mul, Real.exp_add, mul_assoc]
+  rw [← hval]
+  refine h.congr_fun (fun d ↦ ?_)
+  simp only [f, g, tsum_dilated_gaussian]
+
+end RationalLogGcdGaussian
+
+section RationalFourSquareKernel
+
+open Filter
+open scoped Topology
+
+/-- If there is a nonreal zeta zero to the right of one half, there is one
+whose half-argument is not a zero. Otherwise reflection and halving produce
+zeros accumulating at two thirds. -/
+private theorem exists_riemannZeta_rightZero_half_ne_zero
+    (h : ∃ z : ℂ, 1 / 2 < z.re ∧ z.re < 1 ∧ z.im ≠ 0 ∧ riemannZeta z = 0) :
+    ∃ z : ℂ, 1 / 2 < z.re ∧ z.re < 1 ∧ z.im ≠ 0 ∧
+      riemannZeta z = 0 ∧ riemannZeta (z / 2) ≠ 0 := by
+  by_contra! hnone
+  obtain ⟨z, hzlo, hzhi, hzim, hz⟩ := h
+  let c : ℂ := 2 / 3
+  let u (n : ℕ) : ℂ := c + (-1 / 2 : ℂ) ^ n * (z - c)
+  have hcim : c.im = 0 := by norm_num [c, Complex.div_ofNat_im]
+  have hu₀ : u 0 = z := by simp [u]
+  have hus (n : ℕ) : u (n + 1) = 1 - u n / 2 := by
+    simp only [u, c, pow_succ]
+    ring
+  have hu (n : ℕ) : 1 / 2 < (u n).re ∧ (u n).re < 1 ∧ (u n).im ≠ 0 ∧
+      riemannZeta (u n) = 0 := by
+    induction n with
+    | zero => rw [hu₀]; exact ⟨hzlo, hzhi, hzim, hz⟩
+    | succ n ih =>
+      obtain ⟨hlo, hhi, him, hzero⟩ := ih
+      have hh := hnone (u n) hlo hhi him hzero
+      have hneg (k : ℕ) : u n / 2 ≠ -(k : ℂ) := by
+        intro he
+        have hr := congrArg Complex.re he
+        simp only [Complex.div_ofNat_re, Complex.neg_re, Complex.natCast_re] at hr
+        linarith [Nat.cast_nonneg (α := ℝ) k]
+      have hp : u n / 2 ≠ 1 := by
+        intro he
+        have hr := congrArg Complex.re he
+        simp only [Complex.div_ofNat_re, Complex.one_re] at hr
+        linarith
+      rw [hus]
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · simp only [Complex.sub_re, Complex.one_re, Complex.div_ofNat_re]
+        linarith
+      · simp only [Complex.sub_re, Complex.one_re, Complex.div_ofNat_re]
+        linarith
+      · simpa [Complex.sub_im, Complex.div_ofNat_im] using him
+      · rw [riemannZeta_one_sub hneg hp, hh, mul_zero]
+  have hnorm : ‖(-1 / 2 : ℂ)‖ < 1 := by
+    norm_num [norm_div, Complex.norm_ofNat]
+  have hlim : Tendsto u atTop (𝓝 c) := by
+    simpa [u] using tendsto_const_nhds.add
+      ((tendsto_pow_atTop_nhds_zero_of_norm_lt_one hnorm).mul_const (z - c))
+  have hcl : c ∈ closure ({w : ℂ | riemannZeta w = 0} \ {c}) := by
+    apply mem_closure_of_frequently_of_tendsto _ hlim
+    apply Frequently.of_forall
+    intro n
+    exact ⟨(hu n).2.2.2, fun he ↦ (hu n).2.2.1 (by rw [he]; exact hcim)⟩
+  have heq := analyticOn_riemannZeta.eqOn_zero_of_preconnected_of_mem_closure
+    (isConnected_compl_singleton_of_one_lt_rank (by simp) (1 : ℂ)).isPreconnected
+    (show c ∈ ({1} : Set ℂ)ᶜ by norm_num [c]) hcl
+    (show (2 : ℂ) ∈ ({1} : Set ℂ)ᶜ by norm_num)
+  exact riemannZeta_ne_zero_of_one_le_re (by norm_num) heq
+
+/-- The factor left after removing the half-argument zeta factor from
+Jacobi's four-square Dirichlet series has no zeros in the right exterior strip. -/
+private theorem fourSquareMellinCore_ne_zero {s : ℂ} (hlo : (1 / 2 : ℝ) < s.re)
+    (hhi : s.re < 1) :
+    ((1 : ℂ) - (4 : ℂ) ^ (1 - s / 2)) * riemannZeta (s / 2 - 1) ≠ 0 := by
+  apply mul_ne_zero
+  · intro h
+    have he := (sub_eq_zero.mp h).symm
+    have hn : ‖(4 : ℂ) ^ (1 - s / 2)‖ > 1 := by
+      rw [show (4 : ℂ) = ((4 : ℝ) : ℂ) by norm_num, Complex.norm_cpow_eq_rpow_re_of_pos
+        (by norm_num)]
+      apply Real.one_lt_rpow (by norm_num)
+      simp only [Complex.sub_re, Complex.one_re, Complex.div_ofNat_re]
+      linarith
+    simp [he] at hn
+  · intro hz
+    have hr : (s / 2 - 1).re = s.re / 2 - 1 := by
+      simp only [Complex.sub_re, Complex.one_re, Complex.div_ofNat_re]
+    obtain ⟨n, hn⟩ := (riemannZeta_eq_zero_iff_of_re_nonpos (by rw [hr]; linarith)).mp hz
+    have he := congrArg Complex.re hn
+    simp [hr, Complex.mul_re, Complex.add_re] at he
+    linarith [Nat.cast_nonneg (α := ℝ) n]
+
+/-- Reconstruction for (12.5.1.4), p. 520.
+The Mellin factor for the norm-deconvolved four-square kernel.
+The Mellin variable is twice the usual power of the squared norm. -/
+noncomputable def fourSquareDeconvolvedMellinFactor (s : ℂ) : ℂ :=
+  8 * (Real.pi : ℂ) ^ (-s / 2) * Complex.Gamma (s / 2) *
+    ((1 : ℂ) - (4 : ℂ) ^ (1 - s / 2)) * riemannZeta (s / 2 - 1)
+
+/-- The norm-deconvolved kernel retains every exterior zeta pole. -/
+theorem fourSquareDeconvolvedMellinFactor_ne_zero {s : ℂ}
+    (hlo : (1 / 2 : ℝ) < s.re) (hhi : s.re < 1) :
+    fourSquareDeconvolvedMellinFactor s ≠ 0 := by
+  have hp : (Real.pi : ℂ) ^ (-s / 2) ≠ 0 :=
+    (Complex.cpow_ne_zero_iff.mpr (Or.inl (Complex.ofReal_ne_zero.mpr Real.pi_pos.ne')))
+  have hg : Complex.Gamma (s / 2) ≠ 0 := by
+    apply Complex.Gamma_ne_zero_of_re_pos
+    rw [Complex.div_ofNat_re]
+    linarith
+  rw [fourSquareDeconvolvedMellinFactor, mul_assoc
+    (8 * (Real.pi : ℂ) ^ (-s / 2) * Complex.Gamma (s / 2))]
+  exact mul_ne_zero (mul_ne_zero (mul_ne_zero (by norm_num) hp) hg)
+    (fourSquareMellinCore_ne_zero hlo hhi)
+
+/-- The compensating kernel has positive Mellin value on the real exterior interval.
+This sign determines the sign of a real-zero residue in the Laplace transform. -/
+theorem fourSquareDeconvolvedMellinFactor_re_pos {x : ℝ} (hlo : (1 / 2 : ℝ) < x)
+    (hhi : x < 1) : 0 < (fourSquareDeconvolvedMellinFactor (x : ℂ)).re := by
+  let y : ℝ := 2 - x / 2
+  have hy : 1 < y := by dsimp [y]; linarith
+  have hy₂ : y < 2 := by dsimp [y]; linarith
+  have hfn := riemannZeta_one_sub (s := (y : ℂ))
+    (fun n hn ↦ by
+      have hre := congrArg Complex.re hn
+      simp only [Complex.ofReal_re, Complex.neg_re, Complex.natCast_re] at hre
+      linarith [Nat.cast_nonneg (α := ℝ) n]) (by exact_mod_cast hy.ne')
+  have hzeta : riemannZeta (y : ℂ) = ((riemannZeta (y : ℂ)).re : ℂ) := by
+    apply Complex.ext
+    · simp
+    · simp [riemannZeta_im_eq_zero_of_one_lt hy]
+  have hcomp : ((x : ℂ) / 2 - 1) = 1 - (y : ℂ) := by
+    push_cast [y]
+    ring
+  have hexp : 0 ≤ 2 * Real.pi := by positivity
+  have hcosarg : Real.pi * y / 2 = Real.pi * (y - 1) / 2 + Real.pi / 2 := by ring
+  have hcos : Real.cos (Real.pi * y / 2) < 0 := by
+    rw [hcosarg, Real.cos_add_pi_div_two, neg_lt_zero]
+    apply Real.sin_pos_of_pos_of_lt_pi
+    · exact div_pos (mul_pos Real.pi_pos (sub_pos.mpr hy)) (by norm_num)
+    · have hmul := mul_lt_mul_of_pos_left (show y - 1 < 2 by linarith) Real.pi_pos
+      linarith
+  have hsign : 1 - (4 : ℝ) ^ (1 - x / 2) < 0 :=
+    sub_neg.mpr (Real.one_lt_rpow (by norm_num) (by linarith))
+  let v : ℝ := 2 * (2 * Real.pi) ^ (-y) * Real.Gamma y *
+    Real.cos (Real.pi * y / 2) * (riemannZeta (y : ℂ)).re
+  have hv : riemannZeta ((x : ℂ) / 2 - 1) = (v : ℂ) := by
+    rw [hcomp, hfn, hzeta]
+    dsimp only [v]
+    push_cast [Complex.ofReal_cpow hexp, ← Complex.Gamma_ofReal]
+    rfl
+  have hvneg : v < 0 :=
+    mul_neg_of_neg_of_pos (mul_neg_of_pos_of_neg
+      (by positivity [Real.Gamma_pos_of_pos (show 0 < y by linarith)]) hcos)
+      (riemannZeta_re_pos_of_one_lt hy)
+  have heq : fourSquareDeconvolvedMellinFactor (x : ℂ) =
+      ((8 * Real.pi ^ (-x / 2) * Real.Gamma (x / 2) *
+        (1 - (4 : ℝ) ^ (1 - x / 2)) * v : ℝ) : ℂ) := by
+    rw [fourSquareDeconvolvedMellinFactor, hv]
+    push_cast [Complex.ofReal_cpow Real.pi_pos.le,
+      Complex.ofReal_cpow (by norm_num : (0 : ℝ) ≤ 4), ← Complex.Gamma_ofReal]
+    rfl
+  rw [heq, Complex.ofReal_re]
+  exact mul_pos_of_neg_of_neg
+    (mul_neg_of_pos_of_neg (by positivity [Real.Gamma_pos_of_pos (show 0 < x / 2 by linarith)])
+      hsign) hvneg
+
+/-- The original four-square kernel retains a pole whenever there are nonreal
+exterior zeta zeros, without any choice of aspect ratio or of a family of kernels. -/
+theorem exists_riemannZeta_rightZero_fourSquareMellinFactor_ne_zero
+    (h : ∃ z : ℂ, 1 / 2 < z.re ∧ z.re < 1 ∧ z.im ≠ 0 ∧ riemannZeta z = 0) :
+    ∃ z : ℂ, 1 / 2 < z.re ∧ z.re < 1 ∧ z.im ≠ 0 ∧ riemannZeta z = 0 ∧
+      fourSquareDeconvolvedMellinFactor z * riemannZeta (z / 2) ≠ 0 := by
+  obtain ⟨z, hlo, hhi, him, hz, hh⟩ := exists_riemannZeta_rightZero_half_ne_zero h
+  exact ⟨z, hlo, hhi, him, hz, mul_ne_zero (fourSquareDeconvolvedMellinFactor_ne_zero hlo hhi) hh⟩
+
+private def fourSquareReciprocalDifference (u : ℝ) : ℝ :=
+  1 / u - 1 / (Real.exp u - 1)
+
+private theorem hasDerivAt_fourSquareReciprocalDifference {u : ℝ} (hu : 0 < u) :
+    HasDerivAt fourSquareReciprocalDifference
+      (-1 / u ^ 2 + Real.exp u / (Real.exp u - 1) ^ 2) u := by
+  have he : Real.exp u - 1 ≠ 0 := sub_ne_zero.mpr (Real.one_lt_exp_iff.mpr hu).ne'
+  convert ((hasDerivAt_const u (1 : ℝ)).div (hasDerivAt_id u) hu.ne').sub
+    ((hasDerivAt_const u (1 : ℝ)).div ((Real.hasDerivAt_exp u).sub_const 1) he) using 1
+  · ext x
+    simp [fourSquareReciprocalDifference, sub_eq_add_neg, add_comm]
+  · simp [id_eq, sub_eq_add_neg, neg_div]
+
+private theorem fourSquareReciprocalDifference_strictAntiOn :
+    StrictAntiOn fourSquareReciprocalDifference (Ioi 0) := by
+  apply strictAntiOn_of_deriv_neg (convex_Ioi 0)
+  · intro u hu
+    exact (hasDerivAt_fourSquareReciprocalDifference hu).continuousAt.continuousWithinAt
+  · intro u hu
+    rw [interior_Ioi, mem_Ioi] at hu
+    rw [(hasDerivAt_fourSquareReciprocalDifference hu).deriv]
+    let a := Real.exp (u / 2)
+    have ha : 0 < a := Real.exp_pos _
+    have hsq : a ^ 2 = Real.exp u := by
+      rw [pow_two, ← Real.exp_add]
+      congr 1
+      ring
+    have hs := Real.self_lt_sinh_iff.mpr (show 0 < u / 2 by positivity)
+    rw [Real.sinh_eq, Real.exp_neg] at hs
+    change u / 2 < (a - a⁻¹) / 2 at hs
+    have hmul := mul_lt_mul_of_pos_left (show u < a - a⁻¹ by linarith) ha
+    rw [mul_sub, mul_inv_cancel₀ ha.ne', ← pow_two] at hmul
+    have hsq' := sq_lt_sq' (by linarith [mul_pos ha hu]) hmul
+    have hs' : Real.exp u * u ^ 2 < (Real.exp u - 1) ^ 2 := by
+      rw [← hsq]
+      nlinarith
+    have hd := (div_lt_div_iff₀ (sq_pos_of_pos (sub_pos.mpr (Real.one_lt_exp_iff.mpr hu)))
+      (sq_pos_of_pos hu)).mpr (by simpa using hs' :
+        Real.exp u * u ^ 2 < 1 * (Real.exp u - 1) ^ 2)
+    rw [neg_div, neg_add_eq_sub]
+    exact sub_neg.mpr hd
+
+/-- The elementary primitive used after removing the leading volume term from
+the Möbius-deconvolved four-square theta kernel, with `u = πt`. -/
+def fourSquareVolumePrimitive (u : ℝ) : ℝ :=
+  (1 / u - 1 / (Real.exp u - 1)) - (1 / (4 * u) - 1 / (Real.exp (4 * u) - 1))
+
+/-- The primitive of the volume-subtracted kernel is strictly positive.
+This primitive includes the contribution from the secondary pole. -/
+theorem fourSquareVolumePrimitive_pos {u : ℝ} (hu : 0 < u) :
+    0 < fourSquareVolumePrimitive u :=
+  sub_pos.mpr (fourSquareReciprocalDifference_strictAntiOn (show u ∈ Ioi 0 from hu)
+    (show 4 * u ∈ Ioi 0 from mul_pos (by norm_num) hu) (by linarith))
+
+/-- The derivative recovers the elementary four-square kernel with its leading
+volume term removed, in the variable `u = πt` and divided by eight. -/
+theorem hasDerivAt_fourSquareVolumePrimitive {u : ℝ} (hu : 0 < u) :
+    HasDerivAt fourSquareVolumePrimitive
+      (Real.exp u / (Real.exp u - 1) ^ 2 -
+        4 * Real.exp (4 * u) / (Real.exp (4 * u) - 1) ^ 2 - 3 / (4 * u ^ 2)) u := by
+  have hu₄ : 0 < 4 * u := mul_pos (by norm_num) hu
+  have h₄ := (hasDerivAt_fourSquareReciprocalDifference hu₄).comp u
+    ((hasDerivAt_id u).const_mul 4)
+  convert (hasDerivAt_fourSquareReciprocalDifference hu).sub h₄ using 1
+  · rfl
+  · field_simp
+    ring
+
+end RationalFourSquareKernel
+
 section CompactTriangularPrimeWindow
 
 open Complex Filter Function MeasureTheory NumberField Set
