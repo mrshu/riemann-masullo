@@ -4384,6 +4384,85 @@ theorem sLocalTraceSharpMass_sub_eq_annularIntegral
   refine ⟨hi₁.mono_set sdiff_subset, ?_⟩
   rw [setIntegral_sdiff hd₀ hi₁ hsub, hInt₁, setIntegral_congr_fun hd₀ heq, hInt₀]
 
+/-- Paper: (12.4.1.22)–(12.4.1.24), p. 518, and footnote 2, p. 514.
+Reconstruction: A lower gate on each leg of the sharp semilocal skew diagonal
+gives the alternating sum of the four sharp masses at products of radii. -/
+theorem sLocalTraceSharpMass_fourCorners_eq_annularIntegral
+    (f : BruhatCompactSupport Iₛ) (ξ : Hₛ) (D : Set Iₛ)
+    (hD : IsFundamentalDomain Hₛ D μₛ) (hDm : MeasurableSet D)
+    (L₀ L₁ R₀ R₁ : ℝ) (hL₀ : 0 < L₀) (hL₀₁ : L₀ ≤ L₁)
+    (hR₀ : 0 < R₀) (hR₀₁ : R₀ ≤ R₁) :
+    let a := D ∩ {x : Iₛ | normS(x) ∈ Ioc L₀ L₁}
+    let K := sLocalTraceCutoffKernel f
+      (indicator {x : Iₛ | normS(x) ≤ L₁} (fun _ ↦ 1))
+      (indicator {u : Aₛ | modS(u) ∈ Ioc R₀ R₁} (fun _ ↦ 1))
+    let diag := fun x : Iₛ ↦ K (ξ.val * x) x.val
+    IntegrableOn diag a ((νₛ).comap (Units.val : Iₛ → Aₛ)) ∧
+      (∫ x in a, diag x ∂((νₛ).comap (Units.val : Iₛ → Aₛ))) =
+        (sLocalTraceSharpMass f ξ (L₁ * R₁) - sLocalTraceSharpMass f ξ (L₀ * R₁)) -
+        (sLocalTraceSharpMass f ξ (L₁ * R₀) - sLocalTraceSharpMass f ξ (L₀ * R₀)) := by
+  classical
+  let : BorelSpace Aₛ := sAdeleRing_borelSpace
+  intro a K diag
+  let ρ : Iₛ → ℂ := indicator {x : Iₛ | normS(x) ≤ L₁} (fun _ ↦ 1)
+  let b (r : ℝ) : Aₛ → ℂ := indicator (sLocalPWProductRegion (F := F) S r) (fun _ ↦ 1)
+  let q : Aₛ → ℂ := indicator {u : Aₛ | modS(u) ∈ Ioc R₀ R₁} (fun _ ↦ 1)
+  let d (r : ℝ) (x : Iₛ) := sLocalTraceCutoffKernel f ρ (b r) (ξ.val * x) x.val
+  have hmod : Continuous fun u : Aₛ ↦ modS(u) :=
+    (continuous_finsetProd _ fun w _ ↦
+      (((continuous_apply w).comp continuous_fst).norm.pow _)).mul
+      (continuous_finsetProd _ fun v _ ↦ ((continuous_apply v).comp continuous_snd).norm)
+  have hmodNeg (u : Aₛ) : modS(-u) = modS(u) := by
+    change ((∏ w : InfinitePlace F, ‖-(u.1 w)‖ ^ w.mult) * ∏ v : S, ‖-(u.2 v)‖) = _
+    simp only [norm_neg]
+  have hbMeas (r : ℝ) : Measurable (b r) :=
+    measurable_const.indicator (measurableSet_le hmod.measurable measurable_const)
+  have hbNorm (r : ℝ) : ∃ C : ℝ, ∀ u, ‖b r u‖ ≤ C := by
+    refine ⟨1, fun u ↦ ?_⟩
+    by_cases h : u ∈ sLocalPWProductRegion (F := F) S r <;> simp [b, h]
+  have hbEven (r : ℝ) (u : Aₛ) : b r (-u) = b r u := by
+    simp only [b, sLocalPWProductRegion, indicator, mem_ofPred_eq, hmodNeg]
+  have hq (u : Aₛ) : q u = b R₁ u - b R₀ u := by
+    simp only [q, b, indicator, sLocalPWProductRegion, mem_ofPred_eq, mem_Ioc]
+    by_cases hlo : modS(u) ≤ R₀
+    · rw [ite_eq_right (fun h ↦ (not_lt_of_ge hlo) h.1), ite_eq_left (hlo.trans hR₀₁),
+        ite_eq_left hlo, sub_self]
+    · by_cases hhi : modS(u) ≤ R₁
+      · rw [ite_eq_left ⟨lt_of_not_ge hlo, hhi⟩, ite_eq_left hhi, ite_eq_right hlo, sub_zero]
+      · rw [ite_eq_right (fun h ↦ hhi h.2), ite_eq_right hhi, ite_eq_right hlo, sub_self]
+  have hqMeas : Measurable q := by
+    rw [show q = b R₁ - b R₀ from funext hq]
+    exact (hbMeas R₁).sub (hbMeas R₀)
+  have hqNorm : ∃ C : ℝ, ∀ u, ‖q u‖ ≤ C := by
+    obtain ⟨upperBound, hUpper⟩ := hbNorm R₁
+    obtain ⟨lowerBound, hLower⟩ := hbNorm R₀
+    refine ⟨upperBound + lowerBound, fun u ↦ ?_⟩
+    rw [hq]
+    exact (norm_sub_le _ _).trans (add_le_add (hUpper u) (hLower u))
+  have hqEven (u : Aₛ) : q (-u) = q u := by
+    simp only [hq, hbEven]
+  have hdiag : diag = d R₁ - d R₀ := by
+    funext x
+    obtain ⟨hi₁, he₁⟩ := sLocalTraceCutoffKernel_skew f ρ (b R₁)
+      (hbMeas R₁) (hbNorm R₁) (hbEven R₁) ξ x
+    obtain ⟨hi₀, he₀⟩ := sLocalTraceCutoffKernel_skew f ρ (b R₀)
+      (hbMeas R₀) (hbNorm R₀) (hbEven R₀) ξ x
+    have hEq := (sLocalTraceCutoffKernel_skew f ρ q hqMeas hqNorm hqEven ξ x).2
+    change sLocalTraceCutoffKernel f ρ q (ξ.val * x) x.val =
+      sLocalTraceCutoffKernel f ρ (b R₁) (ξ.val * x) x.val -
+        sLocalTraceCutoffKernel f ρ (b R₀) (ξ.val * x) x.val
+    rw [hEq, he₁, he₀]
+    simp_rw [hq, sub_mul]
+    rw [integral_sub hi₁ hi₀, mul_sub]
+  obtain ⟨hi₁, he₁⟩ := sLocalTraceSharpMass_sub_eq_annularIntegral
+    f ξ D hD hDm L₀ L₁ R₁ hL₀ hL₀₁ (hR₀.trans_le hR₀₁)
+  obtain ⟨hi₀, he₀⟩ := sLocalTraceSharpMass_sub_eq_annularIntegral
+    f ξ D hD hDm L₀ L₁ R₀ hL₀ hL₀₁ hR₀
+  change IntegrableOn (d R₁) a _ at hi₁
+  change IntegrableOn (d R₀) a _ at hi₀
+  rw [hdiag]
+  exact ⟨hi₁.sub hi₀, (integral_sub hi₁ hi₀).trans (congrArg₂ (· - ·) he₁ he₀)⟩
+
 end SemilocalCutoffTestAction
 
 section SeparatedCutoffConvergence
@@ -4664,6 +4743,53 @@ theorem supportedJetDefect_eq_thetaCompression {H : Type*}
   rw [hEq]
   exact (ContinuousLinearMap.IsPositive.of_isStarProjection
     (isStarProjection_starProjection (U := globalRowsᗮ))).conj_starProjection extra
+
+/-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
+With the aperture on the input, invariance of theta gives the quotient
+trace by subtracting the theta block of the same nuclear operator. -/
+theorem hilbertTrace_oneGate_quotient_eq_sub_theta
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (P A M : H →L[ℂ] H) (hP : P * P = P) (hA : (1 - P) * A * P = 0)
+    (T : nuclearEndomorphisms H) (hT : T.val = A * M) :
+    let Q := 1 - P
+    let left (B : H →L[ℂ] H) (X : nuclearEndomorphisms H) : nuclearEndomorphisms H :=
+      ⟨B * X.val, mul_mem_nuclearEndomorphisms_left B X⟩
+    let right (X : nuclearEndomorphisms H) (B : H →L[ℂ] H) : nuclearEndomorphisms H :=
+      ⟨X.val * B, mul_mem_nuclearEndomorphisms_right B X⟩
+    let U := left Q (right T Q)
+    let V := left P (right T P)
+    U.val = Q * A * Q * M * Q ∧ hilbertTrace U = hilbertTrace T - hilbertTrace V := by
+  intro Q left right U V
+  have hQ : Q * Q = Q := by
+    change (1 - P) * (1 - P) = 1 - P
+    calc
+      _ = 1 - P - P + P * P := by noncomm_ring
+      _ = _ := by rw [hP]; abel
+  have hQsum : Q + P = 1 := sub_add_cancel _ _
+  have hQAQ : Q * A * Q = Q * A := by
+    change Q * A * (1 - P) = Q * A
+    rw [mul_sub, mul_one, hA, sub_zero]
+  constructor
+  · change Q * (T.val * Q) = Q * A * Q * M * Q
+    rw [hT, hQAQ]
+    noncomm_ring
+  · have hblock (B : H →L[ℂ] H) (hB : B * B = B) :
+        hilbertTrace (left B (right T B)) = hilbertTrace (left B T) := by
+      have hrec : right (right T B) B = right T B := Subtype.ext (by
+        change T.val * B * B = T.val * B
+        rw [mul_assoc, hB])
+      exact (spectralRestriction_cyclic B (right T B)).trans
+        ((congrArg hilbertTrace hrec).trans (spectralRestriction_cyclic B T).symm)
+    have hsplit : T = left Q T + left P T := Subtype.ext (by
+      change T.val = Q * T.val + P * T.val
+      rw [← add_mul, hQsum, one_mul])
+    obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+    change hilbertTrace (left Q (right T Q)) =
+      hilbertTrace T - hilbertTrace (left P (right T P))
+    rw [hblock Q hQ, hblock P hP]
+    have he := congrArg tr hsplit
+    rw [map_add, htr, htr, htr] at he
+    exact eq_sub_of_add_eq he.symm
 
 end ObservedSourceTransport
 
@@ -35571,6 +35697,284 @@ variable (a : ℝ) {α : ℝ} (hα : 0 ≤ α)
     (τ : ℝ≥0ˣ →ₜ* C[F]) (hτ : RightInverse τ (ideleClassNorm F))
     (χ : PontryaginDual (ideleClassNorm F).ker)
 
+/-- A scaled upper on the trace of an observed positive resolvent sandwich
+annihilates the strong limit of its scaled energy map. -/
+private theorem eq_zero_of_scaled_observed_sandwich_trace_upper
+    {E H : Type*}
+    [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (S : ℕ → E →L[ℂ] H) (D : E →L[ℂ] H) (V : H →L[ℂ] H) (c : ℕ → ℝ)
+    (T : ℕ → nuclearEndomorphisms E)
+    (hT : ∀ n, (T n).val = (S n).adjoint.comp (((c n : ℂ) • 1 - V).comp (S n)))
+    (hc : Tendsto c atTop atTop)
+    (hApprox : ∀ x, Tendsto (fun n ↦ c n • S n x) atTop (𝓝 (D x)))
+    (hUpper : ∀ ε > 0, ∀ᶠ n in atTop, c n * (hilbertTrace (T n)).re ≤ ε) :
+    D = 0 := by
+  let b := (exists_hilbertBasis (𝕜 := ℂ) (E := E)).choose_spec.choose
+  apply ContinuousLinearMap.ext_on
+    (Submodule.dense_iff_topologicalClosure_eq_top.mpr b.dense_span)
+  rintro _ ⟨i, rfl⟩
+  change D (b i) = 0
+  by_contra hne
+  let r := ‖D (b i)‖
+  have hr : 0 < r := norm_pos_iff.mpr hne
+  have hL : ∀ᶠ n in atTop, r / 2 < ‖c n • S n (b i)‖ :=
+    (hApprox (b i)).norm.eventually (lt_mem_nhds (by linarith))
+  have hC : ∀ᶠ n in atTop, 0 < c n := hc.eventually (eventually_gt_atTop 0)
+  have hV : ∀ᶠ n in atTop, 2 * ‖V‖ ≤ c n := hc.eventually (eventually_ge_atTop _)
+  have hε : 0 < r ^ 2 / 8 := div_pos (pow_pos hr _) (by norm_num)
+  obtain ⟨n, hnC, hnV, hnL, hnU⟩ :=
+    (hC.and (hV.and (hL.and (hUpper _ hε)))).exists
+  have hnonneg : 0 ≤ c n - ‖V‖ := by linarith [norm_nonneg V]
+  have hpoint (j : _) :
+      (c n - ‖V‖) * ‖S n (b j)‖ ^ 2 ≤ (⟪b j, (T n).val (b j)⟫_ℂ).re := by
+    let y := S n (b j)
+    have hv : (⟪y, V y⟫_ℂ).re ≤ ‖V‖ * ‖y‖ ^ 2 := by
+      calc
+        _ ≤ ‖⟪y, V y⟫_ℂ‖ := Complex.re_le_norm _
+        _ ≤ ‖y‖ * ‖V y‖ := norm_inner_le_norm (𝕜 := ℂ) _ _
+        _ ≤ ‖y‖ * (‖V‖ * ‖y‖) :=
+          mul_le_mul_of_nonneg_left (V.le_opNorm y) (norm_nonneg _)
+        _ = _ := by ring
+    rw [hT n]
+    change (c n - ‖V‖) * ‖y‖ ^ 2 ≤
+      (⟪b j, (S n).adjoint ((c n : ℂ) • y - V y)⟫_ℂ).re
+    rw [ContinuousLinearMap.adjoint_inner_right, inner_sub_right, inner_smul_right,
+      Complex.sub_re, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul,
+      sub_zero]
+    have hy : (⟪y, y⟫_ℂ).re = ‖y‖ ^ 2 := (norm_sq_eq_re_inner (𝕜 := ℂ) y).symm
+    rw [hy]
+    linarith
+  have hTrace : hilbertTrace (T n) = ∑' j, ⟪b j, (T n).val (b j)⟫_ℂ :=
+    tsum_hilbertDiagonal_eq
+      (exists_hilbertBasis (𝕜 := ℂ) (E := E)).choose_spec.choose
+      b (T n).val (T n).property
+  have hs := (summable_norm_hilbertDiagonal b (T n).val (T n).property).of_norm
+  have hsum :
+      (⟪b i, (T n).val (b i)⟫_ℂ).re ≤ (hilbertTrace (T n)).re := by
+    rw [hTrace, Complex.re_tsum hs]
+    simpa only [Finset.sum_singleton] using (Complex.reCLM.hasSum hs.hasSum).summable.sum_le_tsum
+      ({i} : Finset _) (fun j _ ↦
+        (mul_nonneg hnonneg (sq_nonneg _)).trans (hpoint j))
+  rw [norm_smul, Real.norm_of_nonneg hnC.le] at hnL
+  have hHalf : c n / 2 ≤ c n - ‖V‖ := by linarith
+  have hLower : (1 / 2 : ℝ) * (c n * ‖S n (b i)‖) ^ 2 ≤
+      c n * (hilbertTrace (T n)).re := by
+    calc
+      _ = c n * ((c n / 2) * ‖S n (b i)‖ ^ 2) := by ring
+      _ ≤ c n * ((c n - ‖V‖) * ‖S n (b i)‖ ^ 2) :=
+        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hHalf (sq_nonneg _)) hnC.le
+      _ ≤ _ := mul_le_mul_of_nonneg_left ((hpoint i).trans hsum) hnC.le
+  have hh : 0 < (c n * ‖S n (b i)‖ - r / 2) * (c n * ‖S n (b i)‖ + r / 2) :=
+    mul_pos (sub_pos.mpr hnL) (by linarith)
+  exact (not_lt_of_ge (hLower.trans hnU)) (by nlinarith only [hh])
+
+/-- A signed upper under the same aperture at both parameters controls the
+moving diagonal when the positive observations increase with the aperture. -/
+private theorem tendsto_scaled_diagonal_of_geometric_same_aperture_upper
+    (mass : ℕ → ℕ → ℝ) (c : ℕ → ℝ) (D : ℝ) (hD : 1 < D)
+    (hc : ∀ n, 0 < c n) (hcofinal : Tendsto c atTop atTop)
+    (hGeom : ∀ n, D * c n ≤ c (n + 1))
+    (hMono : ∀ n, Monotone (mass n))
+    (hNonneg : ∀ n, 0 ≤ mass n n)
+    (hDecay : Tendsto (fun n ↦ mass n n) atTop (𝓝 0))
+    (hUpper : ∀ ε > 0, ∀ᶠ n in atTop, c n * (mass n n - mass (n + 1) n) ≤ ε) :
+    Tendsto (fun n ↦ c n * mass n n) atTop (𝓝 0) := by
+  apply tendsto_order.mpr
+  constructor
+  · intro a ha
+    exact Eventually.of_forall fun n ↦ ha.trans_le (mul_nonneg (hc n).le (hNonneg n))
+  · intro a ha
+    let b : ℝ := a / 2
+    have hb : 0 < b := half_pos ha
+    have hDp : 0 < D := zero_lt_one.trans hD
+    have hiD : D⁻¹ < 1 := (inv_lt_one₀ hDp).mpr hD
+    have he : 0 < b * (1 - D⁻¹) := mul_pos hb (sub_pos.mpr hiD)
+    obtain ⟨N, hN⟩ := eventually_atTop.mp (hUpper _ he)
+    let z (n : ℕ) := mass n n - b / c n
+    have hz : Tendsto z atTop (𝓝 0) := by
+      simpa only [z, sub_zero] using hDecay.sub (hcofinal.const_div_atTop b)
+    have hStep (n : ℕ) (hn : N ≤ n) : z n ≤ z (n+1) := by
+      have hdiff : mass n n - mass (n+1) (n+1) ≤ (b * (1 - D⁻¹)) / c n := by
+        apply (le_div_iff₀ (hc n)).mpr
+        rw [mul_comm]
+        exact (mul_le_mul_of_nonneg_left
+          (sub_le_sub_left (hMono (n+1) (Nat.le_succ n)) _) (hc n).le).trans (hN n hn)
+      have hinv := inv_anti₀ (mul_pos hDp (hc n)) (hGeom n)
+      have hdiv : b / c (n+1) ≤ (b * D⁻¹) / c n := by
+        rw [div_eq_mul_inv, div_eq_mul_inv, mul_assoc, mul_comm D⁻¹, ← mul_inv_rev]
+        exact mul_le_mul_of_nonneg_left hinv hb.le
+      have hd : (b * (1 - D⁻¹)) / c n = b / c n - (b * D⁻¹) / c n := by
+        rw [mul_sub, mul_one, sub_div]
+      rw [hd] at hdiff
+      dsimp only [z]
+      linarith
+    refine eventually_atTop.mpr ⟨N, fun n hn ↦ ?_⟩
+    have hiter (m : ℕ) : z n ≤ z (n+m) := by
+      induction m with
+      | zero => simp
+      | succ m ih => exact ih.trans (hStep (n+m) (hn.trans (Nat.le_add_right _ _)))
+    have hshift : Tendsto (fun m : ℕ ↦ n+m) atTop atTop := by
+      simpa only [Nat.add_comm] using (tendsto_add_atTop_nat n)
+    have hnz : z n ≤ 0 := ge_of_tendsto (hz.comp hshift) (Eventually.of_forall hiter)
+    have hle : mass n n ≤ b / c n := sub_nonpos.mp hnz
+    have hmul : c n * mass n n ≤ b := by rw [mul_comm]; exact (le_div_iff₀ (hc n)).mp hle
+    exact hmul.trans_lt (half_lt_self ha)
+
+/-- The geometric same-aperture upper and terminal decay annihilate the
+adjoint of a lift when the aperture exhausts the ambient space strongly. -/
+private theorem adjoint_eq_zero_of_geometric_observed_sandwich_trace_upper
+    {E H : Type*}
+    [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (i : H →L[ℂ] E) (M : ℕ → E →L[ℂ] E) (R : ℕ → H →L[ℂ] H)
+    (V : H →L[ℂ] H) (c : ℕ → ℝ) (hcofinal : Tendsto c atTop atTop)
+    (d : ℕ → ℝ) (hd : ∀ n, 0 < d n) (hdlarge : Tendsto d atTop atTop)
+    (D : ℝ) (hD : 1 < D) (hGeom : ∀ n, D * d n ≤ d (n + 1))
+    (hM : ∀ x, Tendsto (fun n ↦ M n x) atTop (𝓝 x))
+    (hAbel : ∀ y, Tendsto (fun n ↦ c n • R n y) atTop (𝓝 y))
+    (C : ℝ) (hBound : ∀ᶠ n in atTop, ‖(c n : ℂ) • R n‖ ≤ C)
+    (T : ℕ → nuclearEndomorphisms E)
+    (hT : let S (n : ℕ) := ((R n).comp i.adjoint).comp (M n)
+      ∀ n, (T n).val = (S n).adjoint.comp (((c n : ℂ) • 1 - V).comp (S n)))
+    (mass : ℕ → ℕ → ℝ) (hMono : ∀ n, Monotone (mass n))
+    (hNonneg : ∀ n, 0 ≤ mass n n)
+    (hDecay : Tendsto (fun n ↦ mass n n) atTop (𝓝 0))
+    (hUpper : ∀ ε > 0, ∀ᶠ n in atTop, d n * (mass n n - mass (n + 1) n) ≤ ε)
+    (B : ℝ) (hTrace : ∀ᶠ n in atTop, c n * (hilbertTrace (T n)).re ≤ B * (d n * mass n n)) :
+    i.adjoint = 0 := by
+  let S (n : ℕ) := ((R n).comp i.adjoint).comp (M n)
+  let A (n : ℕ) : H →L[ℂ] H := (c n : ℂ) • R n
+  have hA (n : ℕ) (y : H) : A n y = c n • R n y :=
+    (RCLike.real_smul_eq_coe_smul (K := ℂ) _ _).symm
+  have hApprox (x : E) : Tendsto (fun n ↦ c n • S n x) atTop (𝓝 (i.adjoint x)) := by
+    let δ (n : ℕ) := i.adjoint (M n x) - i.adjoint x
+    have hδ : Tendsto δ atTop (𝓝 0) := by
+      simpa only [δ, Function.comp_apply, sub_self] using
+        ((i.adjoint.continuous.tendsto x).comp (hM x)).sub
+          (tendsto_const_nhds (x := i.adjoint x))
+    have hδnorm : Tendsto (fun n ↦ C * ‖δ n‖) atTop (𝓝 0) := by
+      simpa only [norm_zero, mul_zero] using hδ.norm.const_mul C
+    have hErr : Tendsto (fun n ↦ A n (δ n)) atTop (𝓝 0) := by
+      apply tendsto_zero_iff_norm_tendsto_zero.mpr
+      refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hδnorm
+        (Eventually.of_forall fun n ↦ norm_nonneg (A n (δ n))) ?_
+      filter_upwards [hBound] with n hn
+      exact ((A n).le_opNorm (δ n)).trans (mul_le_mul_of_nonneg_right hn (norm_nonneg _))
+    have hMove : Tendsto (fun n ↦ A n (δ n) + c n • R n (i.adjoint x))
+        atTop (𝓝 (i.adjoint x)) := by
+      simpa only [zero_add] using hErr.add (hAbel (i.adjoint x))
+    apply hMove.congr
+    intro n
+    change A n (i.adjoint (M n x) - i.adjoint x) +
+      c n • R n (i.adjoint x) = c n • R n (i.adjoint (M n x))
+    rw [← hA n (i.adjoint x), ← hA n (i.adjoint (M n x)), map_sub, sub_add_cancel]
+  have hScaled := tendsto_scaled_diagonal_of_geometric_same_aperture_upper mass d D hD
+    hd hdlarge hGeom hMono hNonneg hDecay hUpper
+  have hScaledB : Tendsto (fun n ↦ B * (d n * mass n n)) atTop (𝓝 0) := by
+    simpa only [mul_zero] using hScaled.const_mul B
+  apply eq_zero_of_scaled_observed_sandwich_trace_upper S i.adjoint V c T hT hcofinal hApprox
+  intro ε hε
+  filter_upwards [hTrace, hScaledB.eventually (gt_mem_nhds hε)] with n hnT hnB
+  exact hnT.trans hnB.le
+
+/-- An isometric lift whose adjoint vanishes has subsingleton domain. -/
+private theorem subsingleton_of_isometric_adjoint_eq_zero
+    {E H : Type*}
+    [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (i : H →L[ℂ] E) (hi : ∀ x, ‖i x‖ = ‖x‖) (hzero : i.adjoint = 0) :
+    Subsingleton H := by
+  have h := i.norm_map_iff_adjoint_comp_self.mp hi
+  rw [hzero, ContinuousLinearMap.zero_comp] at h
+  have hpoint (x : H) : x = 0 := by simpa using (DFunLike.congr_fun h x).symm
+  exact ⟨fun x y ↦ (hpoint x).trans (hpoint y).symm⟩
+
+/-- Inverse-first-height summability supplies terminal decay of the unscaled
+real resolvent sum on every cofinal real parameter sequence. -/
+theorem tendsto_tsum_re_resolvent_of_summable_inv_height
+    {ι : Type*} (w : ι → ℂ) (hRe : ∀ j, (w j).re ≤ 1 / 2)
+    (hSum : Summable (fun j ↦ (1 + |(w j).im|)⁻¹))
+    (c : ℕ → ℝ) (hc : Tendsto c atTop atTop) :
+    Tendsto (fun n ↦ ∑' j, (((c n : ℂ) - w j)⁻¹).re) atTop (𝓝 0) := by
+  let f (n : ℕ) (j : ι) : ℝ := (((c n : ℂ) - w j)⁻¹).re
+  have hNear (j : ι) : Tendsto (fun n ↦ f n j) atTop (𝓝 0) := by
+    have hfar : Tendsto (fun n ↦ c n - (w j).re) atTop atTop :=
+      tendsto_atTop_add_const_right _ _ hc
+    apply tendsto_zero_iff_norm_tendsto_zero.mpr
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le'
+      tendsto_const_nhds (tendsto_inv_atTop_zero.comp hfar) (Eventually.of_forall ?_) ?_
+    · intro n
+      exact norm_nonneg (f n j)
+    · filter_upwards [hfar.eventually (eventually_gt_atTop 0)] with n hn
+      calc
+        ‖f n j‖ ≤ ‖((c n : ℂ) - w j)⁻¹‖ := Complex.abs_re_le_norm _
+        _ = ‖(c n : ℂ) - w j‖⁻¹ := norm_inv _
+        _ ≤ (c n - (w j).re)⁻¹ := by
+          apply inv_anti₀ hn
+          simpa only [Complex.sub_re, Complex.ofReal_re] using
+            Complex.re_le_norm ((c n : ℂ) - w j)
+  have hBound : ∀ᶠ n in atTop, ∀ j, ‖f n j‖ ≤ 2 * (1 + |(w j).im|)⁻¹ := by
+    filter_upwards [hc.eventually (eventually_ge_atTop 2)] with n hn j
+    have hR : 1 ≤ ‖(c n : ℂ) - w j‖ := by
+      have h := Complex.re_le_norm ((c n : ℂ) - w j)
+      rw [Complex.sub_re, Complex.ofReal_re] at h
+      linarith [hRe j]
+    have hI : |(w j).im| ≤ ‖(c n : ℂ) - w j‖ := by
+      simpa only [Complex.sub_im, Complex.ofReal_im, zero_sub, abs_neg] using
+        Complex.abs_im_le_norm ((c n : ℂ) - w j)
+    have hp : 0 < (1 + |(w j).im|) / 2 :=
+      div_pos (by linarith [abs_nonneg (w j).im]) (by norm_num)
+    calc
+      ‖f n j‖ ≤ ‖((c n : ℂ) - w j)⁻¹‖ := Complex.abs_re_le_norm _
+      _ = ‖(c n : ℂ) - w j‖⁻¹ := norm_inv _
+      _ ≤ ((1 + |(w j).im|) / 2)⁻¹ := inv_anti₀ hp (by linarith)
+      _ = 2 * (1 + |(w j).im|)⁻¹ := inv_div ..
+  simpa only [f, tsum_zero] using
+    tendsto_tsum_of_dominated_convergence (hSum.mul_left 2) hNear hBound
+
+/-- Inverse-square height summability suffices for terminal decay after
+dividing the real resolvent sum by the positive Abel parameter. -/
+theorem tendsto_div_tsum_re_resolvent_of_summable_inv_height_sq
+    {ι : Type*} (w : ι → ℂ) (hRe : ∀ j, |(w j).re| ≤ 1 / 2)
+    (hSum : Summable (fun j ↦ 1 / (1 + |(w j).im|) ^ 2))
+    (c : ℕ → ℝ) (hc : Tendsto c atTop atTop) :
+    Tendsto (fun n ↦ (∑' j, (((c n : ℂ) - w j)⁻¹).re) / c n) atTop (𝓝 0) := by
+  let f (n : ℕ) (j : ι) : ℝ := (((c n : ℂ) - w j)⁻¹).re / c n
+  have hLarge : ∀ᶠ n in atTop, 2 < c n := hc.eventually (eventually_gt_atTop 2)
+  have hNear (j : ι) : Tendsto (fun n ↦ f n j) atTop (𝓝 0) := by
+    have hfar : Tendsto (fun n ↦ c n - (w j).re) atTop atTop :=
+      tendsto_atTop_add_const_right _ _ hc
+    have hout : Tendsto (fun n ↦ (c n - (w j).re)⁻¹ / c n) atTop (𝓝 0) := by
+      simpa only [Function.comp_apply, div_eq_mul_inv, mul_zero] using
+        (tendsto_inv_atTop_zero.comp hfar).mul (tendsto_inv_atTop_zero.comp hc)
+    refine squeeze_zero' ?_ ?_ hout
+    · filter_upwards [hLarge] with n hn
+      exact div_nonneg (realLaplaceDiagonal_re_bounds (c n) hn (w j) (hRe j)).1
+        (by linarith)
+    · filter_upwards [hfar.eventually (eventually_gt_atTop 0), hLarge] with n hn hn'
+      apply div_le_div_of_nonneg_right _ (by linarith)
+      calc
+        _ ≤ ‖((c n : ℂ) - w j)⁻¹‖ := Complex.re_le_norm _
+        _ = ‖(c n : ℂ) - w j‖⁻¹ := norm_inv _
+        _ ≤ (c n - (w j).re)⁻¹ := by
+          apply inv_anti₀ hn
+          simpa only [Complex.sub_re, Complex.ofReal_re] using
+            Complex.re_le_norm ((c n : ℂ) - w j)
+  have hBound : ∀ᶠ n in atTop, ∀ j, ‖f n j‖ ≤ 3 * (1 / (1 + |(w j).im|) ^ 2) := by
+    filter_upwards [hLarge] with n hn j
+    have hb := realLaplaceDiagonal_re_bounds (c n) hn (w j) (hRe j)
+    have hp : 0 < c n := by linarith
+    rw [Real.norm_of_nonneg (div_nonneg hb.1 hp.le)]
+    apply (div_le_iff₀ hp).mpr
+    calc
+      _ ≤ 2 * (c n + 1 / 2) / (1 + |(w j).im|) ^ 2 := hb.2
+      _ ≤ 3 * c n / (1 + |(w j).im|) ^ 2 :=
+        div_le_div_of_nonneg_right (by linarith) (sq_nonneg _)
+      _ = _ := by ring
+  have hlim := tendsto_tsum_of_dominated_convergence (hSum.mul_left 3) hNear hBound
+  simpa only [f, tsum_div_const, tsum_zero] using hlim
+
 include hI hJ hτ in
 /-- The strong Laplace transform of backward native fixed-type translation. -/
 @[no_expose] def spectralWidthFixedTypeKernelBackwardLaplace (c : ℂ) (hc : 2 < c.re) :
@@ -35744,6 +36148,100 @@ theorem spectralWidthFixedTypeKernel_subsingleton_of_scaledHermitianTrace_upper
   exact subsingleton_of_scaled_hermitianTrace_upper R P c (fun n ↦ ⟨H n, hNuc n⟩)
     hH hR hlarge (tendsto_smul_spectralWidthFixedTypeKernelLaplace_real a hα hb hs I J hI hJ τ hτ χ
       c hc hlarge) (hUpper hNuc)
+
+set_option maxHeartbeats 5000000 in
+include hI hJ hτ in
+/-- A same-aperture signed comparison at successive real Abel parameters
+forces the actual fixed-type narrowing kernel to vanish. The observation is
+the Hermitian trace on the orthogonal lift through an exhausting aperture. -/
+theorem spectralWidthFixedTypeKernel_subsingleton_of_sameAperture_trace_upper
+    (c : ℕ → ℝ) (hc : ∀ n, 2 < c n) (hlarge : Tendsto c atTop atTop)
+    (d : ℕ → ℝ) (hd : ∀ n, 0 < d n) (hdlarge : Tendsto d atTop atTop)
+    (D : ℝ) (hD : 1 < D) (hGeom : ∀ n, D * d n ≤ d (n + 1))
+    (M : ℕ → W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; (1 / 2 : ℝ), 3])
+    (hM : ∀ x, Tendsto (fun n ↦ M n x) atTop (𝓝 x))
+    (scale : ℕ → ℝ) (hscale : ∀ n, 0 < scale n)
+    (C : ℝ) (hscaleBound : ∀ᶠ n in atTop, c n * scale n ≤ C * d n) :
+    let K := spectralWidthFixedTypeKernel a hα hb hs J χ
+    let i : K →L[ℂ] W[F; (1 / 2 : ℝ), 3] :=
+      (spectralWidthQuotientOrthogonalLift a hb hs).comp K.subtypeL
+    let q := K.orthogonalProjectionOnto.comp (Θ[F; a, hb, hs]).mkQL
+    let R (n : ℕ) := spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c n : ℂ) (by simpa using hc n)
+    ∀ T : ℕ → ℕ → nuclearEndomorphisms W[F; (1 / 2 : ℝ), 3],
+      (∀ n m x y, ⟪y, (T n m).val x⟫_ℂ =
+        (1 / 2 : ℂ) * (⟪q (M m y), R n (q (M m x))⟫_ℂ +
+          ⟪R n (q (M m y)), q (M m x)⟫_ℂ)) →
+      let mass := fun n m ↦ (hilbertTrace (T n m)).re / scale n
+      (∀ n, Monotone (mass n)) →
+      (∀ n, 0 ≤ mass n n) →
+      Tendsto (fun n ↦ mass n n) atTop (𝓝 0) →
+      (∀ ε > 0, ∀ᶠ n in atTop, d n * (mass n n - mass (n + 1) n) ≤ ε) →
+      Subsingleton K := by
+  intro K i q R T hT mass hMono hNonneg hDecay hUpper
+  letI : NormedAddCommGroup K :=
+    inferInstanceAs (NormedAddCommGroup (spectralWidthFixedTypeKernel a hα hb hs J χ))
+  letI : InnerProductSpace ℂ K :=
+    inferInstanceAs (InnerProductSpace ℂ (spectralWidthFixedTypeKernel a hα hb hs J χ))
+  letI : CompleteSpace K :=
+    inferInstanceAs (CompleteSpace (spectralWidthFixedTypeKernel a hα hb hs J χ))
+  let Rstar (n : ℕ) := ContinuousLinearMap.adjoint (𝕜 := ℂ) (E := K) (F := K) (R n)
+  let H (n : ℕ) := (1 / 2 : ℂ) • (R n + Rstar n)
+  obtain ⟨V, _, _, hV⟩ := exists_orderThreePhysicalWeightMultiplier
+    ν[F; (1 / 2 : ℝ), 3] (logIdeleClassNorm F) orderThreeLog_continuous.measurable
+  let istar := ContinuousLinearMap.adjoint (𝕜 := ℂ) (E := K) (F := W[F; (1 / 2 : ℝ), 3]) i
+  have hq : istar = q := by
+    dsimp only [istar, i, q]
+    rw [ContinuousLinearMap.adjoint_comp, Submodule.adjoint_subtypeL,
+      (spectralWidthQuotientOrthogonalLift_spec (F := F) a hb hs).2]
+  let P := istar.comp (V.comp i)
+  have hEnergy (n : ℕ) : H n = Rstar n * ((c n : ℂ) • 1 - P) * R n :=
+    spectralWidthFixedTypeKernelLaplace_hermitianPart a hα hb hs I J hI hJ τ hτ χ V hV (c n) (hc n)
+  have hBound : ∀ᶠ n in atTop, ‖(c n : ℂ) • R n‖ ≤ 2 := by
+    filter_upwards [hlarge.eventually (eventually_ge_atTop (4 : ℝ))] with n hn
+    have hp : 0 < c n - 2 := sub_pos.mpr (hc n)
+    have hR : ‖R n‖ ≤ (c n - 2)⁻¹ := by
+      simpa only [Complex.ofReal_re] using
+        norm_spectralWidthFixedTypeKernelLaplace_le a hα hb hs I J hI hJ τ hτ χ
+          (c n : ℂ) (by simpa using hc n)
+    rw [norm_smul, Complex.norm_real, Real.norm_of_nonneg (show 0 ≤ c n by linarith)]
+    exact (mul_le_mul_of_nonneg_left hR (by linarith)).trans (by
+      rw [← div_eq_mul_inv, div_le_iff₀ hp]
+      linarith)
+  have hAbel (y : K) : Tendsto (fun n ↦ c n • R n y) atTop (𝓝 y) :=
+    tendsto_smul_spectralWidthFixedTypeKernelLaplace_real a hα hb hs I J hI hJ τ hτ χ c hc hlarge y
+  have hTrace : ∀ᶠ n in atTop,
+      c n * (hilbertTrace (T n n)).re ≤ C * (d n * mass n n) := by
+    filter_upwards [hscaleBound] with n hn
+    have hscaleMass : (hilbertTrace (T n n)).re = mass n n * scale n :=
+      (div_mul_cancel₀ _ (hscale n).ne').symm
+    calc
+      c n * (hilbertTrace (T n n)).re = (c n * scale n) * mass n n := by rw [hscaleMass]; ring
+      _ ≤ (C * d n) * mass n n := mul_le_mul_of_nonneg_right hn (hNonneg n)
+      _ = C * (d n * mass n n) := mul_assoc _ _ _
+  have hzero : istar = 0 := by
+    refine adjoint_eq_zero_of_geometric_observed_sandwich_trace_upper
+      (E := W[F; (1 / 2 : ℝ), 3]) (H := K) i M R P c hlarge
+      d hd hdlarge D hD hGeom hM hAbel
+      2 hBound (fun n ↦ T n n) ?_ mass hMono hNonneg hDecay hUpper C hTrace
+    dsimp only
+    intro n
+    apply ContinuousLinearMap.ext
+    intro x
+    apply ext_inner_left ℂ
+    intro y
+    calc
+      _ = ⟪q (M n y), H n (q (M n x))⟫_ℂ := by
+        rw [hT n n x y]
+        simp only [H, Rstar, ContinuousLinearMap.smul_apply, ContinuousLinearMap.add_apply,
+          inner_smul_right, inner_add_right, ContinuousLinearMap.adjoint_inner_right]
+      _ = _ := by
+        rw [← hq, hEnergy n]
+        simp only [istar, Rstar, ContinuousLinearMap.adjoint_inner_right,
+          ContinuousLinearMap.mul_def, ContinuousLinearMap.comp_apply]
+  apply subsingleton_of_isometric_adjoint_eq_zero i _ hzero
+  intro x
+  exact (spectralWidthQuotientOrthogonalLift_spec (F := F) a hb hs).1 x.val
 
 set_option maxHeartbeats 2400000 in
 /-- The trace of the Hermitian native resolvent sums the real diagonal
