@@ -18,6 +18,7 @@ import Mathlib.Analysis.Calculus.Deriv.Slope
 import Mathlib.Analysis.Calculus.Deriv.Support
 import Mathlib.Analysis.Calculus.DSlope
 import Mathlib.Analysis.Calculus.ParametricIntegral
+import Mathlib.Analysis.Complex.CauchyIntegral
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Complex.LocallyUniformLimit
 import Mathlib.Analysis.Convex.Integral
@@ -32,6 +33,7 @@ import Mathlib.Analysis.InnerProductSpace.Projection.Reflection
 import Mathlib.Analysis.InnerProductSpace.Trace
 import Mathlib.Analysis.Matrix.PosDef
 import Mathlib.Analysis.MeanInequalitiesPow
+import Mathlib.Analysis.MellinTransform
 import Mathlib.Analysis.Meromorphic.IsolatedZeros
 import Mathlib.NumberTheory.LSeries.Deriv
 import Mathlib.NumberTheory.LSeries.Dirichlet
@@ -64,6 +66,7 @@ import Mathlib.Geometry.Manifold.PartitionOfUnity
 import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
 import Mathlib.MeasureTheory.Constructions.UnitInterval
 import Mathlib.MeasureTheory.Function.ContinuousMapDense
+import Mathlib.MeasureTheory.Function.JacobianOneDim
 import Mathlib.MeasureTheory.Function.L2Space
 public import Mathlib.MeasureTheory.Function.LpSeminorm.SMul
 import Mathlib.MeasureTheory.Function.LpSeminorm.TriangleInequality
@@ -57172,6 +57175,234 @@ private theorem poleCenteredHeckeCompactTentWindow_measurable (χ : U[F]) (d : �
 
 namespace UpperGaussianAbel
 
+/-- Glue a meromorphic strip to an analytic right half-plane across
+an open overlap. -/
+private theorem meromorphicOn_if_lt_re_of_eqOn_overlap
+    {C G : ℂ → ℂ} {a b d : ℝ} (hab : a < b) (hbd : b < d)
+    (hC : MeromorphicOn C {z | 0 < z.re ∧ z.re < d})
+    (hG : AnalyticOnNhd ℂ G {z | a < z.re})
+    (hEq : EqOn C G {z | a < z.re ∧ z.re < d}) :
+    MeromorphicOn (fun z ↦ if z.re < b then C z else G z) {z | 0 < z.re} := by
+  intro z hz
+  by_cases hb : z.re < b
+  · have hsmall : ∀ᶠ u in 𝓝 z, u.re < b :=
+      (isOpen_lt Complex.continuous_re continuous_const).mem_nhds hb
+    exact (hC z ⟨hz, hb.trans hbd⟩).congr
+      ((hsmall.filter_mono nhdsWithin_le_nhds).mono fun u hu ↦ (ite_eq_left hu).symm)
+  · have hza := hab.trans_le (le_of_not_gt hb)
+    have hlarge : ∀ᶠ u in 𝓝 z, a < u.re :=
+      (isOpen_lt continuous_const Complex.continuous_re).mem_nhds hza
+    apply (hG z hza).meromorphicAt.congr
+    filter_upwards [hlarge.filter_mono nhdsWithin_le_nhds] with u hu
+    by_cases hub : u.re < b
+    · exact (hEq ⟨hu, hub.trans hbd⟩).symm.trans (ite_eq_left hub).symm
+    · exact (ite_eq_right hub).symm
+
+/-- The absolutely convergent Laplace transform is the difference of the
+transforms of the positive and negative parts. -/
+private theorem laplace_eq_positivePart_sub_negativePart (f : ℝ → ℝ) (z : ℂ)
+    (hpW : IntegrableOn (weight (fun t ↦ max (f t) 0) z) (Ioi 0))
+    (hmW : IntegrableOn (weight (fun t ↦ max (-(f t)) 0) z) (Ioi 0)) :
+    laplace f z = laplace (fun t ↦ max (f t) 0) z -
+      laplace (fun t ↦ max (-(f t)) 0) z := by
+  symm
+  change (∫ t in Ioi (0 : ℝ), weight (fun u ↦ max (f u) 0) z t) -
+    (∫ t in Ioi (0 : ℝ), weight (fun u ↦ max (-(f u)) 0) z t) = _
+  rw [← integral_sub hpW hmW]
+  apply setIntegral_congr_fun measurableSet_Ioi
+  intro t _
+  change cexp (-z * (t : ℂ)) * (max (f t) 0 : ℝ) -
+    cexp (-z * (t : ℂ)) * (max (-(f t)) 0 : ℝ) = cexp (-z * (t : ℂ)) * (f t : ℂ)
+  rw [← mul_sub, ← Complex.ofReal_sub]
+  congr 2
+  rcases le_total (f t) 0 with h | h
+  · simp [max_eq_right h, max_eq_left (neg_nonneg.mpr h)]
+  · simp [max_eq_left h, max_eq_right (neg_nonpos.mpr h)]
+
+/-- A meromorphic continuation of a real Laplace transform has no poles
+on the positive half-plane if the negative part converges there and
+any real principal part is either absent or strictly negative. -/
+private theorem laplace_order_nonneg_of_negativePart_integrable
+    (f : ℝ → ℝ) (C : ℂ → ℂ) (b : ℝ) (hmeas : Measurable f)
+    (hneg' : ∀ x > (0 : ℝ), IntegrableOn (fun t ↦ Real.exp (-x * t) *
+      max (-(f t)) 0) (Ioi 0))
+    (hpos : ∀ x > b, IntegrableOn (fun t ↦ Real.exp (-x * t) *
+      max (f t) 0) (Ioi 0))
+    (hOrig : ∀ z : ℂ, b < z.re → laplace f z = C z)
+    (hC : MeromorphicOn C {z | 0 < z.re})
+    (hprincipal : ∀ p : ℝ, 0 < p → ∃ (c : ℂ) (G : ℂ → ℂ),
+      (c = 0 ∨ c.re < 0) ∧ AnalyticAt ℂ G (p : ℂ) ∧
+        C =ᶠ[𝓝[≠] (p : ℂ)] fun z ↦ c / (z - (p : ℂ)) + G z)
+    {z : ℂ} (hz : 0 < z.re) : 0 ≤ meromorphicOrderAt C z := by
+  let fp (t : ℝ) := max (f t) 0
+  let fm (t : ℝ) := max (-(f t)) 0
+  have hmp : Measurable fp := hmeas.max measurable_const
+  have hmm : Measurable fm := hmeas.neg.max measurable_const
+  have hp0 (t : ℝ) (_ : t ∈ Ioi (0 : ℝ)) : 0 ≤ fp t := le_max_right _ _
+  have hm0 (t : ℝ) (_ : t ∈ Ioi (0 : ℝ)) : 0 ≤ fm t := le_max_right _ _
+  have hman := laplace_analytic_halfplane fm hmm hm0 0 hneg'
+  let U : Set ℂ := {z | 0 < z.re}
+  let E : ℂ → ℂ := C + laplace fm
+  have hE : MeromorphicOn E U := fun z hz ↦ by
+    exact (hC z hz).add (hman z hz).meromorphicAt
+  let N := toMeromorphicNFOn E U
+  have hN : MeromorphicNFOn N U := meromorphicNFOn_toMeromorphicNFOn E U
+  have hEq (p : ℝ) (hp : 0 ≤ p)
+      (hpInt : ∀ x > p, IntegrableOn (fun t ↦ Real.exp (-x * t) * fp t) (Ioi 0)) :
+      EqOn (laplace fp) N {z : ℂ | p < z.re} := by
+    let V : Set ℂ := {z | p < z.re}
+    have hVU : V ⊆ U := fun z hz ↦ hp.trans_lt hz
+    let y : ℂ := ((max p b + 1 : ℝ) : ℂ)
+    have hy : y ∈ V := by change p < ((max p b + 1 : ℝ) : ℂ).re; rw [Complex.ofReal_re]; linarith [le_max_left p b]
+    have hy' : b < y.re := by dsimp [y]; linarith [le_max_right p b]
+    have ha := laplace_analytic_halfplane fp hmp hp0 p hpInt
+    have heuler : E =ᶠ[𝓝 y] laplace fp := by
+      filter_upwards [(isOpen_lt continuous_const Complex.continuous_re).mem_nhds hy,
+        (isOpen_lt continuous_const Complex.continuous_re).mem_nhds hy'] with z hzp hzE
+      have hpW := laplace_integrable_complex fp hmp
+        (integrable_abs_of_nonneg fp hp0 _ (hpInt _ hzp))
+      have hmW := laplace_integrable_complex fm hmm
+        (integrable_abs_of_nonneg fm hm0 _ (hneg' _ (hp.trans_lt hzp)))
+      have hdiff := laplace_eq_positivePart_sub_negativePart f z hpW hmW
+      rw [hOrig z hzE] at hdiff
+      change C z + laplace fm z = laplace fp z
+      exact (sub_eq_iff_eq_add.mp hdiff.symm).symm
+    have hm : MeromorphicOn (N - laplace fp) V :=
+      fun z hz ↦ (hN (hVU hz)).meromorphicAt.sub (ha z hz).meromorphicAt
+    have hy0 : meromorphicOrderAt (N - laplace fp) y = ⊤ := by
+      apply meromorphicOrderAt_eq_top_iff.mpr
+      have he := (hE.toMeromorphicNFOn_eq_self_on_nhdsNE (hVU hy)).trans
+        (heuler.filter_mono nhdsWithin_le_nhds)
+      exact he.mono fun z hz ↦ sub_eq_zero.mpr hz
+    intro z hz
+    have hc : IsPreconnected V := (convex_halfSpace_re_gt p).isPreconnected
+    have htop := hm.meromorphicOrderAt_eq_top_of_isPreconnected hc hy hz hy0
+    have he : N =ᶠ[𝓝[≠] z] laplace fp :=
+      (meromorphicOrderAt_eq_top_iff.mp htop).mono fun v hv ↦ sub_eq_zero.mp hv
+    exact (((hN (hVU hz)).eventuallyEq_nhdsNE_iff_eventuallyEq_nhds
+      (ha z hz).meromorphicNFAt).mp he).eq_of_nhds.symm
+  have hpabove : ∀ x > (0 : ℝ), IntegrableOn (fun t ↦ Real.exp (-x * t) * fp t) (Ioi 0) := by
+    intro x hx
+    by_contra hn
+    obtain ⟨p, hp, hpInt, hpNo⟩ := exists_laplace_abscissa_of_not_integrable fp hmp hx hn
+      ⟨b + 1, hpos (b + 1) (by linarith)⟩
+    have hEqp := hEq p hp.le hpInt
+    have hpU : (p : ℂ) ∈ U := hp
+    obtain ⟨c, G, hsign, hG, hpart⟩ := hprincipal p hp
+    let J := G + laplace fm
+    have hJ : AnalyticAt ℂ J (p : ℂ) := hG.add (hman _ hpU)
+    have hnear : N =ᶠ[𝓝[≠] (p : ℂ)] fun z ↦ c / (z - (p : ℂ)) + J z := by
+      filter_upwards [hE.toMeromorphicNFOn_eq_self_on_nhdsNE hpU, hpart] with z hz hc
+      change N z = E z at hz
+      change C z = c / (z - (p : ℂ)) + G z at hc
+      change _ = c / (z - (p : ℂ)) + (G z + laplace fm z)
+      rw [hz]
+      change C z + laplace fm z = _
+      rw [hc, add_assoc]
+    rcases hsign with hc0 | hc
+    · have hnear' : N =ᶠ[𝓝[≠] (p : ℂ)] J := by simpa only [hc0, zero_div, zero_add] using hnear
+      have hNAn : AnalyticAt ℂ N (p : ℂ) := hJ.congr
+        (((hN hpU).eventuallyEq_nhdsNE_iff_eventuallyEq_nhds hJ.meromorphicNFAt).mp hnear').symm
+      exact not_analytic_extension_of_laplace_abscissa fp hmp hp0 p hpInt hpNo N
+        (Filter.Eventually.of_forall fun z hz ↦ (hEqp hz).symm) hNAn
+    · have hlim := tendsto_mul_analytic_on_positive_ray hJ
+      have hlim' : Tendsto (fun δ : ℝ ↦ (δ : ℂ) * laplace fp ((p : ℂ) + (δ : ℂ)))
+          (𝓝[>] (0 : ℝ)) (𝓝 c) := by
+        rw [← add_zero c]
+        refine (tendsto_const_nhds.add hlim).congr' ?_
+        filter_upwards [(tendsto_add_ofReal_nhdsNE (p : ℂ)).eventually hnear, self_mem_nhdsWithin]
+          with δ hδ hδpos
+        have hposδ : 0 < δ := hδpos
+        have hrp : p < ((p : ℂ) + (δ : ℂ)).re := by simpa using lt_add_of_pos_right p hposδ
+        change N ((p : ℂ) + (δ : ℂ)) =
+          c / ((p : ℂ) + (δ : ℂ) - (p : ℂ)) + J ((p : ℂ) + (δ : ℂ)) at hδ
+        rw [hEqp hrp, hδ, add_sub_cancel_left, mul_add, ← mul_div_assoc,
+          mul_div_cancel_left₀ _ (Complex.ofReal_ne_zero.mpr hposδ.ne')]
+      have hren := Complex.continuous_re.continuousAt.tendsto.comp hlim'
+      have hn : 0 ≤ c.re := by
+        apply ge_of_tendsto hren
+        filter_upwards [self_mem_nhdsWithin (s := Ioi (0 : ℝ))] with δ hδ
+        change 0 ≤ ((δ : ℂ) * laplace fp ((p : ℂ) + (δ : ℂ))).re
+        rw [Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero,
+          ← Complex.ofReal_add]
+        exact mul_nonneg (le_of_lt (mem_Ioi.mp hδ)) (laplace_re_nonneg fp hp0 (x := p + δ))
+      exact hc.not_ge hn
+  have hzU : z ∈ U := hz
+  have hNaz : AnalyticAt ℂ N z := by
+    refine (laplace_analytic_halfplane fp hmp hp0 0 hpabove z hzU).congr ?_
+    filter_upwards [(isOpen_lt continuous_const Complex.continuous_re).mem_nhds hz]
+      with u hu using hEq 0 le_rfl hpabove hu
+  have he : C =ᶠ[𝓝[≠] z] N - laplace fm := by
+    filter_upwards [hE.toMeromorphicNFOn_eq_self_on_nhdsNE hzU] with v hv
+    change N v = C v + laplace fm v at hv
+    change C v = N v - laplace fm v
+    rw [hv, add_sub_cancel_right]
+  rw [meromorphicOrderAt_congr he]
+  exact (hNaz.sub (hman z hzU)).meromorphicOrderAt_nonneg
+
+/-- Apply the one-sided Laplace criterion to a continuation initially known
+only on a strip. Glue to the ordinary transform on their open overlap. -/
+private theorem laplace_order_nonneg_of_negativePart_integrable_on_strip
+    (f : ℝ → ℝ) (C : ℂ → ℂ) {a b d : ℝ}
+    (ha : 0 ≤ a) (hab : a < b) (hbd : b < d) (hmeas : Measurable f)
+    (hneg : ∀ x > (0 : ℝ), IntegrableOn (fun t ↦ Real.exp (-x * t) *
+      max (-(f t)) 0) (Ioi 0))
+    (hpos : ∀ x > a, IntegrableOn (fun t ↦ Real.exp (-x * t) *
+      max (f t) 0) (Ioi 0))
+    (hOrig : ∀ z : ℂ, a < z.re → z.re < d → laplace f z = C z)
+    (hC : MeromorphicOn C {z | 0 < z.re ∧ z.re < d})
+    (hprincipal : ∀ p : ℝ, 0 < p → p < d → ∃ (c : ℂ) (G : ℂ → ℂ),
+      (c = 0 ∨ c.re < 0) ∧ AnalyticAt ℂ G (p : ℂ) ∧
+        C =ᶠ[𝓝[≠] (p : ℂ)] fun z ↦ c / (z - (p : ℂ)) + G z)
+    {z : ℂ} (hz : 0 < z.re) (hzb : z.re < b) : 0 ≤ meromorphicOrderAt C z := by
+  let fp (t : ℝ) := max (f t) 0
+  let fm (t : ℝ) := max (-(f t)) 0
+  have hmp : Measurable fp := hmeas.max measurable_const
+  have hmm : Measurable fm := hmeas.neg.max measurable_const
+  have hp0 (t : ℝ) (_ : t ∈ Ioi (0 : ℝ)) : 0 ≤ fp t := le_max_right _ _
+  have hm0 (t : ℝ) (_ : t ∈ Ioi (0 : ℝ)) : 0 ≤ fm t := le_max_right _ _
+  have hGa : AnalyticOnNhd ℂ (laplace f) {z | a < z.re} := by
+    intro w hw
+    have hoa : a < w.re := hw
+    have hop := (isOpen_lt continuous_const Complex.continuous_re).mem_nhds hoa
+    have hfp := laplace_analytic_halfplane fp hmp hp0 a hpos w hw
+    have hfm := laplace_analytic_halfplane fm hmm hm0 0 hneg w (ha.trans_lt hoa)
+    refine (hfp.sub hfm).congr ?_
+    filter_upwards [hop] with u hu
+    exact (laplace_eq_positivePart_sub_negativePart f u
+      (laplace_integrable_complex fp hmp (integrable_abs_of_nonneg fp hp0 _ (hpos _ hu)))
+      (laplace_integrable_complex fm hmm
+        (integrable_abs_of_nonneg fm hm0 _ (hneg _ (ha.trans_lt hu))))).symm
+  let C' (u : ℂ) := if u.re < b then C u else laplace f u
+  have hoverlap : EqOn C (laplace f) {z | a < z.re ∧ z.re < d} :=
+    fun u hu ↦ (hOrig u hu.1 hu.2).symm
+  have hC' : MeromorphicOn C' {z | 0 < z.re} :=
+    meromorphicOn_if_lt_re_of_eqOn_overlap hab hbd hC hGa hoverlap
+  have hhigh : EqOn C' (laplace f) {z | a < z.re} := by
+    intro u hu
+    by_cases hub : u.re < b
+    · exact (ite_eq_left hub).trans (hoverlap ⟨hu, hub.trans hbd⟩)
+    · exact ite_eq_right hub
+  have hlow (u : ℂ) (hu : u.re < b) : C' =ᶠ[𝓝[≠] u] C := by
+    have hsmall : ∀ᶠ v in 𝓝 u, v.re < b :=
+      (isOpen_lt Complex.continuous_re continuous_const).mem_nhds hu
+    exact (hsmall.filter_mono nhdsWithin_le_nhds).mono fun v hv ↦ ite_eq_left hv
+  have hprincipal' (p : ℝ) (hp : 0 < p) :
+      ∃ (c : ℂ) (G : ℂ → ℂ), (c = 0 ∨ c.re < 0) ∧ AnalyticAt ℂ G (p : ℂ) ∧
+        C' =ᶠ[𝓝[≠] (p : ℂ)] fun u ↦ c / (u - (p : ℂ)) + G u := by
+    by_cases hpb : p < b
+    · obtain ⟨c, G, hs, hG, he⟩ := hprincipal p hp (hpb.trans hbd)
+      exact ⟨c, G, hs, hG, (hlow (p : ℂ) (by simpa using hpb)).trans he⟩
+    · have hpa : a < (p : ℂ).re := by simpa using hab.trans_le (le_of_not_gt hpb)
+      refine ⟨0, laplace f, Or.inl rfl, hGa _ hpa, ?_⟩
+      have hlarge : ∀ᶠ u in 𝓝 (p : ℂ), a < u.re :=
+        (isOpen_lt continuous_const Complex.continuous_re).mem_nhds hpa
+      filter_upwards [hlarge.filter_mono nhdsWithin_le_nhds] with u hu
+      simpa only [zero_div, zero_add] using hhigh hu
+  have horder := laplace_order_nonneg_of_negativePart_integrable f C' a hmeas
+    hneg hpos (fun u hu ↦ (hhigh hu).symm) hC' hprincipal' hz
+  rwa [meromorphicOrderAt_congr (hlow z hzb)] at horder
+
 /-- A compact triangular window rules out a zero strictly to the right of one half
 as soon as its negative part is integrable against every positive exponential
 damping. The argument uses the real abscissa of its positive part. -/
@@ -57186,15 +57417,8 @@ theorem finiteHeckeL_order_nonpos_of_tent_negativePart_integrable
   let C := poleCenteredHeckeCompactTentContinuation χ d
   let f (t : ℝ) := (D t).re
   let fp (t : ℝ) := max (f t) 0
-  let fm (t : ℝ) := max (-(f t)) 0
   have hmeas : Measurable f := Complex.continuous_re.measurable.comp
     (poleCenteredHeckeCompactTentWindow_measurable χ d)
-  have hmp : Measurable fp := hmeas.max measurable_const
-  have hmm : Measurable fm := hmeas.neg.max measurable_const
-  have hp0 (t : ℝ) (_ : t ∈ Ioi (0 : ℝ)) : 0 ≤ fp t := le_max_right _ _
-  have hm0 (t : ℝ) (_ : t ∈ Ioi (0 : ℝ)) : 0 ≤ fm t := le_max_right _ _
-  have hneg' : ∀ x > 0, IntegrableOn (fun t ↦ Real.exp (-x * t) * fm t) (Ioi 0) := hneg
-  have hman := laplace_analytic_halfplane fm hmm hm0 0 hneg'
   have hpos (x : ℝ) (hx : 1 / 2 < x) :
       IntegrableOn (fun t ↦ Real.exp (-x * t) * fp t) (Ioi 0) := by
     obtain ⟨hW, _⟩ := heckeCompactTentWindow_laplace_and_integrable χ d (x : ℂ) hx
@@ -57232,139 +57456,36 @@ theorem finiteHeckeL_order_nonpos_of_tent_negativePart_integrable
         rw [show D t = 0 from poleCenteredHeckeCompactTentWindow_causal χ hd (le_of_not_gt ht),
           zero_mul]
       _ = C z := exactPrefixLaplace_poleCenteredHeckeCompactTentWindow χ d z hz
-  let U : Set ℂ := {z | 0 < z.re}
-  let E : ℂ → ℂ := C + laplace fm
-  have hE : MeromorphicOn E U := fun z hz ↦ by
+  have hC : MeromorphicOn C {z | 0 < z.re} := fun z hz ↦ by
     let S (v : ℂ) := (1 / 2 : ℂ) + v
     have hH := (compensatedHeckeClockProduct_meromorphicAt χ (S z)).logDeriv
     have hA := ((exactPrefixLaplace_firstCellTriangularProbe_analyticAt d hz).div
       analyticAt_const two_ne_zero).neg
-    exact (hA.meromorphicAt.mul (hH.comp_analyticAt (by dsimp [S]; fun_prop))).add
-      (hman z hz).meromorphicAt
-  let N := toMeromorphicNFOn E U
-  have hN : MeromorphicNFOn N U := meromorphicNFOn_toMeromorphicNFOn E U
-  have hEq (p : ℝ) (hp : 0 ≤ p)
-      (hpInt : ∀ x > p, IntegrableOn (fun t ↦ Real.exp (-x * t) * fp t) (Ioi 0)) :
-      EqOn (laplace fp) N {z : ℂ | p < z.re} := by
-    let V : Set ℂ := {z | p < z.re}
-    have hVU : V ⊆ U := fun z hz ↦ hp.trans_lt hz
-    let y : ℂ := ((max p 1 + 1 : ℝ) : ℂ)
-    have hy : y ∈ V := by change p < ((max p 1 + 1 : ℝ) : ℂ).re; rw [Complex.ofReal_re]; linarith [le_max_left p 1]
-    have hy' : 1 / 2 < y.re := by dsimp [y]; linarith [le_max_right p 1]
-    have ha := laplace_analytic_halfplane fp hmp hp0 p hpInt
-    have heuler : E =ᶠ[𝓝 y] laplace fp := by
-      filter_upwards [(isOpen_lt continuous_const Complex.continuous_re).mem_nhds hy,
-        (isOpen_lt continuous_const Complex.continuous_re).mem_nhds hy'] with z hzp hzE
-      have hpW := laplace_integrable_complex fp hmp
-        (integrable_abs_of_nonneg fp hp0 _ (hpInt _ hzp))
-      have hmW := laplace_integrable_complex fm hmm
-        (integrable_abs_of_nonneg fm hm0 _ (hneg' _ (hp.trans_lt hzp)))
-      have hdiff : laplace fp z - laplace fm z = laplace f z := by
-        change (∫ t in Ioi (0 : ℝ), weight fp z t) -
-          (∫ t in Ioi (0 : ℝ), weight fm z t) = _
-        rw [← integral_sub hpW hmW]
-        apply setIntegral_congr_fun measurableSet_Ioi
-        intro t _
-        change cexp (-z * (t : ℂ)) * (fp t : ℂ) -
-          cexp (-z * (t : ℂ)) * (fm t : ℂ) = cexp (-z * (t : ℂ)) * (f t : ℂ)
-        rw [← mul_sub, ← Complex.ofReal_sub]
-        congr 2
-        rcases le_total (f t) 0 with h | h
-        · simp [fp, fm, max_eq_right h, max_eq_left (neg_nonneg.mpr h)]
-        · simp [fp, fm, max_eq_left h, max_eq_right (neg_nonpos.mpr h)]
-      rw [hOrig z hzE] at hdiff
-      change C z + laplace fm z = laplace fp z
-      exact (sub_eq_iff_eq_add.mp hdiff).symm
-    have hm : MeromorphicOn (N - laplace fp) V :=
-      fun z hz ↦ (hN (hVU hz)).meromorphicAt.sub (ha z hz).meromorphicAt
-    have hy0 : meromorphicOrderAt (N - laplace fp) y = ⊤ := by
-      apply meromorphicOrderAt_eq_top_iff.mpr
-      have he := (hE.toMeromorphicNFOn_eq_self_on_nhdsNE (hVU hy)).trans
-        (heuler.filter_mono nhdsWithin_le_nhds)
-      exact he.mono fun z hz ↦ sub_eq_zero.mpr hz
-    intro z hz
-    have hc : IsPreconnected V := (convex_halfSpace_re_gt p).isPreconnected
-    have htop := hm.meromorphicOrderAt_eq_top_of_isPreconnected hc hy hz hy0
-    have he : N =ᶠ[𝓝[≠] z] laplace fp :=
-      (meromorphicOrderAt_eq_top_iff.mp htop).mono fun v hv ↦ sub_eq_zero.mp hv
-    exact (((hN (hVU hz)).eventuallyEq_nhdsNE_iff_eventuallyEq_nhds
-      (ha z hz).meromorphicNFAt).mp he).eq_of_nhds.symm
-  have hpabove : ∀ x > (0 : ℝ), IntegrableOn (fun t ↦ Real.exp (-x * t) * fp t) (Ioi 0) := by
-    intro x hx
-    by_contra hn
-    obtain ⟨p, hp, hpInt, hpNo⟩ := exists_laplace_abscissa_of_not_integrable fp hmp hx hn
-      ⟨1, hpos 1 (by norm_num)⟩
-    have hEqp := hEq p hp.le hpInt
-    have hpU : (p : ℂ) ∈ U := hp
+    exact hA.meromorphicAt.mul (hH.comp_analyticAt (by dsimp [S]; fun_prop))
+  have hprincipal (p : ℝ) (hp : 0 < p) :
+      ∃ (c : ℂ) (G : ℂ → ℂ), (c = 0 ∨ c.re < 0) ∧ AnalyticAt ℂ G (p : ℂ) ∧
+        C =ᶠ[𝓝[≠] (p : ℂ)] fun z ↦ c / (z - (p : ℂ)) + G z := by
     let n := meromorphicOrderAt (compensatedHeckeClockProduct χ) (1 / 2 + (p : ℂ))
-    let m := n.untop₀
-    let c := -(exactPrefixLaplace (firstCellTriangularProbe d) (p : ℂ) / 2) * (m : ℂ)
+    let c := -(exactPrefixLaplace (firstCellTriangularProbe d) (p : ℂ) / 2) * (n.untop₀ : ℂ)
     obtain ⟨G, hG, hpart⟩ :=
-      poleCenteredHeckeCompactTentContinuation_principalPart τ hτ χ hχ d hpU
-    let J := G + laplace fm
-    have hJ : AnalyticAt ℂ J (p : ℂ) := hG.add (hman _ hpU)
-    have hnear : N =ᶠ[𝓝[≠] (p : ℂ)] fun z ↦ c / (z - (p : ℂ)) + J z := by
-      filter_upwards [hE.toMeromorphicNFOn_eq_self_on_nhdsNE hpU, hpart] with z hz hc
-      change N z = E z at hz
-      change C z = c / (z - (p : ℂ)) + G z at hc
-      change _ = c / (z - (p : ℂ)) + (G z + laplace fm z)
-      rw [hz]
-      change C z + laplace fm z = _
-      rw [hc, add_assoc]
+      poleCenteredHeckeCompactTentContinuation_principalPart τ hτ χ hχ d
+        (show 0 < (p : ℂ).re by simpa only [Complex.ofReal_re] using hp)
+    refine ⟨c, G, ?_, hG, hpart⟩
     by_cases h₀ : n = 0
-    · have hc0 : c = 0 := by simp [c, m, h₀]
-      have hnear' : N =ᶠ[𝓝[≠] (p : ℂ)] J := by simpa only [hc0, zero_div, zero_add] using hnear
-      have hNAn : AnalyticAt ℂ N (p : ℂ) := hJ.congr
-        (((hN hpU).eventuallyEq_nhdsNE_iff_eventuallyEq_nhds hJ.meromorphicNFAt).mp hnear').symm
-      exact not_analytic_extension_of_laplace_abscissa fp hmp hp0 p hpInt hpNo N
-        (Filter.Eventually.of_forall fun z hz ↦ (hEqp hz).symm) hNAn
+    · exact Or.inl (by simp [c, h₀])
     · have hp' : 0 < (1 / 2 + (p : ℂ)).re := by
-        have hh : (1 / 2 : ℂ).re = 1 / 2 := by norm_num [Complex.div_re]
-        rw [Complex.add_re, hh, Complex.ofReal_re]
+        norm_num [Complex.add_re, Complex.div_ofNat_re]
         linarith
       have hnon := (compensatedHeckeClockProduct_order_at τ hτ χ hχ _ hp').1
-      have hc : c.re < 0 := poleCenteredHeckeCompactTentContinuation_real_coefficient_neg
-        τ hτ χ hχ hd hp (lt_of_le_of_ne hnon (Ne.symm h₀))
-      have hlim := tendsto_mul_analytic_on_positive_ray hJ
-      have hlim' : Tendsto (fun δ : ℝ ↦ (δ : ℂ) * laplace fp ((p : ℂ) + (δ : ℂ)))
-          (𝓝[>] (0 : ℝ)) (𝓝 c) := by
-        rw [← add_zero c]
-        refine (tendsto_const_nhds.add hlim).congr' ?_
-        filter_upwards [(tendsto_add_ofReal_nhdsNE (p : ℂ)).eventually hnear, self_mem_nhdsWithin]
-          with δ hδ hδpos
-        have hposδ : 0 < δ := hδpos
-        have hrp : p < ((p : ℂ) + (δ : ℂ)).re := by simpa using lt_add_of_pos_right p hposδ
-        change N ((p : ℂ) + (δ : ℂ)) =
-          c / ((p : ℂ) + (δ : ℂ) - (p : ℂ)) + J ((p : ℂ) + (δ : ℂ)) at hδ
-        rw [hEqp hrp, hδ, add_sub_cancel_left, mul_add, ← mul_div_assoc,
-          mul_div_cancel_left₀ _ (Complex.ofReal_ne_zero.mpr hposδ.ne')]
-      have hren := Complex.continuous_re.continuousAt.tendsto.comp hlim'
-      have hn : 0 ≤ c.re := by
-        apply ge_of_tendsto hren
-        filter_upwards [self_mem_nhdsWithin (s := Ioi (0 : ℝ))] with δ hδ
-        change 0 ≤ ((δ : ℂ) * laplace fp ((p : ℂ) + (δ : ℂ))).re
-        rw [Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero,
-          ← Complex.ofReal_add]
-        exact mul_nonneg (le_of_lt (mem_Ioi.mp hδ)) (laplace_re_nonneg fp hp0 (x := p + δ))
-      exact hc.not_ge hn
+      exact Or.inr (poleCenteredHeckeCompactTentContinuation_real_coefficient_neg
+        τ hτ χ hχ hd hp (lt_of_le_of_ne hnon (Ne.symm h₀)))
   let z : ℂ := w - 1 / 2
   have hz : 0 < z.re := by
     have hh : (1 / 2 : ℂ).re = 1 / 2 := by norm_num [Complex.div_re]
     rw [show z = w - 1 / 2 from rfl, Complex.sub_re, hh]
     linarith
-  have hzU : z ∈ U := hz
-  have hNaz : AnalyticAt ℂ N z := by
-    refine (laplace_analytic_halfplane fp hmp hp0 0 hpabove z hzU).congr ?_
-    filter_upwards [(isOpen_lt continuous_const Complex.continuous_re).mem_nhds hz]
-      with u hu using hEq 0 le_rfl hpabove hu
-  have hCorder : 0 ≤ meromorphicOrderAt C z := by
-    have he : C =ᶠ[𝓝[≠] z] N - laplace fm := by
-      filter_upwards [hE.toMeromorphicNFOn_eq_self_on_nhdsNE hzU] with v hv
-      change N v = C v + laplace fm v at hv
-      change C v = N v - laplace fm v
-      rw [hv, add_sub_cancel_right]
-    rw [meromorphicOrderAt_congr he]
-    exact (hNaz.sub (hman z hzU)).meromorphicOrderAt_nonneg
+  have hCorder :=
+    laplace_order_nonneg_of_negativePart_integrable f C (1 / 2) hmeas hneg hpos hOrig hC hprincipal hz
   let A (v : ℂ) := -(exactPrefixLaplace (firstCellTriangularProbe d) v / 2)
   let H := compensatedHeckeClockProduct χ
   have hAa : AnalyticAt ℂ A z := by
@@ -58320,6 +58441,1083 @@ theorem primeNormTent_negativePart_integrable_iff_no_right_zero
 end Converse
 
 end CompactTriangularPrimeWindow
+
+
+section FourSquarePrimeZeroExclusion
+
+open Complex Filter Function MeasureTheory NumberField Set Asymptotics
+open scoped ComplexConjugate Topology ArithmeticFunction
+
+/-! ### The pole-centered four-square prime primitive -/
+
+private theorem lseries_real_coefficient_term (a : ℕ → ℂ) (s : ℂ) (n : ℕ) :
+    LSeries.term (fun m ↦ ((a m).re : ℂ)) s n =
+      (LSeries.term a s n + conj (LSeries.term a (conj s) n)) / 2 := by
+  by_cases hn : n = 0
+  · simp [hn]
+  · have hn' : 0 < (n : ℝ) := by exact_mod_cast Nat.pos_of_ne_zero hn
+    have hc : conj ((n : ℂ) ^ conj s) = (n : ℂ) ^ s := by
+      have harg : (n : ℂ).arg ≠ Real.pi := by
+        rw [← Complex.ofReal_natCast, Complex.arg_ofReal_of_nonneg hn'.le]
+        exact Real.pi_ne_zero.symm
+      simpa only [map_natCast] using (Complex.conj_cpow (n : ℂ) s harg).symm
+    rw [LSeries.term_of_ne_zero hn, LSeries.term_of_ne_zero hn, LSeries.term_of_ne_zero hn,
+      map_div₀, hc, ← add_div, Complex.add_conj]
+    push_cast
+    ring
+
+/-- Pairing a Dirichlet series with its conjugate reflection gives the
+series whose coefficients are the original real parts. -/
+theorem lseriesHasSum_real_coefficients {a : ℕ → ℂ} {s : ℂ}
+    (h : LSeriesSummable a s) :
+    LSeriesHasSum (fun n ↦ ((a n).re : ℂ)) s
+      ((LSeries a s + conj (LSeries a (conj s))) / 2) := by
+  have hr : LSeriesSummable a (conj s) :=
+    (LSeriesSummable_iff_of_re_eq_re (Complex.conj_re s).symm).mp h
+  have hc : HasSum (fun n ↦ conj (LSeries.term a (conj s) n))
+      (conj (LSeries a (conj s))) :=
+    (Complex.hasSum_conj').mpr hr.LSeriesHasSum
+  change HasSum (LSeries.term (fun n ↦ ((a n).re : ℂ)) s) _
+  exact ((h.LSeriesHasSum.add hc).div_const 2).congr_fun
+    (fun n ↦ lseries_real_coefficient_term a s n)
+
+set_option maxHeartbeats 600000 in
+/-- The primitive multiplier is holomorphic throughout its direct Mellin strip. -/
+theorem analyticOnNhd_fourSquarePrimitiveMellinFactor :
+    AnalyticOnNhd ℂ fourSquarePrimitiveMellinFactor {r : ℂ | 0 < r.re ∧ r.re < 1} := by
+  have hopen : IsOpen {r : ℂ | 0 < r.re ∧ r.re < 1} := by
+    change IsOpen ({r : ℂ | (0 : ℝ) < r.re} ∩ {r : ℂ | r.re < (1 : ℝ)})
+    exact (isOpen_lt continuous_const Complex.continuous_re).inter
+      (isOpen_lt Complex.continuous_re continuous_const)
+  apply DifferentiableOn.analyticOnNhd _ hopen
+  intro r hr
+  have h₀ : 0 < r.re := hr.1
+  have h₁ : r.re < 1 := hr.2
+  have hπ : (Real.pi : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_ne_zero
+  have hpow₁ : DifferentiableAt ℂ (fun u : ℂ ↦ (Real.pi : ℂ) ^ (-u)) r :=
+    differentiableAt_id.neg.const_cpow (Or.inl hπ)
+  have hpow₂ : DifferentiableAt ℂ (fun u : ℂ ↦ (4 : ℂ) ^ (1 - u) - 1) r :=
+    ((differentiableAt_id.const_sub 1).const_cpow (Or.inl (by norm_num))).sub_const 1
+  have hpow₃ : DifferentiableAt ℂ (fun u : ℂ ↦ (2 * (Real.pi : ℂ)) ^ (u - 2)) r :=
+    (differentiableAt_id.sub_const 2).const_cpow (Or.inl (mul_ne_zero two_ne_zero hπ))
+  have hzeta : DifferentiableAt ℂ (fun u : ℂ ↦ riemannZeta (2 - u)) r := by
+    apply (differentiableAt_riemannZeta (s := 2 - r) ?_).comp r
+      (differentiableAt_id.const_sub 2)
+    intro he
+    have H := congrArg Complex.re he
+    simp [Complex.sub_re] at H
+    linarith
+  have hΓ (u : ℂ) (hu : 0 < u.re) : DifferentiableAt ℂ Complex.Gamma u := by
+    apply Complex.differentiableAt_Gamma
+    intro m he
+    have H := congrArg Complex.re he
+    simp at H
+    linarith [Nat.cast_nonneg (α := ℝ) m]
+  have hg₁ : DifferentiableAt ℂ (fun u : ℂ ↦ Complex.Gamma (u / 2)) r :=
+    (hΓ (r / 2) (by simp [Complex.div_ofNat_re, h₀])).comp r
+      (differentiableAt_id.div_const 2)
+  have hg₂ : DifferentiableAt ℂ (fun u : ℂ ↦ Complex.Gamma (1 - u / 2)) r :=
+    (hΓ (1 - r / 2) (by simp only [Complex.sub_re, Complex.one_re, Complex.div_ofNat_re]; linarith)).comp r
+      ((differentiableAt_id.div_const 2).const_sub 1)
+  exact ((((hpow₁.const_mul 8).mul hpow₂).mul hpow₃).mul hzeta |>.mul hg₁ |>.mul hg₂).differentiableWithinAt
+
+/-- The factor left by the principal subtraction is exactly the
+four-square prime-grid constant of (12.5.1.4), p. 520. -/
+theorem fourSquarePrimitiveMellinFactor_half_div_two :
+    fourSquarePrimitiveMellinFactor (1 / 2) / 2 = -8 * riemannZeta (-1 / 2) := by
+  have h4 : (4 : ℂ) ^ (1 / 2 : ℂ) = 2 := by
+    calc
+      _ = ((4 ^ (1 / 2 : ℝ) : ℝ) : ℂ) := by
+        simpa only [Complex.ofReal_ofNat, Complex.ofReal_one, Complex.ofReal_div] using
+          (Complex.ofReal_cpow (x := 4) (by norm_num) (1 / 2)).symm
+      _ = _ := by
+        have hs : Real.sqrt 4 = 2 := by
+          convert Real.sqrt_sq (show (0 : ℝ) ≤ 2 by norm_num) using 1
+          norm_num
+        rw [← Real.sqrt_eq_rpow, hs, Complex.ofReal_ofNat]
+  have hπ : (Real.pi : ℂ) ^ (1 / 2 : ℂ) ≠ 0 :=
+    Complex.cpow_ne_zero_iff.mpr (Or.inl (Complex.ofReal_ne_zero.mpr Real.pi_ne_zero))
+  have h := fourSquareDeconvolvedMellinFactor_eq_one_sub_mul_primitive (r := 1 / 2)
+    (by norm_num [Complex.div_ofNat_re]) (by norm_num [Complex.div_ofNat_re])
+  rw [show (2 : ℂ) * (1 / 2) = 1 by ring,
+    show (1 : ℂ) - 1 / 2 = (1 / 2) by ring] at h
+  rw [show fourSquarePrimitiveMellinFactor (1 / 2) / 2 =
+      (1 / 2) * fourSquarePrimitiveMellinFactor (1 / 2) by ring,
+    ← h, fourSquareDeconvolvedMellinFactor, neg_div,
+    Complex.cpow_neg, Complex.Gamma_one_half_eq, show (1 : ℂ) - 1 / 2 = 1 / 2 by ring,
+    show (1 : ℂ) / 2 - 1 = -1 / 2 by ring, h4]
+  field_simp [hπ]
+  ring
+
+/-- The compensated primitive subtracts the exact real prime-grid coefficient. -/
+theorem fourSquarePrimePrincipalCoefficient_eq {F : Type*} [Field F] [NumberField F]
+    (χ : PontryaginDual (IdeleClassGroup (𝓞 F) F)) [Decidable (χ = 1)] :
+    (heckePoissonPoleMultiplicity χ : ℝ) * (fourSquarePrimitiveMellinFactor (1 / 2)).re / 2 =
+      if χ = 1 then -8 * (riemannZeta (-1 / 2)).re else 0 := by
+  have h : (fourSquarePrimitiveMellinFactor (1 / 2)).re / 2 =
+      -8 * (riemannZeta (-1 / 2)).re := by
+    have H := congrArg Complex.re fourSquarePrimitiveMellinFactor_half_div_two
+    norm_num [Complex.div_ofNat_re, Complex.mul_re, Complex.neg_re, Complex.neg_im] at H
+    simpa only [neg_mul, neg_div] using H
+  rw [mul_div_assoc, h]
+  by_cases hχ : χ = 1 <;> simp [heckePoissonPoleMultiplicity, hχ]
+
+private theorem exp_neg_image_Ioi :
+    (fun v : ℝ ↦ Real.exp (-v)) '' Ioi 0 = Ioo 0 1 := by
+  change (Real.exp ∘ Neg.neg) '' Ioi 0 = _
+  rw [Set.image_comp, Set.image_neg_Ioi, neg_zero, Real.image_exp_Iio, Real.exp_zero]
+
+private theorem exp_neg_injOn : InjOn (fun v : ℝ ↦ Real.exp (-v)) (Ioi 0) := by
+  exact (Real.exp_injective.comp neg_injective).injOn
+
+private theorem hasDerivAt_exp_neg (v : ℝ) :
+    HasDerivAt (fun w : ℝ ↦ Real.exp (-w)) (-Real.exp (-v)) v := by
+  simpa only [mul_neg_one] using (hasDerivAt_neg v).exp
+
+private theorem integral_comp_exp_neg_Ioi_Ioo {E : Type*}
+    [NormedAddCommGroup E] [NormedSpace ℝ E] (g : ℝ → E) :
+    (∫ t in Ioo (0 : ℝ) 1, g t) = ∫ v in Ioi (0 : ℝ), Real.exp (-v) • g (Real.exp (-v)) := by
+  rw [← exp_neg_image_Ioi]
+  simpa only [abs_neg, abs_of_nonneg (Real.exp_nonneg _)] using
+    integral_image_eq_integral_abs_deriv_smul measurableSet_Ioi
+      (fun v _ ↦ (hasDerivAt_exp_neg v).hasDerivWithinAt) exp_neg_injOn g
+
+private theorem integrableOn_comp_exp_neg_Ioi_Ioo {E : Type*}
+    [NormedAddCommGroup E] [NormedSpace ℝ E] (g : ℝ → E) :
+    IntegrableOn (fun v : ℝ ↦ Real.exp (-v) • g (Real.exp (-v))) (Ioi 0) ↔
+      IntegrableOn g (Ioo 0 1) := by
+  rw [← exp_neg_image_Ioi]
+  symm
+  simpa only [abs_neg, abs_of_nonneg (Real.exp_nonneg _)] using
+    integrableOn_image_iff_integrableOn_abs_deriv_smul measurableSet_Ioi
+      (fun v _ ↦ (hasDerivAt_exp_neg v).hasDerivWithinAt) exp_neg_injOn g
+
+private theorem exp_neg_mellin_weight (U : ℝ → ℝ) (z : ℂ) (v : ℝ) :
+    Real.exp (-v) • ((Real.exp (-v) : ℂ) ^ ((1 / 4 : ℂ) + z - 1) •
+      ((U (Real.exp (-v)) / Real.exp (-v) : ℝ) : ℂ)) =
+    Complex.exp (-z * (v : ℂ)) * ((Real.exp (3 * v / 4) * U (Real.exp (-v)) : ℝ) : ℂ) := by
+  have hp := Real.exp_pos (-v)
+  simp only [Complex.real_smul, smul_eq_mul]
+  rw [mul_left_comm (↑(Real.exp (-v)) : ℂ), ← Complex.ofReal_mul,
+    mul_div_cancel₀ _ hp.ne', Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hp.ne'),
+    ← Complex.ofReal_log hp.le, Real.log_exp, Complex.ofReal_mul, Complex.ofReal_exp,
+    ← mul_assoc, ← Complex.exp_add, Complex.ofReal_neg, Complex.ofReal_div, Complex.ofReal_mul,
+    Complex.ofReal_ofNat]
+  congr 2
+  push_cast
+  ring
+
+/-- Substitution (t=e^{-v}) expresses the truncated Mellin transform as
+a Laplace transform with the critical quarter shifted to zero. -/
+theorem mellin_Ioo_one_eq_laplace_exp_neg (U : ℝ → ℝ) (z : ℂ) :
+    mellin ((Ioo (0 : ℝ) 1).indicator (fun t ↦ ((U t / t : ℝ) : ℂ))) ((1 / 4 : ℂ) + z) =
+      ∫ v in Ioi (0 : ℝ), Complex.exp (-z * (v : ℂ)) *
+        ((Real.exp (3 * v / 4) * U (Real.exp (-v)) : ℝ) : ℂ) := by
+  rw [mellin, ← Set.indicator_smul, setIntegral_indicator measurableSet_Ioo,
+    inter_eq_right.mpr Ioo_subset_Ioi_self, integral_comp_exp_neg_Ioi_Ioo]
+  exact setIntegral_congr_fun measurableSet_Ioi (fun v _ ↦ exp_neg_mellin_weight U z v)
+
+/-- The same substitution transfers absolute Mellin convergence to the
+shifted Laplace transform. -/
+theorem mellinConvergent_Ioo_one_iff_laplace_exp_neg (U : ℝ → ℝ) (z : ℂ) :
+    MellinConvergent ((Ioo (0 : ℝ) 1).indicator (fun t ↦ ((U t / t : ℝ) : ℂ)))
+        ((1 / 4 : ℂ) + z) ↔
+      IntegrableOn (fun v : ℝ ↦ Complex.exp (-z * (v : ℂ)) *
+        ((Real.exp (3 * v / 4) * U (Real.exp (-v)) : ℝ) : ℂ)) (Ioi 0) := by
+  simp only [MellinConvergent, ← Set.indicator_smul, IntegrableOn,
+    integrable_indicator_iff measurableSet_Ioo, Measure.restrict_restrict_of_subset
+      (Ioo_subset_Ioi_self : Ioo (0 : ℝ) 1 ⊆ Ioi 0)]
+  change IntegrableOn (fun t : ℝ ↦ (t : ℂ) ^ ((1 / 4 : ℂ) + z - 1) •
+    ((U t / t : ℝ) : ℂ)) (Ioo 0 1) ↔ IntegrableOn _ (Ioi (0 : ℝ))
+  rw [← integrableOn_comp_exp_neg_Ioi_Ioo]
+  exact integrableOn_congr_fun (fun v _ ↦ exp_neg_mellin_weight U z v) measurableSet_Ioi
+
+/-- The weighted integrability of the negative part in the truncated
+Mellin condition is the negative-part condition on the shifted Laplace
+observable. -/
+theorem integrableOn_laplace_exp_neg_negative_part_iff (U : ℝ → ℝ) (x : ℝ) :
+    IntegrableOn (fun v : ℝ ↦ Real.exp (-x * v) *
+      max (-(Real.exp (3 * v / 4) * U (Real.exp (-v)))) 0) (Ioi 0) ↔
+    IntegrableOn (fun t : ℝ ↦ t ^ (x + 1 / 4 - 2) * max (-U t) 0) (Ioo 0 1) := by
+  let g : ℝ → ℝ := fun t ↦ t ^ (x + 1 / 4 - 2) * max (-U t) 0
+  rw [← integrableOn_comp_exp_neg_Ioi_Ioo g]
+  apply integrableOn_congr_fun _ measurableSet_Ioi
+  intro v _
+  change Real.exp (-x * v) * max (-(Real.exp (3 * v / 4) * U (Real.exp (-v)))) 0 =
+    Real.exp (-v) * ((Real.exp (-v)) ^ (x + 1 / 4 - 2) * max (-U (Real.exp (-v))) 0)
+  have hm : max (-(Real.exp (3 * v / 4) * U (Real.exp (-v)))) 0 =
+      Real.exp (3 * v / 4) * max (-U (Real.exp (-v))) 0 := by
+    simpa only [mul_zero, mul_neg] using
+      (mul_max_of_nonneg (-U (Real.exp (-v))) 0 (Real.exp_nonneg (3 * v / 4))).symm
+  rw [hm, Real.rpow_def_of_pos (Real.exp_pos (-v)), Real.log_exp, ← mul_assoc, ← mul_assoc,
+    ← Real.exp_add, ← Real.exp_add]
+  congr 2
+  ring
+
+private theorem mellin_indicator_eq_setIntegral {f : ℝ → ℂ} (S : Set ℝ)
+    (hS : MeasurableSet S) (hS' : S ⊆ Ioi 0) (r : ℂ) :
+    mellin (S.indicator f) r = ∫ t in S, (t : ℂ) ^ (r - 1) • f t := by
+  rw [mellin, ← Set.indicator_smul, setIntegral_indicator hS, inter_eq_right.mpr hS']
+
+private theorem mellinConvergent_indicator_of_subset {f : ℝ → ℂ} {S : Set ℝ} {r : ℂ}
+    (hS : MeasurableSet S) (hS' : S ⊆ Ioi 0) (hf : MellinConvergent f r) :
+    MellinConvergent (S.indicator f) r := by
+  simp only [MellinConvergent, ← Set.indicator_smul, IntegrableOn,
+    integrable_indicator_iff hS, Measure.restrict_restrict_of_subset hS']
+  exact hf.mono_set hS'
+
+/-- The compact Mellin cutoff is recovered by subtracting the large-argument
+tail from the full transform in the absolute-convergence strip. -/
+theorem hasMellin_Ioo_one_of_hasMellin {f : ℝ → ℂ} {r a : ℂ}
+    (hf : HasMellin f r a) :
+    HasMellin ((Ioo (0 : ℝ) 1).indicator f) r
+      (a - mellin ((Ici (1 : ℝ)).indicator f) r) := by
+  have ha := integral_inter_add_sdiff (t := Ici (1 : ℝ)) measurableSet_Ici hf.1
+  have ht : Ici (1 : ℝ) ⊆ Ioi 0 := fun _ h ↦ zero_lt_one.trans_le h
+  rw [inter_eq_right.mpr ht, Ioi_sdiff_Ici] at ha
+  refine ⟨mellinConvergent_indicator_of_subset measurableSet_Ioo Ioo_subset_Ioi_self hf.1, ?_⟩
+  rw [mellin_indicator_eq_setIntegral _ measurableSet_Ioo Ioo_subset_Ioi_self,
+    mellin_indicator_eq_setIntegral _ measurableSet_Ici ht]
+  exact (eq_sub_iff_add_eq.mpr ((add_comm _ _).trans (ha.trans hf.2)))
+
+private theorem sqrt_div_of_pos {t : ℝ} (ht : 0 < t) :
+    ((Real.sqrt t / t : ℝ) : ℂ) = (t : ℂ) ^ (-(1 / 2) : ℂ) := by
+  rw [Real.sqrt_eq_rpow, ← Real.rpow_sub_one ht.ne', Complex.ofReal_cpow ht.le]
+  congr 1
+  push_cast
+  ring
+
+/-- After dividing the principal primitive by its argument, the compact
+Mellin cutoff has exactly the pole at one half. -/
+theorem hasMellin_Ioo_one_sqrt_div {r : ℂ} (hr : 1 / 2 < r.re) :
+    HasMellin ((Ioo (0 : ℝ) 1).indicator (fun t ↦ ((Real.sqrt t / t : ℝ) : ℂ))) r
+      (1 / (r - 1 / 2)) := by
+  have h := hasMellin_cpow_Ioc (-(1 / 2) : ℂ) (s := r) (by
+    norm_num [Complex.neg_re, Complex.div_ofNat_re]
+    linarith)
+  have he : (Ioc (0 : ℝ) 1).indicator (fun t : ℝ ↦ (t : ℂ) ^ (-(1 / 2) : ℂ)) =
+      (Ioc (0 : ℝ) 1).indicator (fun t ↦ ((Real.sqrt t / t : ℝ) : ℂ)) :=
+    Set.indicator_congr (fun _ ht ↦ (sqrt_div_of_pos ht.1).symm)
+  rw [he, ← sub_eq_add_neg] at h
+  have he' : (Ioc (0 : ℝ) 1).indicator (fun t ↦ ((Real.sqrt t / t : ℝ) : ℂ)) =ᵐ[volume]
+      (Ioo (0 : ℝ) 1).indicator (fun t ↦ ((Real.sqrt t / t : ℝ) : ℂ)) := by
+    exact indicator_ae_eq_of_ae_eq_set Ioo_ae_eq_Ioc.symm
+  have he'' := he'.filter_mono (ae_mono (Measure.restrict_le_self (s := Ioi (0 : ℝ))))
+  refine ⟨h.1.congr ?_, ?_⟩
+  · exact he''.mono (fun _ h ↦ congrArg _ h)
+  · rw [← h.2]
+    exact integral_congr_ae (he''.symm.mono (fun _ h ↦ congrArg _ h))
+
+/-- The Mellin transform of a compactly truncated compensated primitive is
+the original transform less its analytic tail and the principal term. -/
+theorem hasMellin_Ioo_one_compensated_of_hasMellin
+    {f : ℝ → ℂ} {r a : ℂ} (hf : HasMellin f r a) (hr : 1 / 2 < r.re) (c : ℂ) :
+    HasMellin ((Ioo (0 : ℝ) 1).indicator
+      (fun t ↦ f t - c * ((Real.sqrt t / t : ℝ) : ℂ))) r
+      (a - c / (r - 1 / 2) - mellin ((Ici (1 : ℝ)).indicator f) r) := by
+  have ha := hasMellin_Ioo_one_of_hasMellin hf
+  have hp := hasMellin_Ioo_one_sqrt_div hr
+  have hh := hasMellin_sub ha.1 (hp.1.const_smul c)
+  have he : (Ioo (0 : ℝ) 1).indicator (fun t ↦ f t - c * ((Real.sqrt t / t : ℝ) : ℂ)) =
+      fun t ↦ (Ioo (0 : ℝ) 1).indicator f t -
+        c • (Ioo (0 : ℝ) 1).indicator (fun t ↦ ((Real.sqrt t / t : ℝ) : ℂ)) t := by
+    funext t
+    by_cases h : t ∈ Ioo (0 : ℝ) 1 <;> simp [h, smul_eq_mul]
+  rw [he]
+  refine ⟨hh.1, ?_⟩
+  rw [hh.2, ha.2, mellin_const_smul, hp.2]
+  simp only [smul_eq_mul, div_eq_mul_inv]
+  ring
+
+/-- A measurable quadratic-decay profile has a holomorphic transform after
+cutting away the neighborhood of zero. -/
+theorem analyticOnNhd_mellin_Ici_one_of_norm_le_div_sq {f : ℝ → ℂ}
+    (hf : Measurable f) {K : ℝ} (hbound : ∀ t ≥ 1, ‖f t‖ ≤ K / t ^ 2) :
+    AnalyticOnNhd ℂ (mellin ((Ici (1 : ℝ)).indicator f)) {r : ℂ | r.re < 2} := by
+  let g := (Ici (1 : ℝ)).indicator f
+  have hg : Integrable g := by
+    rw [show g = (Ici (1 : ℝ)).indicator f by rfl, integrable_indicator_iff measurableSet_Ici,
+      integrableOn_Ici_iff_integrableOn_Ioi]
+    have hI := (integrableOn_Ioi_rpow_of_lt (by norm_num : (-2 : ℝ) < -1)
+      (by norm_num : (0 : ℝ) < 1)).const_mul K
+    refine hI.mono' hf.aestronglyMeasurable ?_
+    filter_upwards [ae_restrict_mem measurableSet_Ioi] with t ht
+    have ht' : 0 < t := zero_lt_one.trans ht
+    rw [Real.rpow_neg ht'.le, Real.rpow_two, ← div_eq_mul_inv]
+    exact hbound t ht.le
+  apply (Complex.analyticOnNhd_iff_differentiableOn
+    (isOpen_lt Complex.continuous_re continuous_const)).mpr
+  intro r hr
+  have ht : g =O[atTop] (fun t : ℝ ↦ t ^ (-(2 : ℝ))) := by
+    refine IsBigO.of_bound K ?_
+    filter_upwards [Ici_mem_atTop (1 : ℝ)] with t ht
+    have ht' : 0 < t := zero_lt_one.trans_le ht
+    rw [show g t = f t by simpa [g] using indicator_of_mem ht f,
+      Real.norm_of_nonneg (Real.rpow_nonneg ht'.le _),
+      Real.rpow_neg ht'.le, Real.rpow_two, ← div_eq_mul_inv]
+    exact hbound t ht
+  have hz : g =O[𝓝[>] 0] (fun t : ℝ ↦ t ^ (-(r.re - 1))) := by
+    refine IsBigO.of_bound 0 ?_
+    have he : ∀ᶠ t : ℝ in 𝓝[>] (0 : ℝ), t < 1 :=
+      nhdsWithin_le_nhds (Iio_mem_nhds zero_lt_one)
+    filter_upwards [he] with t hlt
+    rw [show g t = 0 by exact indicator_of_notMem (not_le_of_gt hlt) f,
+      norm_zero, zero_mul]
+  exact (mellin_differentiableAt_of_isBigO_rpow
+    (hg.locallyIntegrable.locallyIntegrableOn _) ht hr hz (sub_lt_self _ zero_lt_one)).differentiableWithinAt
+
+/-- The arithmetic primitive divided by its argument, with Dirichlet-series
+coefficient input left arbitrary. -/
+noncomputable def fourSquareMellinProfile (W : ℝ → ℝ) (a : ℕ → ℂ) (t : ℝ) : ℂ :=
+  8 * ∑' n : ℕ, a n *
+    ((W (Real.pi * (n : ℝ) ^ 2 * t) /
+      (Real.pi * (n : ℝ) ^ 2 * t) : ℝ) : ℂ)
+
+theorem measurable_fourSquareMellinProfile {W : ℝ → ℝ} (hW : Measurable W) (a : ℕ → ℂ) :
+    Measurable (fourSquareMellinProfile W a) := by
+  unfold fourSquareMellinProfile
+  apply measurable_const.mul
+  apply Measurable.tsum
+  intro n
+  fun_prop
+
+theorem fourSquareMellinProfile_quadratic_bound {W : ℝ → ℝ} {a : ℕ → ℂ}
+    (hW : ∀ u > 0, |W u| ≤ 3 / (4 * u)) (ha : LSeriesSummable a 4) :
+    ∃ K ≥ (0 : ℝ), ∀ t > 0, ‖fourSquareMellinProfile W a t‖ ≤ K / t ^ 2 := by
+  have hterm (n : ℕ) : ‖LSeries.term a (4 : ℂ) n‖ = ‖a n‖ / (n : ℝ) ^ (4 : ℕ) := by
+    rw [LSeries.norm_term_eq]
+    by_cases hn : n = 0
+    · simp [hn]
+    · rw [ite_eq_right hn, ← Real.rpow_natCast]
+      norm_num
+  have hs : Summable (fun n ↦ ‖a n‖ / (n : ℝ) ^ (4 : ℕ)) :=
+    ha.norm.congr hterm
+  let S : ℝ := ∑' n : ℕ, ‖a n‖ / (n : ℝ) ^ (4 : ℕ)
+  have hS : 0 ≤ S := tsum_nonneg fun _ ↦ by positivity
+  refine ⟨6 / Real.pi ^ 2 * S, by positivity, ?_⟩
+  intro t ht
+  let C : ℝ := 3 / (4 * Real.pi ^ 2 * t ^ 2)
+  let g : ℕ → ℂ := fun n ↦ a n *
+    ((W (Real.pi * (n : ℝ) ^ 2 * t) /
+      (Real.pi * (n : ℝ) ^ 2 * t) : ℝ) : ℂ)
+  have hg (n : ℕ) : ‖g n‖ ≤ C * (‖a n‖ / (n : ℝ) ^ (4 : ℕ)) := by
+    by_cases hn : n = 0
+    · simp [g, hn]
+    · have hp : (0 : ℝ) < n := by exact_mod_cast Nat.pos_of_ne_zero hn
+      let u := Real.pi * (n : ℝ) ^ 2 * t
+      have hu : 0 < u := by dsimp [u]; positivity
+      change ‖a n * ((W u / u : ℝ) : ℂ)‖ ≤ _
+      rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_div, abs_of_pos hu]
+      calc
+        _ ≤ ‖a n‖ * (3 / (4 * u) / u) :=
+          mul_le_mul_of_nonneg_left
+            (div_le_div_of_nonneg_right (hW _ hu) hu.le)
+            (norm_nonneg _)
+        _ = _ := by
+          dsimp [u, C]
+          field_simp
+  have hcs := hs.mul_left C
+  have hgs : Summable (fun n ↦ ‖g n‖) :=
+    hcs.of_nonneg_of_le (fun _ ↦ norm_nonneg _) hg
+  calc
+    ‖fourSquareMellinProfile W a t‖ = 8 * ‖∑' n, g n‖ := by
+      change ‖(8 : ℂ) * ∑' n, g n‖ = _
+      rw [norm_mul]
+      norm_num
+    _ ≤ 8 * (∑' n, ‖g n‖) :=
+      mul_le_mul_of_nonneg_left (norm_tsum_le_tsum_norm hgs) (by norm_num)
+    _ ≤ 8 * (∑' n : ℕ, C * (‖a n‖ / (n : ℝ) ^ (4 : ℕ))) :=
+      mul_le_mul_of_nonneg_left (hgs.tsum_le_tsum hg hcs) (by norm_num)
+    _ = _ := by
+      rw [tsum_mul_left]
+      dsimp [C, S]
+      field_simp
+      ring
+
+/-- The large-argument term cut off at one is an analytic error throughout
+the exterior strip. -/
+theorem analyticOnNhd_mellin_fourSquareMellinProfile_tail {W : ℝ → ℝ} {a : ℕ → ℂ}
+    (hWm : Measurable W) (hW : ∀ u > 0, |W u| ≤ 3 / (4 * u)) (ha : LSeriesSummable a 4) :
+    AnalyticOnNhd ℂ (mellin ((Ici (1 : ℝ)).indicator (fourSquareMellinProfile W a)))
+      {r : ℂ | r.re < 2} := by
+  obtain ⟨K, -, hbound⟩ := fourSquareMellinProfile_quadratic_bound hW ha
+  exact analyticOnNhd_mellin_Ici_one_of_norm_le_div_sq (measurable_fourSquareMellinProfile hWm a)
+    (fun t ht ↦ hbound t (zero_lt_one.trans_le ht))
+
+/-- On real points in its strip, the primitive factor is real. -/
+theorem ofReal_re_fourSquarePrimitiveMellinFactor {x : ℝ} (hx : x < 1) :
+    ((fourSquarePrimitiveMellinFactor (x : ℂ)).re : ℂ) =
+      fourSquarePrimitiveMellinFactor (x : ℂ) := by
+  let y : ℝ := 2 - x
+  have hy : 1 < y := by dsimp [y]; linarith
+  have hζ : riemannZeta (y : ℂ) = ((riemannZeta (y : ℂ)).re : ℂ) := by
+    apply Complex.ext
+    · simp
+    · simp [riemannZeta_im_eq_zero_of_one_lt hy]
+  have harg : 2 - (x : ℂ) = (y : ℂ) := by
+    push_cast [y]
+    rfl
+  have h₄ : (0 : ℝ) ≤ 2 * Real.pi := by positivity
+  have he : fourSquarePrimitiveMellinFactor (x : ℂ) =
+      ((8 * Real.pi ^ (-x) * ((4 : ℝ) ^ (1 - x) - 1) *
+        (2 * Real.pi) ^ (x - 2) * (riemannZeta (y : ℂ)).re *
+          Real.Gamma (x / 2) * Real.Gamma (1 - x / 2) : ℝ) : ℂ) := by
+    rw [fourSquarePrimitiveMellinFactor, harg, hζ]
+    push_cast [Complex.ofReal_cpow Real.pi_pos.le,
+      Complex.ofReal_cpow (by norm_num : (0 : ℝ) ≤ 4), Complex.ofReal_cpow h₄,
+      ← Complex.Gamma_ofReal]
+    rfl
+  simp [he]
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "U𝔽" => PontryaginDual (IdeleClassGroup (𝓞 F) F)
+
+private theorem heckeNormLogDeriv_hasSum {χ : U𝔽} {s : ℂ} (hs : 1 < s.re) :
+    LSeriesHasSum (heckeLogDerivCoefficient (ideleClassNormTwist χ 0)) s
+      (-logDeriv (finiteHeckeL_exists_continuation χ).choose s) := by
+  let L := (finiteHeckeL_exists_continuation χ).choose
+  have hL := (finiteHeckeL_exists_continuation χ).choose_spec
+  have h : HasSum (heckePoissonClockSeed χ s) (-logDeriv L s) := by
+    change HasSum (fun I : {I : Ideal (𝓞 F) // I ≠ ⊥} ↦
+      heckeIdealVonMangoldt (ideleClassNormTwist χ 0) I.val / (I.val.absNorm : ℂ) ^ s)
+      (-logDeriv L s)
+    simpa only [neg_div, neg_neg] using
+      (finiteHeckeL_logDeriv_hasSum_ideals χ L hL.1 hL.2 ⟨s, hs⟩).2.2.neg
+  change HasSum (LSeries.term (heckeLogDerivCoefficient (ideleClassNormTwist χ 0)) s)
+    (-logDeriv L s)
+  exact (h.tsum_fiberwise (fun I : NonzeroHeckeIdeal F ↦ I.val.absNorm)).congr_fun
+    (fun m ↦ (heckePoissonClockSeed_tsum_absNormFiber χ s m).symm)
+
+/-- The nonprime norms of the real Hecke logarithmic-derivative coefficients. -/
+def fourSquareCompositeNormHeckeCoefficient (χ : U𝔽) (n : ℕ) : ℂ :=
+  if n.Prime then 0 else ((heckeLogDerivCoefficient (ideleClassNormTwist χ 0) n).re : ℂ)
+
+private theorem fourSquareCompositeNormHecke_summable (χ : U𝔽) {s : ℂ}
+    (hs : (1 / 2 : ℝ) < s.re) :
+    LSeriesSummable (fourSquareCompositeNormHeckeCoefficient χ) s := by
+  have he : fourSquareCompositeNormHeckeCoefficient χ =
+      fun n ↦ ((compositeNormHeckeCoefficient χ n).re : ℂ) := by
+    funext n
+    by_cases hn : n.Prime <;>
+      simp [fourSquareCompositeNormHeckeCoefficient, compositeNormHeckeCoefficient, hn]
+  rw [he]
+  exact (lseriesHasSum_real_coefficients (compositeNormHecke_summable χ hs)).LSeriesSummable
+
+/-- The composite-norm error is holomorphic throughout the exterior strip. -/
+theorem analyticAt_fourSquareCompositeNormHeckeLSeries (χ : U𝔽) {s : ℂ}
+    (hs : (1 / 2 : ℝ) < s.re) :
+    AnalyticAt ℂ (LSeries (fourSquareCompositeNormHeckeCoefficient χ)) s := by
+  have habs : LSeries.abscissaOfAbsConv (fourSquareCompositeNormHeckeCoefficient χ) ≤
+      ((1 / 2 : ℝ) : EReal) :=
+    LSeries.abscissaOfAbsConv_le_of_forall_lt_LSeriesSummable
+      (fun _ hw ↦ fourSquareCompositeNormHecke_summable χ (by simpa using hw))
+  exact LSeries_analyticOnNhd _ _ (habs.trans_lt (by exact_mod_cast hs))
+
+/-- The real prime-norm Hecke Dirichlet series equals the compensated logarithmic
+ derivative together with the principal pole and the holomorphic composite error. -/
+theorem fourSquarePrimeNormHeckeLSeries_eq (χ : U𝔽) {s : ℂ} (hs : 1 < s.re) :
+    LSeries (fourSquarePrimeNormHeckeCoefficient χ) s =
+      (heckePoissonPoleMultiplicity χ : ℂ) / (s - 1) -
+        logDeriv (compensatedHeckeClockProduct χ) s / 2 -
+        LSeries (fourSquareCompositeNormHeckeCoefficient χ) s := by
+  let a := heckeLogDerivCoefficient (ideleClassNormTwist χ 0)
+  have hA := heckeNormLogDeriv_hasSum (χ := χ) hs
+  have hAc := heckeNormLogDeriv_hasSum (χ := χ) (s := conj s) (by simpa using hs)
+  have hreal := lseriesHasSum_real_coefficients hA.LSeriesSummable
+  have hcomp := (fourSquareCompositeNormHecke_summable χ (by linarith)).LSeriesHasSum (s := s)
+  rw [hA.LSeries_eq, hAc.LSeries_eq, map_neg] at hreal
+  have hsub := hreal.sub hcomp
+  have hterm (n : ℕ) :
+      LSeries.term (fun m ↦ ((a m).re : ℂ)) s n -
+        LSeries.term (fourSquareCompositeNormHeckeCoefficient χ) s n =
+      LSeries.term (fourSquarePrimeNormHeckeCoefficient χ) s n := by
+    rcases eq_or_ne n 0 with rfl | hn
+    · simp [LSeries.term_zero]
+    rw [LSeries.term_of_ne_zero hn, LSeries.term_of_ne_zero hn, LSeries.term_of_ne_zero hn,
+      ← sub_div]
+    by_cases hp : n.Prime <;>
+      simp [a, hp, fourSquarePrimeNormHeckeCoefficient, fourSquareCompositeNormHeckeCoefficient]
+  change HasSum _ _ at hsub
+  have H := hsub.congr_fun (fun n ↦ (hterm n).symm)
+  change LSeriesHasSum _ _ _ at H
+  rw [H.LSeries_eq, logDeriv_compensatedHeckeClockProduct χ s hs]
+  ring
+
+/-- The arithmetic terms regular at the principal parameter of the primitive
+Mellin transform. The divided slope incorporates the principal subtraction. -/
+def fourSquarePrimeMellinCorrection (χ : U𝔽) (r : ℂ) : ℂ :=
+  (heckePoissonPoleMultiplicity χ : ℂ) * dslope fourSquarePrimitiveMellinFactor (1 / 2) r / 2 -
+    fourSquarePrimitiveMellinFactor r * LSeries (fourSquareCompositeNormHeckeCoefficient χ) (2 * r)
+
+/-- The composite error and the principal divided slope are holomorphic on the
+strip used to detect exterior zeros. -/
+theorem analyticAt_fourSquarePrimeMellinCorrection (χ : U𝔽) {r : ℂ}
+    (hr₀ : (1 / 4 : ℝ) < r.re) (hr₁ : r.re < 1)
+    (hM : AnalyticOnNhd ℂ fourSquarePrimitiveMellinFactor {z : ℂ | 0 < z.re ∧ z.re < 1}) :
+    AnalyticAt ℂ (fourSquarePrimeMellinCorrection χ) r := by
+  have hr : r ∈ {z : ℂ | 0 < z.re ∧ z.re < 1} := ⟨by linarith, hr₁⟩
+  have hD := (hM _ hr).dslope (1 / 2)
+  have hs : (1 / 2 : ℝ) < (2 * r).re := by
+    norm_num [Complex.mul_re]
+    linarith
+  have hc := (analyticAt_fourSquareCompositeNormHeckeLSeries χ hs).comp
+    (show AnalyticAt ℂ (fun z : ℂ ↦ 2 * z) r from by fun_prop)
+  exact ((analyticAt_const.mul hD).div analyticAt_const two_ne_zero).sub
+    ((hM _ hr).mul hc)
+
+/-- On the absolute-convergence strip the principal subtraction leaves the
+compensated Hecke logarithmic derivative and regular arithmetic terms. -/
+theorem fourSquarePrimeMellin_compensated_eq (χ : U𝔽) {r : ℂ} (hr : (1 / 2 : ℝ) < r.re) :
+    fourSquarePrimitiveMellinFactor r * LSeries (fourSquarePrimeNormHeckeCoefficient χ) (2 * r) -
+        (heckePoissonPoleMultiplicity χ : ℂ) * fourSquarePrimitiveMellinFactor (1 / 2) / (2 * r - 1) =
+      -(fourSquarePrimitiveMellinFactor r / 2) * logDeriv (compensatedHeckeClockProduct χ) (2 * r) +
+        fourSquarePrimeMellinCorrection χ r := by
+  have hs : 1 < (2 * r).re := by
+    norm_num [Complex.mul_re]
+    linarith
+  have hne : r ≠ (1 / 2 : ℂ) := by
+    intro h
+    rw [h] at hr
+    norm_num [Complex.div_re] at hr
+  have hden : 2 * r - 1 ≠ 0 := by
+    intro h
+    apply hne
+    linear_combination h / 2
+  rw [fourSquarePrimeNormHeckeLSeries_eq χ hs, fourSquarePrimeMellinCorrection,
+    dslope_of_ne _ hne, slope_def_field]
+  field_simp [hne, sub_ne_zero.mpr hne, hden]
+  ring
+
+/-- Multiplication by a regular factor and affine reparametrization give
+an explicit simple principal coefficient for a logarithmic derivative. -/
+theorem analytic_mul_affine_logDeriv_principalPart
+    {H A E : ℂ → ℂ} {b c r : ℂ} (hc : c ≠ 0)
+    (hH : MeromorphicAt H (b + c * r))
+    (hfin : meromorphicOrderAt H (b + c * r) ≠ ⊤)
+    (hA : AnalyticAt ℂ A r) (hE : AnalyticAt ℂ E r) :
+    ∃ G : ℂ → ℂ, AnalyticAt ℂ G r ∧
+      (fun z ↦ A z * logDeriv H (b + c * z) + E z) =ᶠ[𝓝[≠] r]
+        fun z ↦ (A r * ((meromorphicOrderAt H (b + c * r)).untop₀ : ℂ) / c) /
+          (z - r) + G z := by
+  let S : ℂ → ℂ := fun z ↦ b + c * z
+  let m := (meromorphicOrderAt H (S r)).untop₀
+  obtain ⟨P, hP, hp⟩ := logDeriv_eventuallyEq_principalPart_of_order_ne_top hH hfin
+  let G (z : ℂ) := A z * P (S z) + ((m : ℂ) / c) * dslope A r z + E z
+  have hAn : AnalyticAt ℂ S r := by dsimp [S]; fun_prop
+  have hG : AnalyticAt ℂ G r :=
+    ((hA.mul (hP.comp (f := S) hAn)).add (analyticAt_const.mul (hA.dslope r))).add hE
+  refine ⟨G, hG, ?_⟩
+  have hs : Tendsto S (𝓝[≠] r) (𝓝[≠] (S r)) := by
+    refine tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within _ ?_ ?_
+    · exact hAn.continuousAt.tendsto.mono_left nhdsWithin_le_nhds
+    · filter_upwards [self_mem_nhdsWithin] with z hz
+      exact fun he ↦ hz (mul_left_cancel₀ hc (add_left_cancel he))
+  filter_upwards [hs.eventually hp, self_mem_nhdsWithin] with z hz hzr
+  change logDeriv H (S z) = (m : ℂ) / (S z - S r) + P (S z) at hz
+  change A z * logDeriv H (S z) + E z = A r * (m : ℂ) / c / (z - r) + G z
+  rw [hz, show S z - S r = c * (z - r) by dsimp [S]; ring]
+  dsimp only [G]
+  rw [dslope_of_ne _ hzr, slope_def_field]
+  field_simp [hc, sub_ne_zero.mpr hzr]
+  ring
+
+/-- The arithmetic continuation of the pole-centered primitive Laplace transform.
+The Mellin tail is an analytic error evaluated at the shifted parameter. -/
+def fourSquarePrimeLaplaceContinuation (χ : U𝔽) (T : ℂ → ℂ) (z : ℂ) : ℂ :=
+  let r : ℂ := 1 / 4 + z
+  show ℂ from -(fourSquarePrimitiveMellinFactor r / 2) * logDeriv (compensatedHeckeClockProduct χ)
+    (1 / 2 + 2 * z) + (fourSquarePrimeMellinCorrection χ r - T r)
+
+/-- The arithmetic continuation is meromorphic throughout its defining strip. -/
+theorem fourSquarePrimeLaplaceContinuation_meromorphicAt (χ : U𝔽) {T : ℂ → ℂ} {z : ℂ}
+    (hz₀ : 0 < z.re) (hz₁ : z.re < 3 / 4)
+    (hM : AnalyticOnNhd ℂ fourSquarePrimitiveMellinFactor {w : ℂ | 0 < w.re ∧ w.re < 1})
+    (hT : AnalyticAt ℂ T (1 / 4 + z))
+    (hH : MeromorphicAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * z)) :
+    MeromorphicAt (fourSquarePrimeLaplaceContinuation χ T) z := by
+  let S (w : ℂ) := 1 / 4 + w
+  let J (w : ℂ) := 1 / 2 + 2 * w
+  have hs : (S z).re = 1 / 4 + z.re := by simp [S, Complex.add_re]
+  have hr₀ : (1 / 4 : ℝ) < (S z).re := by linarith
+  have hr₁ : (S z).re < 1 := by linarith
+  have hS : AnalyticAt ℂ S z := by dsimp [S]; fun_prop
+  have hJ : AnalyticAt ℂ J z := by dsimp [J]; fun_prop
+  have hA := (((hM _ ⟨by linarith, hr₁⟩).comp hS).div analyticAt_const two_ne_zero).neg
+  have hE := ((analyticAt_fourSquarePrimeMellinCorrection χ hr₀ hr₁ hM).comp hS).sub (hT.comp hS)
+  exact (hA.meromorphicAt.mul (hH.logDeriv.comp_analyticAt (g := J) hJ)).add hE.meromorphicAt
+
+/-- On absolute convergence, the continuation equals the prime Mellin series
+with the leading pole and the large-parameter Mellin tail subtracted. -/
+theorem fourSquarePrimeLaplaceContinuation_eq (χ : U𝔽) (T : ℂ → ℂ) {z : ℂ}
+    (hz : 1 / 4 < z.re) : let r := 1 / 4 + z
+    fourSquarePrimeLaplaceContinuation χ T z =
+      fourSquarePrimitiveMellinFactor r * LSeries (fourSquarePrimeNormHeckeCoefficient χ) (2 * r) -
+        (heckePoissonPoleMultiplicity χ : ℂ) * fourSquarePrimitiveMellinFactor (1 / 2) / (2 * r - 1) -
+        T r := by
+  intro r
+  have hr : 1 / 2 < r.re := by
+    have H : r.re = 1 / 4 + z.re := by simp [r, Complex.add_re]
+    linarith
+  rw [fourSquarePrimeMellin_compensated_eq χ hr, fourSquarePrimeLaplaceContinuation,
+    show 1 / 2 + 2 * z = 2 * r by dsimp [r]; ring]
+  change _ + (_ - T r) = _
+  ring
+
+/-- The local residue records the zero order of the compensated clock product. -/
+def fourSquarePrimeLaplaceResidue (χ : U𝔽) (z : ℂ) : ℂ :=
+  -(fourSquarePrimitiveMellinFactor (1 / 4 + z) / 2) *
+    ((meromorphicOrderAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * z)).untop₀ : ℂ) / 2
+
+/-- The explicit local pole of the primitive prime continuation, with the
+analytic tail included in the regular term. -/
+theorem fourSquarePrimeLaplaceContinuation_principalPart (χ : U𝔽) {T : ℂ → ℂ} {z : ℂ}
+    (hz₀ : 0 < z.re) (hz₁ : z.re < 3 / 4)
+    (hM : AnalyticOnNhd ℂ fourSquarePrimitiveMellinFactor {w : ℂ | 0 < w.re ∧ w.re < 1})
+    (hT : AnalyticAt ℂ T (1 / 4 + z))
+    (hH : MeromorphicAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * z))
+    (hfin : meromorphicOrderAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * z) ≠ ⊤) :
+    ∃ G : ℂ → ℂ, AnalyticAt ℂ G z ∧
+      fourSquarePrimeLaplaceContinuation χ T =ᶠ[𝓝[≠] z]
+        fun w ↦ fourSquarePrimeLaplaceResidue χ z / (w - z) + G w := by
+  let S (w : ℂ) := 1 / 4 + w
+  let A (w : ℂ) := -(fourSquarePrimitiveMellinFactor (S w) / 2)
+  let E (w : ℂ) := fourSquarePrimeMellinCorrection χ (S w) - T (S w)
+  have hs : (S z).re = 1 / 4 + z.re := by simp [S, Complex.add_re]
+  have hr₀ : (1 / 4 : ℝ) < (S z).re := by linarith
+  have hr₁ : (S z).re < 1 := by linarith
+  have hS : AnalyticAt ℂ S z := by dsimp [S]; fun_prop
+  have hA : AnalyticAt ℂ A z :=
+    (((hM _ ⟨by linarith, hr₁⟩).comp hS).div analyticAt_const two_ne_zero).neg
+  have hE : AnalyticAt ℂ E z :=
+    ((analyticAt_fourSquarePrimeMellinCorrection χ hr₀ hr₁ hM).comp hS).sub (hT.comp hS)
+  exact analytic_mul_affine_logDeriv_principalPart two_ne_zero hH hfin hA hE
+
+/-- Every positive zero order remains a nonzero pole of the prime continuation. -/
+theorem fourSquarePrimeLaplaceResidue_ne_zero (χ : U𝔽) {z : ℂ}
+    (hz₀ : 0 < z.re) (hz₁ : z.re < 3 / 4)
+    (hfin : meromorphicOrderAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * z) ≠ ⊤)
+    (hm : 0 < meromorphicOrderAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * z)) :
+    fourSquarePrimeLaplaceResidue χ z ≠ 0 := by
+  have hs : (1 / 4 + z : ℂ).re = 1 / 4 + z.re := by simp [Complex.add_re]
+  have hM := fourSquarePrimitiveMellinFactor_ne_zero (r := 1 / 4 + z) (by linarith) (by linarith)
+  let n := meromorphicOrderAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * z)
+  have hn : 0 < n.untop₀ := by
+    change n ≠ ⊤ at hfin
+    change 0 < n at hm
+    rwa [← WithTop.coe_untop₀_of_ne_top hfin, WithTop.coe_pos] at hm
+  have hn' : (n.untop₀ : ℂ) ≠ 0 := by exact_mod_cast hn.ne'
+  exact div_ne_zero (mul_ne_zero (neg_ne_zero.mpr (div_ne_zero hM two_ne_zero)) hn') two_ne_zero
+
+/-- At a real parameter the only possible pole has strictly negative residue. -/
+theorem fourSquarePrimeLaplaceResidue_zero_or_re_neg (χ : U𝔽) {p : ℝ}
+    (hp₀ : 0 < p) (hp₁ : p < 3 / 4)
+    (hfin : meromorphicOrderAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * (p : ℂ)) ≠ ⊤)
+    (hm : 0 ≤ meromorphicOrderAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * (p : ℂ))) :
+    fourSquarePrimeLaplaceResidue χ (p : ℂ) = 0 ∨
+      (fourSquarePrimeLaplaceResidue χ (p : ℂ)).re < 0 := by
+  let n := meromorphicOrderAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * (p : ℂ))
+  by_cases hn : n = 0
+  · exact Or.inl (by simp [fourSquarePrimeLaplaceResidue, ← hn, n])
+  have hnpos : 0 < n.untop₀ := by
+    change n ≠ ⊤ at hfin
+    change 0 ≤ n at hm
+    have H := lt_of_le_of_ne hm (Ne.symm hn)
+    rwa [← WithTop.coe_untop₀_of_ne_top hfin, WithTop.coe_pos] at H
+  have hnr : 0 < (n.untop₀ : ℝ) := by exact_mod_cast hnpos
+  have hM := fourSquarePrimitiveMellinFactor_re_pos (x := 1 / 4 + p) (by linarith) (by linarith)
+  rw [Complex.ofReal_add, Complex.ofReal_div, Complex.ofReal_one, Complex.ofReal_ofNat] at hM
+  right
+  change ((-(fourSquarePrimitiveMellinFactor (1 / 4 + (p : ℂ)) / 2) *
+    (n.untop₀ : ℂ)) / 2).re < 0
+  simp only [Complex.div_ofNat_re, Complex.mul_re, Complex.neg_re, Complex.intCast_re,
+    Complex.intCast_im, mul_zero, sub_zero]
+  exact div_neg_of_neg_of_pos (mul_neg_of_neg_of_pos (by linarith) hnr) (by norm_num)
+
+/-- A nonzero simple principal coefficient gives meromorphic order `-1`. -/
+theorem meromorphicOrderAt_eq_neg_one_of_principalPart
+    {C G : ℂ → ℂ} {z a : ℂ} (hC : MeromorphicAt C z) (hG : AnalyticAt ℂ G z) (ha : a ≠ 0)
+    (h : C =ᶠ[𝓝[≠] z] fun w ↦ a / (w - z) + G w) :
+    meromorphicOrderAt C z = -1 := by
+  let J (w : ℂ) := a + (w - z) * G w
+  apply (meromorphicOrderAt_eq_int_iff hC).mpr
+  refine ⟨J, analyticAt_const.add ((analyticAt_id.sub analyticAt_const).mul hG), ?_, ?_⟩
+  · simpa [J] using ha
+  filter_upwards [h, self_mem_nhdsWithin] with w hw hwz
+  change C w = (w - z) ^ (-1 : ℤ) * J w
+  rw [hw, zpow_neg_one]
+  dsimp only [J]
+  field_simp [sub_ne_zero.mpr hwz]
+
+private theorem measurable_fourSquareVolumePrimitive : Measurable fourSquareVolumePrimitive := by
+  unfold fourSquareVolumePrimitive
+  fun_prop
+
+/-- The arithmetic primitive with the principal square-root term removed. -/
+noncomputable def fourSquareCompensatedPrimePrimitive (χ : U𝔽) (t : ℝ) : ℝ :=
+  t * (fourSquareMellinProfile fourSquareVolumePrimitive
+    (fourSquarePrimeNormHeckeCoefficient χ) t).re -
+  (heckePoissonPoleMultiplicity χ : ℝ) * (fourSquarePrimitiveMellinFactor (1 / 2)).re / 2 *
+    Real.sqrt t
+
+theorem measurable_fourSquareCompensatedPrimePrimitive (χ : U𝔽) :
+    Measurable (fourSquareCompensatedPrimePrimitive χ) := by
+  unfold fourSquareCompensatedPrimePrimitive
+  exact (measurable_id.mul (Complex.continuous_re.measurable.comp
+    (measurable_fourSquareMellinProfile measurable_fourSquareVolumePrimitive _))).sub
+      (measurable_const.mul Real.continuous_sqrt.measurable)
+
+private theorem ofReal_re_fourSquareMellinProfile_prime (χ : U𝔽) (t : ℝ) :
+    ((fourSquareMellinProfile fourSquareVolumePrimitive
+      (fourSquarePrimeNormHeckeCoefficient χ) t).re : ℂ) =
+    fourSquareMellinProfile fourSquareVolumePrimitive
+      (fourSquarePrimeNormHeckeCoefficient χ) t := by
+  let a := fourSquarePrimeNormHeckeCoefficient χ
+  have ha (n : ℕ) : ((a n).re : ℂ) = a n := by
+    dsimp [a, fourSquarePrimeNormHeckeCoefficient]
+    split <;> simp
+  let g (n : ℕ) := (a n).re * (fourSquareVolumePrimitive (Real.pi * (n : ℝ) ^ 2 * t) /
+    (Real.pi * (n : ℝ) ^ 2 * t))
+  have hg : fourSquareMellinProfile fourSquareVolumePrimitive a t =
+      ((8 * ∑' n : ℕ, g n : ℝ) : ℂ) := by
+    rw [Complex.ofReal_mul, Complex.ofReal_tsum, Complex.ofReal_ofNat]
+    unfold fourSquareMellinProfile
+    congr 1
+    exact tsum_congr fun n ↦ by rw [show g n = (a n).re *
+      (fourSquareVolumePrimitive (Real.pi * (n : ℝ) ^ 2 * t) /
+      (Real.pi * (n : ℝ) ^ 2 * t)) by rfl, Complex.ofReal_mul, ha]
+  change ((fourSquareMellinProfile fourSquareVolumePrimitive a t).re : ℂ) = _
+  rw [hg, Complex.ofReal_re]
+
+/-- The compensating large-argument term is analytic on the full
+four-square primitive strip and across its right boundary. -/
+theorem analyticOnNhd_mellin_fourSquarePrimeNormHeckeProfile_tail (χ : U𝔽) :
+    AnalyticOnNhd ℂ (mellin ((Ici (1 : ℝ)).indicator (fourSquareMellinProfile fourSquareVolumePrimitive
+      (fourSquarePrimeNormHeckeCoefficient χ)))) {r : ℂ | r.re < 2} :=
+  analyticOnNhd_mellin_fourSquareMellinProfile_tail measurable_fourSquareVolumePrimitive
+    (fun _ ↦ abs_fourSquareVolumePrimitive_le_three_div)
+    (fourSquarePrimeNormHeckeCoefficient_summable χ (by norm_num))
+
+/-- On the absolute-convergence strip, the compact compensated primitive
+has the centered arithmetic Mellin transform less the analytic tail. -/
+theorem hasMellin_fourSquareCompensatedPrimePrimitive (χ : U𝔽) {r : ℂ}
+    (hr₁ : 1 / 2 < r.re) (hr₂ : r.re < 1) :
+    HasMellin ((Ioo (0 : ℝ) 1).indicator
+      (fun t ↦ ((fourSquareCompensatedPrimePrimitive χ t / t : ℝ) : ℂ))) r
+      (fourSquarePrimitiveMellinFactor r *
+        LSeries (fourSquarePrimeNormHeckeCoefficient χ) (2 * r) -
+        (heckePoissonPoleMultiplicity χ : ℂ) * fourSquarePrimitiveMellinFactor (1 / 2) /
+          (2 * r - 1) -
+        mellin ((Ici (1 : ℝ)).indicator (fourSquareMellinProfile fourSquareVolumePrimitive
+          (fourSquarePrimeNormHeckeCoefficient χ))) r) := by
+  let f := fourSquareMellinProfile fourSquareVolumePrimitive
+    (fourSquarePrimeNormHeckeCoefficient χ)
+  let c : ℝ := (heckePoissonPoleMultiplicity χ : ℝ) * (fourSquarePrimitiveMellinFactor (1 / 2)).re / 2
+  have hf : HasMellin f r (fourSquarePrimitiveMellinFactor r *
+      LSeries (fourSquarePrimeNormHeckeCoefficient χ) (2 * r)) :=
+    hasMellin_fourSquarePrimeNormHeckeProfile_direct χ hr₁ hr₂
+  have h := hasMellin_Ioo_one_compensated_of_hasMellin hf hr₁ (c : ℂ)
+  have he : (Ioo (0 : ℝ) 1).indicator
+      (fun t ↦ ((fourSquareCompensatedPrimePrimitive χ t / t : ℝ) : ℂ)) =
+      (Ioo (0 : ℝ) 1).indicator (fun t ↦ f t - (c : ℂ) * ((Real.sqrt t / t : ℝ) : ℂ)) := by
+    apply Set.indicator_congr
+    intro t ht
+    change (((t * (f t).re - c * Real.sqrt t) / t : ℝ) : ℂ) = _
+    rw [sub_div, mul_div_cancel_left₀ _ ht.1.ne', mul_div_assoc, Complex.ofReal_sub,
+      Complex.ofReal_mul, ofReal_re_fourSquareMellinProfile_prime]
+  rw [he]
+  have hm : ((fourSquarePrimitiveMellinFactor (1 / 2)).re : ℂ) =
+      fourSquarePrimitiveMellinFactor (1 / 2) := by
+    simpa only [Complex.ofReal_div, Complex.ofReal_one, Complex.ofReal_ofNat] using
+      ofReal_re_fourSquarePrimitiveMellinFactor (x := 1 / 2) (by norm_num)
+  have hc : (c : ℂ) / (r - 1 / 2) =
+      (heckePoissonPoleMultiplicity χ : ℂ) * fourSquarePrimitiveMellinFactor (1 / 2) /
+        (2 * r - 1) := by
+    dsimp [c]
+    push_cast
+    rw [hm, div_div, mul_sub]
+    ring_nf
+  rw [← hc]
+  exact h
+
+/-- The compensated primitive in the logarithmic variable, with the
+critical quarter shifted to zero. -/
+noncomputable def fourSquarePrimeLaplaceObservable (χ : U𝔽) (v : ℝ) : ℝ :=
+  Real.exp (3 * v / 4) * fourSquareCompensatedPrimePrimitive χ (Real.exp (-v))
+
+theorem measurable_fourSquarePrimeLaplaceObservable (χ : U𝔽) :
+    Measurable (fourSquarePrimeLaplaceObservable χ) := by
+  unfold fourSquarePrimeLaplaceObservable
+  exact (by fun_prop : Measurable (fun v : ℝ ↦ Real.exp (3 * v / 4))).mul
+    ((measurable_fourSquareCompensatedPrimePrimitive χ).comp (by fun_prop))
+
+/-- The arithmetic negative-part condition transfers at every real shift. -/
+theorem integrableOn_fourSquarePrimeLaplaceObservable_negative_part_iff (χ : U𝔽) (x : ℝ) :
+    IntegrableOn (fun v : ℝ ↦ Real.exp (-x * v) *
+      max (-fourSquarePrimeLaplaceObservable χ v) 0) (Ioi 0) ↔
+    IntegrableOn (fun t : ℝ ↦ t ^ (x + 1 / 4 - 2) *
+      max (-fourSquareCompensatedPrimePrimitive χ t) 0) (Ioo 0 1) :=
+  integrableOn_laplace_exp_neg_negative_part_iff (fourSquareCompensatedPrimePrimitive χ) x
+
+theorem integrableOn_fourSquarePrimeLaplaceObservable (χ : U𝔽) {z : ℂ}
+    (h₁ : 1 / 4 < z.re) (h₂ : z.re < 3 / 4) :
+    IntegrableOn (fun v : ℝ ↦ Complex.exp (-z * (v : ℂ)) *
+      (fourSquarePrimeLaplaceObservable χ v : ℂ)) (Ioi 0) := by
+  have hr₁ : (1 / 2 : ℝ) < ((1 / 4 : ℂ) + z).re := by
+    norm_num [Complex.add_re, Complex.div_ofNat_re]
+    linarith
+  have hr₂ : ((1 / 4 : ℂ) + z).re < 1 := by
+    norm_num [Complex.add_re, Complex.div_ofNat_re]
+    linarith
+  exact (mellinConvergent_Ioo_one_iff_laplace_exp_neg _ z).mp
+    (hasMellin_fourSquareCompensatedPrimePrimitive χ hr₁ hr₂).1
+
+/-- The positive part is absolutely integrable throughout the initial
+Laplace half-plane. -/
+theorem integrableOn_fourSquarePrimeLaplaceObservable_positive_part (χ : U𝔽) {x : ℝ}
+    (hx : 1 / 4 < x) :
+    IntegrableOn (fun v : ℝ ↦ Real.exp (-x * v) *
+      max (fourSquarePrimeLaplaceObservable χ v) 0) (Ioi 0) := by
+  let y := min x (1 / 2)
+  have hy₁ : (1 / 4 : ℝ) < y := lt_min hx (by norm_num)
+  have hy₂ : y < 3 / 4 := (min_le_right x _).trans_lt (by norm_num)
+  have hi := integrableOn_fourSquarePrimeLaplaceObservable χ (z := (y : ℂ))
+    (by simpa only [Complex.ofReal_re] using hy₁) (by simpa only [Complex.ofReal_re] using hy₂)
+  have hm : Measurable (fun v : ℝ ↦ Real.exp (-x * v) *
+      max (fourSquarePrimeLaplaceObservable χ v) 0) :=
+    (by fun_prop : Measurable (fun v : ℝ ↦ Real.exp (-x * v))).mul
+      ((measurable_fourSquarePrimeLaplaceObservable χ).max measurable_const)
+  refine hi.norm.mono' hm.aestronglyMeasurable ?_
+  filter_upwards [ae_restrict_mem measurableSet_Ioi] with v hv
+  change 0 < v at hv
+  rw [norm_mul, Real.norm_eq_abs, abs_of_nonneg (Real.exp_nonneg _), Real.norm_eq_abs,
+    abs_of_nonneg (le_max_right _ _), norm_mul, Complex.norm_exp, Complex.norm_real,
+    Real.norm_eq_abs, ← Complex.ofReal_neg, ← Complex.ofReal_mul, Complex.ofReal_re]
+  refine mul_le_mul ?_ ?_ (le_max_right _ _) (Real.exp_nonneg _)
+  · exact Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_right (neg_le_neg (min_le_left x _)) hv.le)
+  · exact max_le (le_abs_self _) (abs_nonneg _)
+
+/-- The integral of the observable agrees with the centered arithmetic
+transform on the initial overlap strip. -/
+theorem integral_fourSquarePrimeLaplaceObservable (χ : U𝔽) {z : ℂ}
+    (h₁ : 1 / 4 < z.re) (h₂ : z.re < 3 / 4) :
+    (∫ v in Ioi (0 : ℝ), Complex.exp (-z * (v : ℂ)) *
+      (fourSquarePrimeLaplaceObservable χ v : ℂ)) =
+    let r := (1 / 4 : ℂ) + z
+    fourSquarePrimitiveMellinFactor r *
+      LSeries (fourSquarePrimeNormHeckeCoefficient χ) (2 * r) -
+      (heckePoissonPoleMultiplicity χ : ℂ) * fourSquarePrimitiveMellinFactor (1 / 2) /
+        (2 * r - 1) -
+      mellin ((Ici (1 : ℝ)).indicator (fourSquareMellinProfile fourSquareVolumePrimitive
+        (fourSquarePrimeNormHeckeCoefficient χ))) r := by
+  have hr₁ : (1 / 2 : ℝ) < ((1 / 4 : ℂ) + z).re := by
+    norm_num [Complex.add_re, Complex.div_ofNat_re]
+    linarith
+  have hr₂ : ((1 / 4 : ℂ) + z).re < 1 := by
+    norm_num [Complex.add_re, Complex.div_ofNat_re]
+    linarith
+  change (∫ v in Ioi (0 : ℝ), Complex.exp (-z * (v : ℂ)) *
+    ((Real.exp (3 * v / 4) * fourSquareCompensatedPrimePrimitive χ (Real.exp (-v)) : ℝ) : ℂ)) = _
+  rw [← mellin_Ioo_one_eq_laplace_exp_neg (fourSquareCompensatedPrimePrimitive χ) z]
+  exact (hasMellin_fourSquareCompensatedPrimePrimitive χ hr₁ hr₂).2
+
+/-- Reconstruction of (12.5.1.4), p. 520. The four-square prime primitive
+has integrable weighted negative part at every strict-right Hecke parameter. -/
+def HasFourSquarePrimeNegativePartBound (χ : U𝔽) : Prop :=
+  ∀ σ > (1 / 2 : ℝ), IntegrableOn (fun t : ℝ ↦ t ^ (σ / 2 - 2) *
+    max (-fourSquareCompensatedPrimePrimitive χ t) 0) (Ioo 0 1)
+
+/-- An eventual one-sided subexponential bound on a real observable gives
+absolute integrability of its negative part at every positive Laplace shift. -/
+private theorem integrableOn_laplace_negative_part_of_eventually_lower_exp
+    {f : ℝ → ℝ} (hm : Measurable f) {b : ℝ}
+    (hb : IntegrableOn (fun v ↦ Real.exp (-b * v) * max (-f v) 0) (Ioi 0))
+    (hf : ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ v in atTop, -K * Real.exp (ε * v) ≤ f v)
+    {x : ℝ} (hx : 0 < x) :
+    IntegrableOn (fun v ↦ Real.exp (-x * v) * max (-f v) 0) (Ioi 0) := by
+  obtain ⟨K, hK, hKbound⟩ := hf (x / 2) (by linarith)
+  obtain ⟨R₀, hR₀⟩ := eventually_atTop.mp hKbound
+  let R := max R₀ 0
+  have hR : 0 ≤ R := le_max_right _ _
+  have hm' : Measurable (fun v ↦ Real.exp (-x * v) * max (-f v) 0) :=
+    (by fun_prop : Measurable (fun v ↦ Real.exp (-x * v))).mul
+      (hm.neg.max measurable_const)
+  have hlo : IntegrableOn (fun v ↦ Real.exp (-x * v) * max (-f v) 0) (Ioc 0 R) := by
+    refine ((hb.mono_set Ioc_subset_Ioi_self).const_mul (Real.exp (max b 0 * R))).mono'
+      hm'.aestronglyMeasurable ?_
+    filter_upwards [ae_restrict_mem measurableSet_Ioc] with v hv
+    have hv₀ : 0 < v := hv.1
+    have hvR : v ≤ R := hv.2
+    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity), ← mul_assoc, ← Real.exp_add]
+    refine mul_le_mul_of_nonneg_right (Real.exp_le_exp.mpr ?_) (le_max_right _ _)
+    have hbr : b * v ≤ max b 0 * R := by
+      exact (mul_le_mul_of_nonneg_right (le_max_left _ _) hv₀.le).trans
+        (mul_le_mul_of_nonneg_left hvR (le_max_right _ _))
+    nlinarith
+  have hhi : IntegrableOn (fun v ↦ Real.exp (-x * v) * max (-f v) 0) (Ioi R) := by
+    refine ((integrableOn_exp_mul_Ioi (a := -(x / 2)) (by linarith) R).const_mul K).mono'
+      hm'.aestronglyMeasurable ?_
+    filter_upwards [ae_restrict_mem measurableSet_Ioi] with v hv
+    have hvR : R < v := hv
+    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+    calc
+      _ ≤ Real.exp (-x * v) * (K * Real.exp (x / 2 * v)) := by
+        apply mul_le_mul_of_nonneg_left _ (Real.exp_nonneg _)
+        exact max_le (by linarith [hR₀ v ((le_max_left _ _).trans hvR.le)]) (by positivity)
+      _ = _ := by
+        rw [mul_left_comm, ← Real.exp_add]
+        congr 2
+        ring
+  simpa only [Ioc_union_Ioi_eq_Ioi hR] using hlo.union hhi
+
+/-- A one-sided critical power bound implies the exterior Mellin
+integrability required of the compensated arithmetic primitive. -/
+theorem hasFourSquarePrimeNegativePartBound_of_eventually_lower
+    (χ : U𝔽) (h : ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ t in 𝓝[>] (0 : ℝ),
+      -K * t ^ (3 / 4 - ε) ≤ fourSquareCompensatedPrimePrimitive χ t) :
+    HasFourSquarePrimeNegativePartBound χ := by
+  let f := fourSquarePrimeLaplaceObservable χ
+  have hm := measurable_fourSquarePrimeLaplaceObservable χ
+  have hi := integrableOn_fourSquarePrimeLaplaceObservable χ (z := 1 / 2)
+    (by norm_num [Complex.div_ofNat_re]) (by norm_num [Complex.div_ofNat_re])
+  have hb : IntegrableOn (fun v ↦ Real.exp (-(1 / 2 : ℝ) * v) * max (-f v) 0) (Ioi 0) := by
+    refine hi.norm.mono' ?_ (Eventually.of_forall fun v ↦ ?_)
+    · exact ((by fun_prop : Measurable (fun v : ℝ ↦ Real.exp (-(1 / 2 : ℝ) * v))).mul
+        (hm.neg.max measurable_const)).aestronglyMeasurable
+    · change ‖Real.exp (-(1 / 2 : ℝ) * v) * max (-f v) 0‖ ≤
+        ‖Complex.exp (-(1 / 2 : ℂ) * (v : ℂ)) * (f v : ℂ)‖
+      rw [norm_mul, Real.norm_eq_abs, abs_of_nonneg (Real.exp_nonneg _), Real.norm_eq_abs,
+        abs_of_nonneg (le_max_right _ _), norm_mul, Complex.norm_exp, Complex.norm_real,
+        Real.norm_eq_abs]
+      have he : (-(1 / 2 : ℂ) * (v : ℂ)).re = -(1 / 2 : ℝ) * v := by
+        simp [Complex.mul_re]
+      rw [he]
+      exact mul_le_mul_of_nonneg_left (max_le (neg_le_abs _) (abs_nonneg _)) (Real.exp_nonneg _)
+  have he : ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ v in atTop, -K * Real.exp (ε * v) ≤ f v := by
+    intro ε hε
+    obtain ⟨K, hK, hK'⟩ := h ε hε
+    refine ⟨K, hK, ?_⟩
+    have ht : Tendsto (fun v : ℝ ↦ Real.exp (-v)) atTop (𝓝[>] (0 : ℝ)) :=
+      tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within _ Real.tendsto_exp_neg_atTop_nhds_zero
+        (Eventually.of_forall fun _ ↦ Real.exp_pos _)
+    filter_upwards [ht.eventually hK'] with v hv
+    have heq : Real.exp (3 * v / 4) * (-K * Real.exp (-v) ^ (3 / 4 - ε)) =
+        -K * Real.exp (ε * v) := by
+      rw [Real.rpow_def_of_pos (Real.exp_pos _), Real.log_exp, mul_left_comm, ← Real.exp_add]
+      congr 2
+      ring
+    rw [← heq]
+    exact mul_le_mul_of_nonneg_left hv (Real.exp_nonneg _)
+  intro σ hσ
+  let x := σ / 2 - 1 / 4
+  have hx : 0 < x := by dsimp [x]; linarith
+  have H := (integrableOn_fourSquarePrimeLaplaceObservable_negative_part_iff χ x).mp
+    (integrableOn_laplace_negative_part_of_eventually_lower_exp hm hb he hx)
+  have hx' : x + 1 / 4 - 2 = σ / 2 - 2 := by dsimp [x]; ring
+  simpa only [hx'] using H
+
+namespace UpperGaussianAbel
+
+private theorem finiteHeckeL_order_nonpos_of_fourSquarePrimeNegativePart
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1) (hbound : HasFourSquarePrimeNegativePartBound χ)
+    {w : ℂ} (hw : (1 / 2 : ℝ) < w.re) :
+    meromorphicOrderAt (finiteHeckeL_exists_continuation χ).choose w ≤ 0 := by
+  obtain ⟨_, _, hle⟩ := compensatedHeckeClockProduct_order_at τ hτ χ hχ w (by linarith)
+  rcases le_or_gt (3 / 2 : ℝ) w.re with hwr | hwr
+  · obtain ⟨ha, hn⟩ := compensatedHeckeClockProduct_analyticAt_of_one_lt χ (by linarith : 1 < w.re)
+    exact hle.trans (ha.meromorphicNFAt.meromorphicOrderAt_eq_zero_iff.mpr hn).le
+  let f := fourSquarePrimeLaplaceObservable χ
+  let T := mellin ((Ici (1 : ℝ)).indicator (fourSquareMellinProfile fourSquareVolumePrimitive
+    (fourSquarePrimeNormHeckeCoefficient χ)))
+  let C := fourSquarePrimeLaplaceContinuation χ T
+  have hM := analyticOnNhd_fourSquarePrimitiveMellinFactor
+  have hT (u : ℂ) (hu : u.re < 3 / 4) : AnalyticAt ℂ T (1 / 4 + u) := by
+    apply analyticOnNhd_mellin_fourSquarePrimeNormHeckeProfile_tail χ
+    change (1 / 4 + u : ℂ).re < 2
+    norm_num [Complex.add_re, Complex.div_ofNat_re]
+    linarith
+  have hH (u : ℂ) : MeromorphicAt (compensatedHeckeClockProduct χ) (1 / 2 + 2 * u) :=
+    compensatedHeckeClockProduct_meromorphicAt χ _
+  have hHpos (u : ℂ) (hu : 0 < u.re) : 0 < (1 / 2 + 2 * u : ℂ).re := by
+    norm_num [Complex.add_re, Complex.div_ofNat_re, Complex.mul_re]
+    linarith
+  have hC : MeromorphicOn C {u | 0 < u.re ∧ u.re < 3 / 4} := fun u hu ↦
+    fourSquarePrimeLaplaceContinuation_meromorphicAt χ hu.1 hu.2 hM (hT u hu.2) (hH u)
+  have hOrig (u : ℂ) (hu₁ : 1 / 4 < u.re) (hu₂ : u.re < 3 / 4) : laplace f u = C u := by
+    exact (integral_fourSquarePrimeLaplaceObservable χ hu₁ hu₂).trans
+      (fourSquarePrimeLaplaceContinuation_eq χ T hu₁).symm
+  have hprincipal (p : ℝ) (hp : 0 < p) (hpd : p < 3 / 4) :
+      ∃ (c : ℂ) (G : ℂ → ℂ), (c = 0 ∨ c.re < 0) ∧ AnalyticAt ℂ G (p : ℂ) ∧
+        C =ᶠ[𝓝[≠] (p : ℂ)] fun u ↦ c / (u - (p : ℂ)) + G u := by
+    have hp₁ : 0 < (p : ℂ).re := by simpa using hp
+    have hp₂ : (p : ℂ).re < 3 / 4 := by simpa using hpd
+    obtain ⟨horder, hfin, _⟩ :=
+      compensatedHeckeClockProduct_order_at τ hτ χ hχ _ (hHpos (p : ℂ) hp₁)
+    obtain ⟨G, hG, hCG⟩ := fourSquarePrimeLaplaceContinuation_principalPart χ hp₁ hp₂
+      hM (hT _ hp₂) (hH _) hfin
+    exact ⟨_, G, fourSquarePrimeLaplaceResidue_zero_or_re_neg χ hp hpd hfin horder, hG, hCG⟩
+  have hneg (x : ℝ) (hx : 0 < x) : IntegrableOn (fun v ↦ Real.exp (-x * v) *
+      max (-f v) 0) (Ioi 0) := by
+    apply (integrableOn_fourSquarePrimeLaplaceObservable_negative_part_iff χ x).mpr
+    have h := hbound (2 * (x + 1 / 4)) (by linarith)
+    rwa [show 2 * (x + 1 / 4) / 2 - 2 = x + 1 / 4 - 2 by ring] at h
+  let z : ℂ := (w - 1 / 2) / 2
+  have hzw : 1 / 2 + 2 * z = w := by dsimp [z]; ring
+  have hzre : z.re = (w.re - 1 / 2) / 2 := by
+    norm_num [z, Complex.div_ofNat_re, Complex.sub_re]
+  have hz₀ : 0 < z.re := by linarith
+  have hz₁ : z.re < 1 / 2 := by linarith
+  have hz₂ : z.re < 3 / 4 := by linarith
+  have hgood := laplace_order_nonneg_of_negativePart_integrable_on_strip f C
+    (a := 1 / 4) (b := 1 / 2) (d := 3 / 4) (by norm_num) (by norm_num) (by norm_num)
+    (measurable_fourSquarePrimeLaplaceObservable χ) hneg
+    (fun _ hx ↦ integrableOn_fourSquarePrimeLaplaceObservable_positive_part χ hx)
+    hOrig hC hprincipal hz₀ hz₁
+  by_contra! hfail
+  obtain ⟨_, hfin, _⟩ :=
+    compensatedHeckeClockProduct_order_at τ hτ χ hχ _ (hHpos z hz₀)
+  obtain ⟨G, hG, hCG⟩ := fourSquarePrimeLaplaceContinuation_principalPart χ hz₀ hz₂
+    hM (hT _ hz₂) (hH _) hfin
+  have hn := fourSquarePrimeLaplaceResidue_ne_zero χ hz₀ hz₂ hfin
+    (by rw [hzw]; exact hfail.trans_le hle)
+  rw [meromorphicOrderAt_eq_neg_one_of_principalPart (hC z ⟨hz₀, hz₂⟩) hG hn hCG] at hgood
+  exact (WithTop.coe_lt_coe.mpr (show (-1 : ℤ) < 0 by decide)).not_ge hgood
+
+end UpperGaussianAbel
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520. The compensated four-square
+prime primitive excludes exterior zeros if its weighted negative part
+is integrable for each normalized character. -/
+theorem traceFormula_exteriorZeros_of_fourSquarePrimeNegativePart
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport (IdeleClassGroup (𝓞 F) F))
+    (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0) {α : ℝ} (hα : 0 < α)
+    (hbound : ∀ χ : U𝔽, (∀ t, χ (τ t) = 1) → HasFourSquarePrimeNegativePartBound χ) :
+    let Z := {z : {χ : U𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.1.val) univ z.2 ∧
+        α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.val.1.val) univ z.val.2 : ℂ) *
+        modulatedFourierMellin (continuousIdeleClassNorm F) univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩
+          (ideleClassTamagawaMeasure F) φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_normalized_right_bound τ hτ φ hφ
+  intro χ hχ w hz
+  by_contra! hw
+  have hle := UpperGaussianAbel.finiteHeckeL_order_nonpos_of_fourSquarePrimeNegativePart
+    τ hτ χ hχ (hbound χ hχ) (by linarith : (1 / 2 : ℝ) < w.re)
+  rw [LogModulusDivisor.finite_order_eq_completed χ w (by linarith)] at hle
+  rw [MeromorphicOn.divisor_apply (continuedCompletedHeckeL_spec χ).1.meromorphicOn (mem_univ w)]
+    at hz
+  exact (not_lt_of_ge (WithTop.untop₀_le_untop₀ (by simp : (0 : WithTop ℤ) ≠ ⊤) hle)) hz
+
+end FourSquarePrimeZeroExclusion
 
 
 section ArithmeticPhaseEdgeCorrection
