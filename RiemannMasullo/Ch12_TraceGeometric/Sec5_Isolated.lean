@@ -32476,6 +32476,117 @@ private theorem hilbertTrace_adjoint_for_symmetrization
   rw [ContinuousLinearMap.adjoint_inner_right]
   exact (inner_conj_symm (𝕜 := ℂ) (T.val (b i)) (b i)).symm
 
+open InnerProductSpace in
+open scoped InnerProductSpace in
+private theorem hilbertTrace_eq_star_of_antiunitary_intertwines
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (J : H ≃ H) (hJ : ∀ x y, ⟪J x, J y⟫_ℂ = star ⟪x, y⟫_ℂ)
+    (T U : nuclearEndomorphisms H)
+    (hIntertwines : ∀ x, U.val (J x) = J (T.val x)) :
+    hilbertTrace U = star (hilbertTrace T) := by
+  classical
+  let b := (exists_hilbertBasis (𝕜 := ℂ) (E := H)).choose_spec.choose
+  let v := fun i ↦ J (b i)
+  have hv : Orthonormal ℂ v := by
+    rw [orthonormal_iff_ite]
+    intro i j
+    change ⟪J (b i), J (b j)⟫_ℂ = if i = j then 1 else 0
+    rw [hJ, orthonormal_iff_ite.mp b.orthonormal]
+    split_ifs <;> simp
+  have hJ0 : J 0 = 0 := by
+    apply (inner_self_eq_zero (𝕜 := ℂ)).mp
+    rw [hJ, inner_zero_right, star_zero]
+  have hOrthogonal : (Submodule.span ℂ (Set.range v))ᗮ = ⊥ := by
+    apply le_antisymm _ bot_le
+    intro x hx
+    have hInner (i : _) : ⟪b i, J.symm x⟫_ℂ = 0 := by
+      have h := (Submodule.mem_orthogonal _ _).mp hx (v i)
+        (Submodule.subset_span (Set.mem_range_self i))
+      change ⟪J (b i), x⟫_ℂ = 0 at h
+      rw [← J.apply_symm_apply x, hJ, star_eq_zero] at h
+      exact h
+    have hzero : J.symm x = 0 := by
+      apply b.repr.injective
+      ext i
+      simp [b.repr_apply_apply, hInner]
+    have hx0 : x = 0 := by simpa [hJ0] using congrArg J hzero
+    simp [hx0]
+  let c := HilbertBasis.mkOfOrthogonalEqBot hv hOrthogonal
+  have hc (i : _) : c i = J (b i) :=
+    congrFun (HilbertBasis.coe_mkOfOrthogonalEqBot hv hOrthogonal) i
+  change (∑' i, ⟪b i, U.val (b i)⟫_ℂ) = star (∑' i, ⟪b i, T.val (b i)⟫_ℂ)
+  rw [tsum_hilbertDiagonal_eq b c U.val U.property, tsum_star]
+  exact tsum_congr fun i ↦ by rw [hc, hIntertwines, hJ]
+
+open InnerProductSpace in
+open scoped InnerProductSpace in
+/-- Paper: (12.5.1.4), p. 520. Reflection cancels the first-order trace term
+of a self-adjoint weight perturbation of a resolvent. The reflection
+intertwines the free resolvent with its adjoint and reverses the weight. -/
+theorem hilbertTrace_reflectionOdd_resolvent_firstVariation_zero
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (G V : H →L[ℂ] H) (hV : V.adjoint = V)
+    (J : H ≃ H) (hJ : ∀ x y, ⟪J x, J y⟫_ℂ = star ⟪x, y⟫_ℂ)
+    (hG : ∀ x, G.adjoint (J x) = J (G x)) (hOdd : ∀ x, V (J x) = -J (V x))
+    (hT : IsNuclearOperator (G * V * G)) :
+    hilbertTrace ⟨G * V * G, hT⟩ = 0 := by
+  let T : nuclearEndomorphisms H := ⟨G * V * G, hT⟩
+  have hAdj := (traceNorm_adjoint_eq T.val T.property).choose
+  let U : nuclearEndomorphisms H := ⟨T.val.adjoint, hAdj⟩
+  have hAction : T.val.adjoint = G.adjoint * V * G.adjoint := by
+    simp only [T, ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp, hV,
+      ContinuousLinearMap.comp_assoc]
+  have hIntertwines (x : H) : (-U).val (J x) = J (T.val x) := by
+    change -(T.val.adjoint (J x)) = J (G (V (G x)))
+    rw [hAction]
+    change -(G.adjoint (V (G.adjoint (J x)))) = J (G (V (G x)))
+    rw [hG, hOdd, map_neg, neg_neg, hG]
+  have h := hilbertTrace_eq_star_of_antiunitary_intertwines J hJ T (-U) hIntertwines
+  have hNeg : hilbertTrace (-U) = -hilbertTrace U := by
+    obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+    rw [← htr, ← htr, map_neg]
+  rw [hNeg, hilbertTrace_adjoint_for_symmetrization T hAdj] at h
+  have hz : (2 : ℂ) * star (hilbertTrace T) = 0 := by linear_combination -h
+  have hs : star (hilbertTrace T) = 0 := (mul_eq_zero.mp hz).resolve_left (by norm_num)
+  simpa [T] using congrArg star hs
+
+open InnerProductSpace in
+open scoped InnerProductSpace in
+/-- The reflected resolvent comparison has only a quadratic weight error
+in trace. The first-order product itself bounds the remainder after a
+second insertion of the weight and one perturbed resolvent. -/
+theorem norm_hilbertTrace_resolvent_sub_free_le_of_reflectionOdd
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (G V R : H →L[ℂ] H) (hV : V.adjoint = V)
+    (J : H ≃ H) (hJ : ∀ x y, ⟪J x, J y⟫_ℂ = star ⟪x, y⟫_ℂ)
+    (hG : ∀ x, G.adjoint (J x) = J (G x)) (hOdd : ∀ x, V (J x) = -J (V x))
+    (hT : IsNuclearOperator (G * V * G)) (hR : R - G = G * V * R) :
+    ∃ hDiff : IsNuclearOperator (R - G),
+      ‖hilbertTrace ⟨R - G, hDiff⟩‖ ≤ ‖V‖ * ‖R‖ * traceNorm ⟨G * V * G, hT⟩ := by
+  let T : nuclearEndomorphisms H := ⟨G * V * G, hT⟩
+  let E : nuclearEndomorphisms H := ⟨T.val * (V * R), mul_mem_nuclearEndomorphisms_right _ T⟩
+  have hEq : R - G = (T + E).val := by
+    change R - G = G * V * G + (G * V * G) * (V * R)
+    calc
+      R - G = G * V * R := hR
+      _ = G * V * G + (G * V) * (R - G) := by rw [mul_sub]; abel
+      _ = _ := by rw [hR]; simp only [mul_assoc]
+  have hNuclear : IsNuclearOperator (T + E).val := (T + E).property
+  have hDiff : IsNuclearOperator (R - G) := hEq ▸ hNuclear
+  let D : nuclearEndomorphisms H := ⟨R - G, hDiff⟩
+  refine ⟨hDiff, ?_⟩
+  have hTraceT : hilbertTrace T = 0 :=
+    hilbertTrace_reflectionOdd_resolvent_firstVariation_zero G V hV J hJ hG hOdd hT
+  have hTrace : hilbertTrace (T + E) = hilbertTrace E := by
+    obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+    simp only [← htr, map_add] at hTraceT ⊢
+    rw [hTraceT, zero_add]
+  change ‖hilbertTrace D‖ ≤ ‖V‖ * ‖R‖ * traceNorm T
+  have hD : D = T + E := Subtype.ext hEq
+  rw [hD, hTrace]
+  exact (norm_hilbertTrace_le E).trans ((traceNorm_mul_right_le (V * R) T).trans
+    (mul_le_mul_of_nonneg_right (norm_mul_le V R) ((norm_nonneg _).trans (norm_hilbertTrace_le T))))
+
 /-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
 Reconstruction: Taking the Hermitian part of the target operator changes
 its real cutoff trace by half the real cutoff commutator trace. -/
