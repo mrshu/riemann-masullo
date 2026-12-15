@@ -11792,6 +11792,108 @@ theorem strongLaplace_resolvent_identity
     _ = -y + strongLaplace U hcont B hbound c hc x := sub_eq_iff_eq_add.mp hFTC
     _ = strongLaplace U hcont B hbound c hc x - y := (sub_eq_neg_add _ _).symm
 
+set_option maxHeartbeats 1800000 in
+/-- The forward and backward Laplace transforms of a group satisfy the mixed
+resolvent identity on their common half-plane. -/
+theorem strongLaplace_backward_add_forward
+    (U : ℝ → H →L[ℂ] H) (hU₀ : U 0 = ContinuousLinearMap.id ℂ H)
+    (hcont : ∀ x, Continuous (fun t ↦ U t x))
+    (hgroup : ∀ s t, U (s + t) = (U s).comp (U t))
+    (B : ℝ) (hplus : ∀ t ≥ 0, ‖U t‖ ≤ Real.exp (B * t))
+    (hminus : ∀ t ≥ 0, ‖U (-t)‖ ≤ Real.exp (B * t))
+    (c d : ℂ) (hc : B < c.re) (hd : B < d.re) :
+    let RBack := strongLaplace (fun t ↦ U (-t))
+      (fun x ↦ (hcont x).comp continuous_neg) B hminus c hc
+    let RForward := strongLaplace U hcont B hplus d hd
+    RBack + RForward = (c + d) • (RBack.comp RForward) := by
+  intro RBack RForward
+  ext x
+  let N (t : ℝ) := U (-t)
+  have hN (v : H) : Continuous (fun t ↦ N t v) := (hcont v).comp continuous_neg
+  let y := RForward x
+  let F := orbitLaplaceIntegrand N (-d) x
+  let G := orbitLaplaceIntegrand N c y
+  let g (t : ℝ) := Complex.exp (-((c + d) * (t : ℂ))) • (y + ∫ s in 0..t, F s)
+  have hshift (t : ℝ) (ht : 0 ≤ t) :
+      U (-t) y = Complex.exp (-(d * (t : ℂ))) • (y + ∫ s in 0..t, F s) := by
+    have h := strongLaplace_sub_timeShift U hcont B hplus (fun s _ r _ ↦ hgroup s r) d hd x ht
+    change y - Complex.exp (-(d * (t : ℂ))) • U t y = _ at h
+    have hCancel : U (-t) (U t y) = y := by
+      change ((U (-t)).comp (U t)) y = y
+      rw [← hgroup, neg_add_cancel, hU₀, ContinuousLinearMap.id_apply]
+    have hh := congrArg (fun v : H ↦ U (-t) v) h
+    change U (-t) (y - Complex.exp (-(d * (t : ℂ))) • U t y) = _ at hh
+    rw [map_sub, map_smul, hCancel] at hh
+    have hFin : U (-t) (∫ s in 0..t, orbitLaplaceIntegrand U d x s) =
+        Complex.exp (-(d * (t : ℂ))) • ∫ s in 0..t, F s := by
+      have hscale (s : ℝ) :
+          U (-t) (orbitLaplaceIntegrand U d x s) =
+            Complex.exp (-(d * (t : ℂ))) • F (t - s) := by
+        have hEval : U (-t) (U s x) = U (-t + s) x :=
+          (DFunLike.congr_fun (hgroup (-t) s) x).symm
+        rw [orbitLaplaceIntegrand, map_smul, hEval]
+        change Complex.exp (-(d * (s : ℂ))) • U (-t + s) x =
+          Complex.exp (-(d * (t : ℂ))) • (Complex.exp (-(-d * ((t - s : ℝ) : ℂ))) • U (-(t - s)) x)
+        rw [show -t + s = -(t - s) by ring, smul_smul, ← Complex.exp_add]
+        congr 2
+        push_cast
+        ring
+      rw [← (U (-t)).intervalIntegral_comp_comm
+          ((continuous_orbitLaplaceIntegrand U hcont d x).intervalIntegrable 0 t)]
+      simp_rw [hscale]
+      rw [intervalIntegral.integral_smul, intervalIntegral.integral_comp_sub_left, sub_self, sub_zero]
+    rw [hFin, sub_eq_iff_eq_add] at hh
+    rw [hh, smul_add, add_comm]
+  have hg (t : ℝ) (ht : 0 ≤ t) : G t = g t := by
+    change Complex.exp (-(c * (t : ℂ))) • U (-t) y = _
+    rw [hshift t ht, smul_smul, ← Complex.exp_add]
+    congr 2
+    ring
+  have hscale (t : ℝ) : Complex.exp (-((c + d) * (t : ℂ))) • F t =
+      orbitLaplaceIntegrand N c x t := by
+    simp only [F, orbitLaplaceIntegrand, smul_smul, ← Complex.exp_add]
+    congr 2
+    ring
+  have hF := continuous_orbitLaplaceIntegrand N hN (-d) x
+  have hdiff (t : ℝ) (ht : t ∈ Ioi (0 : ℝ)) :
+      HasDerivAt G (orbitLaplaceIntegrand N c x t - (c + d) • G t) t := by
+    have hcoef : HasDerivAt (fun s : ℝ ↦ Complex.exp (-((c + d) * (s : ℂ))))
+        (Complex.exp (-((c + d) * (t : ℂ))) * (-(c + d))) t := by
+      simpa only [Complex.ofRealCLM_apply, Complex.ofReal_one, mul_one, neg_mul] using
+        (Complex.ofRealCLM.hasDerivAt (x := t).const_mul (-(c + d))).cexp
+    have hprim : HasDerivAt (fun r ↦ ∫ s in 0..r, F s) (F t) t :=
+      intervalIntegral.integral_hasDerivAt_right (hF.intervalIntegrable _ _)
+        hF.aestronglyMeasurable.stronglyMeasurableAtFilter hF.continuousAt
+    have hlocal : HasDerivAt g
+        (Complex.exp (-((c + d) * (t : ℂ))) • F t - (c + d) • g t) t := by
+      convert hcoef.smul ((hasDerivAt_const t y).add hprim) using 1
+      change Complex.exp (-((c + d) * (t : ℂ))) • F t -
+          (c + d) • (Complex.exp (-((c + d) * (t : ℂ))) • (y + ∫ s in 0..t, F s)) =
+        Complex.exp (-((c + d) * (t : ℂ))) • (0 + F t) +
+          (Complex.exp (-((c + d) * (t : ℂ))) * (-(c + d))) • (y + ∫ s in 0..t, F s)
+      rw [zero_add, smul_smul (c + d), sub_eq_add_neg, mul_neg, neg_smul,
+        mul_comm (c + d) (Complex.exp (-((c + d) * (t : ℂ))))]
+    have hEq : G =ᶠ[𝓝 t] g := by
+      filter_upwards [Ioi_mem_nhds (mem_Ioi.mp ht)] with r hr
+      exact hg r (mem_Ioi.mp hr).le
+    rw [hscale t, ← hg t (mem_Ioi.mp ht).le] at hlocal
+    exact hlocal.congr_of_eventuallyEq hEq
+  have hGint : IntegrableOn G (Ioi 0) :=
+    integrableOn_orbitLaplaceIntegrand N hN B hminus hc y
+  have hFcint := integrableOn_orbitLaplaceIntegrand N hN B hminus hc x
+  have hGsmul : IntegrableOn (fun t ↦ (c + d) • G t) (Ioi 0) := hGint.smul (c + d)
+  have hdiffInt : IntegrableOn (fun t ↦ orbitLaplaceIntegrand N c x t - (c + d) • G t) (Ioi 0) :=
+    hFcint.sub hGsmul
+  have hGcont : Continuous G := continuous_orbitLaplaceIntegrand N hN c y
+  have hFTC := integral_Ioi_of_hasDerivAt_of_tendsto hGcont.continuousWithinAt hdiff hdiffInt
+    (tendsto_zero_of_hasDerivAt_of_integrableOn_Ioi hdiff hdiffInt hGint)
+  rw [integral_sub hFcint hGsmul, integral_smul] at hFTC
+  change RBack x - (c + d) • RBack y = 0 - G 0 at hFTC
+  have hG₀ : G 0 = y := by simp [G, N, orbitLaplaceIntegrand, hU₀]
+  rw [hG₀, zero_sub] at hFTC
+  change RBack x + y = (c + d) • RBack y
+  exact eq_of_sub_eq_zero (by rw [add_sub_right_comm, hFTC, neg_add_cancel])
+
 end OrbitLaplace
 
 section FourierLaplaceInversion
@@ -34198,6 +34300,221 @@ theorem strongLaplace_adjoint_sub_backward_of_group_slope
 
 end StrongGroupLaplaceBalance
 
+section HermitianLaplaceTrace
+
+open Filter MeasureTheory Set
+open scoped InnerProductSpace Topology
+
+/-- The normalized real Laplace integral recovers the orbit at zero. -/
+theorem tendsto_realLaplace_mass_atTop
+    {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [CompleteSpace E]
+    (f : ℝ → E) (hf : StronglyMeasurable f) (z : E)
+    (hz : Tendsto f (𝓝[>] (0 : ℝ)) (𝓝 z))
+    {a C : ℝ} (hC : 0 ≤ C) (hBound : ∀ t > 0, ‖f t‖ ≤ C * Real.exp (a * t)) :
+    Tendsto (fun w : ℝ ↦ w • ∫ t in Ioi (0 : ℝ), Real.exp (-(w * t)) • f t) atTop (𝓝 z) := by
+  let g (w y : ℝ) := Real.exp (-y) • f (w⁻¹ * y)
+  have hDom : IntegrableOn (fun y : ℝ ↦ C * Real.exp (-(1 / 2) * y)) (Ioi 0) :=
+    (integrableOn_exp_mul_Ioi (by norm_num : (-(1 / 2) : ℝ) < 0) 0).const_mul C
+  have hg : Tendsto (fun w ↦ ∫ y in Ioi (0 : ℝ), g w y) atTop
+      (𝓝 (∫ y in Ioi (0 : ℝ), Real.exp (-y) • z)) := by
+    apply tendsto_integral_filter_of_dominated_convergence
+      (fun y ↦ C * Real.exp (-(1 / 2) * y))
+    · exact Eventually.of_forall fun w ↦ (Real.continuous_exp.comp continuous_neg).stronglyMeasurable.smul
+        (hf.comp_measurable (measurable_const.mul measurable_id)) |>.aestronglyMeasurable
+    · filter_upwards [eventually_gt_atTop (max 1 (2 * a))] with w hw
+      filter_upwards [self_mem_ae_restrict measurableSet_Ioi] with y hy
+      have hw₀ : 0 < w := lt_trans (zero_lt_one.trans_le (le_max_left _ _)) hw
+      have hy₀ : 0 < y := hy
+      have harg : 0 < w⁻¹ * y := mul_pos (inv_pos.mpr hw₀) hy₀
+      have hRate : a * (w⁻¹ * y) ≤ (1 / 2) * y := by
+        have hwa : 2 * a ≤ w := (le_max_right _ _).trans hw.le
+        calc
+          a * (w⁻¹ * y) = (a / w) * y := by rw [div_eq_mul_inv, mul_assoc]
+          _ ≤ _ := mul_le_mul_of_nonneg_right ((div_le_iff₀ hw₀).mpr (by linarith)) hy₀.le
+      change ‖Real.exp (-y) • f (w⁻¹ * y)‖ ≤ _
+      rw [norm_smul, Real.norm_of_nonneg (Real.exp_nonneg _)]
+      calc
+        _ ≤ Real.exp (-y) * (C * Real.exp (a * (w⁻¹ * y))) :=
+          mul_le_mul_of_nonneg_left (hBound _ harg) (Real.exp_nonneg _)
+        _ = C * Real.exp (-y + a * (w⁻¹ * y)) := by rw [Real.exp_add]; ring
+        _ ≤ _ := mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (by linarith)) hC
+    · exact hDom
+    · filter_upwards [self_mem_ae_restrict measurableSet_Ioi] with y hy
+      have hy₀ : 0 < y := hy
+      have harg : Tendsto (fun w : ℝ ↦ w⁻¹ * y) atTop (𝓝[>] 0) := by
+        refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
+        · simpa only [zero_mul] using tendsto_inv_atTop_zero.mul_const y
+        · filter_upwards [eventually_gt_atTop (0 : ℝ)] with w hw
+          exact mul_pos (inv_pos.mpr hw) hy₀
+      exact (hz.comp harg).const_smul (Real.exp (-y))
+  have hMass : (∫ y in Ioi (0 : ℝ), Real.exp (-y)) = 1 := by
+    simpa using integral_exp_mul_Ioi (by norm_num : (-1 : ℝ) < 0) 0
+  rw [integral_smul_const, hMass, one_smul] at hg
+  refine hg.congr' ?_
+  filter_upwards [eventually_gt_atTop (0 : ℝ)] with w hw
+  have hscale := integral_comp_mul_left_Ioi' (g w) 0 hw
+  rw [mul_zero] at hscale
+  rw [← hscale]
+  congr 1
+  apply setIntegral_congr_fun measurableSet_Ioi
+  intro t _
+  dsimp only [g]
+  rw [← mul_assoc, inv_mul_cancel₀ hw.ne', one_mul]
+
+/-- The mixed resolvent identity and the bounded weight balance identify
+    the Hermitian part of the forward resolvent exactly. -/
+theorem realPart_resolvent_eq_of_backward_balance
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (R S V : H →L[ℂ] H) (c : ℝ)
+    (hCross : R + S = (2 * (c : ℂ)) • (S * R))
+    (hAdj : R.adjoint - S = (2 : ℂ) • (R.adjoint * V * S)) :
+    R + R.adjoint = (2 : ℂ) • (R.adjoint * ((c : ℂ) • 1 - V) * R) := by
+  let A := R.adjoint
+  let X := (2 * (c : ℂ)) • R - 1
+  let Y := (2 : ℂ) • (A * V * R)
+  let Z := (2 * (c : ℂ)) • (A * R)
+  have hSX : S * X = R := by
+    change S * ((2 * (c : ℂ)) • R - 1) = R
+    rw [mul_sub, mul_smul_comm, mul_one, ← hCross]
+    abel
+  have hRep : A = S + (2 : ℂ) • (A * V * S) := by
+    calc
+      A = S + (A - S) := by abel
+      _ = _ := by rw [hAdj]
+  have hAX : A * X = R + Y := by
+    calc
+      A * X = (S + (2 : ℂ) • (A * V * S)) * X := congrArg (· * X) hRep
+      _ = _ := by
+        rw [add_mul, smul_mul_assoc, mul_assoc (A * V) S X, hSX]
+  have hZ : Z - A = R + Y := by
+    calc
+      _ = A * X := by simp only [Z, X, mul_sub, mul_smul_comm, mul_one]
+      _ = _ := hAX
+  calc
+    R + R.adjoint = (Z - A) + A - Y := by rw [hZ]; abel
+    _ = Z - Y := by abel
+    _ = _ := by
+      simp only [Z, Y, A, mul_sub, sub_mul, mul_smul_comm, smul_mul_assoc, mul_one,
+        smul_sub, smul_smul]
+
+/-- The adjoint of a Hilbert–Schmidt endomorphism is Hilbert–Schmidt. -/
+theorem mem_hilbertSchmidtOperators_adjoint_endo
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (R : H →L[ℂ] H) (hR : R ∈ hilbertSchmidtOperators H H) :
+    R.adjoint ∈ hilbertSchmidtOperators H H := by
+  have hnum (n : ℕ) : approximationNumber R n = approximationNumber R.adjoint n := by
+    by_cases hn : (n : Cardinal) < Module.rank ℂ H
+    · exact approximationNumber_adjoint R hR.1 n hn
+    · have hle : Module.rank ℂ H ≤ (n : Cardinal) := le_of_not_gt hn
+      have hzero (A : H →L[ℂ] H) : approximationNumber A n = 0 := by
+        unfold approximationNumber
+        refine le_antisymm ?_ (Real.sInf_nonneg ?_)
+        · refine csInf_le ⟨0, ?_⟩ ?_
+          · rintro _ ⟨S, _, rfl⟩
+            exact norm_nonneg _
+          · exact ⟨A, (Submodule.rank_le _).trans hle, by simp⟩
+        · rintro _ ⟨S, _, rfl⟩
+          exact norm_nonneg _
+      rw [hzero R, hzero R.adjoint]
+  exact ⟨isCompactOperator_adjoint_of_compact R hR.1,
+    hR.2.congr fun n ↦ congrArg (· ^ (2 : ℝ)) (hnum n)⟩
+
+/-- The real trace of a Hermitian resolvent part dominates each finite
+    sum of forward-orbit energies. -/
+theorem finite_energy_le_re_hilbertTrace_realPart_resolvent
+    {H ι : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (R V : H →L[ℂ] H) (hR : R ∈ hilbertSchmidtOperators H H) (c : ℝ) (hc : ‖V‖ ≤ c)
+    (b : HilbertBasis ι ℂ H) (s : Finset ι) :
+    let A := R.adjoint * ((c : ℂ) • 1 - V) * R
+    ∃ hA : IsNuclearOperator A,
+      (c - ‖V‖) * ∑ i ∈ s, ‖R (b i)‖ ^ 2 ≤ (hilbertTrace ⟨A, hA⟩).re := by
+  intro A
+  let C : H →L[ℂ] H := (c : ℂ) • 1 - V
+  have hCR : C * R ∈ hilbertSchmidtOperators H H := by
+    have hs := (mem_hilbertSchmidtOperators_iff_summable_basis b R).mp hR
+    apply (mem_hilbertSchmidtOperators_iff_summable_basis b (C * R)).mpr
+    refine (hs.mul_left (‖C‖ ^ 2)).of_nonneg_of_le (fun _ ↦ sq_nonneg _) fun i ↦ ?_
+    rw [← mul_pow]
+    exact pow_le_pow_left₀ (norm_nonneg _) (C.le_opNorm (R (b i))) 2
+  have hA : IsNuclearOperator A := by
+    change IsNuclearOperator (R.adjoint * C * R)
+    rw [mul_assoc]
+    exact nuclear_hilbertSchmidt_comp ⟨R.adjoint, mem_hilbertSchmidtOperators_adjoint_endo R hR⟩
+      ⟨C * R, hCR⟩
+  refine ⟨hA, ?_⟩
+  have hpoint (i : ι) : (c - ‖V‖) * ‖R (b i)‖ ^ 2 ≤ (⟪b i, A (b i)⟫_ℂ).re := by
+    let y := R (b i)
+    have hb : (⟪y, V y⟫_ℂ).re ≤ ‖V‖ * ‖y‖ ^ 2 := by
+      calc
+        _ ≤ ‖⟪y, V y⟫_ℂ‖ := Complex.re_le_norm _
+        _ ≤ ‖y‖ * ‖V y‖ := norm_inner_le_norm (𝕜 := ℂ) _ _
+        _ ≤ ‖y‖ * (‖V‖ * ‖y‖) := mul_le_mul_of_nonneg_left (V.le_opNorm y) (norm_nonneg _)
+        _ = _ := by ring
+    change (c - ‖V‖) * ‖y‖ ^ 2 ≤ (⟪b i, R.adjoint (((c : ℂ) • 1 - V) y)⟫_ℂ).re
+    rw [ContinuousLinearMap.adjoint_inner_right]
+    change (c - ‖V‖) * ‖y‖ ^ 2 ≤ (⟪y, (c : ℂ) • y - V y⟫_ℂ).re
+    have hy : (⟪y, y⟫_ℂ).re = ‖y‖ ^ 2 := (norm_sq_eq_re_inner (𝕜 := ℂ) y).symm
+    rw [inner_sub_right, inner_smul_right, Complex.sub_re, Complex.mul_re,
+      Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero, hy]
+    linarith
+  let b₀ := (exists_hilbertBasis (𝕜 := ℂ) (E := H)).choose_spec.choose
+  have hTrace : hilbertTrace ⟨A, hA⟩ = ∑' i, ⟪b i, A (b i)⟫_ℂ :=
+    tsum_hilbertDiagonal_eq b₀ b A hA
+  have hs := (summable_norm_hilbertDiagonal b A hA).of_norm
+  rw [hTrace, Complex.re_tsum hs, Finset.mul_sum]
+  refine (Finset.sum_le_sum fun i _ ↦ hpoint i).trans ?_
+  exact (Complex.reCLM.hasSum hs.hasSum).summable.sum_le_tsum s
+    (fun i _ ↦ (mul_nonneg (sub_nonneg.mpr hc) (sq_nonneg _)).trans (hpoint i))
+
+/-- A cofinal upper bound on the scaled Hermitian trace excludes a nonzero
+    vector in the native Hilbert space. -/
+theorem subsingleton_of_scaled_hermitianTrace_upper
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (R : ℕ → H →L[ℂ] H) (V : H →L[ℂ] H) (c : ℕ → ℝ)
+    (T : ℕ → nuclearEndomorphisms H)
+    (hT : ∀ n, (T n).val = (R n).adjoint * ((c n : ℂ) • 1 - V) * R n)
+    (hR : ∀ n, R n ∈ hilbertSchmidtOperators H H)
+    (hc : Tendsto c atTop atTop)
+    (hApprox : ∀ x, Tendsto (fun n ↦ c n • R n x) atTop (𝓝 x))
+    (hUpper : ∀ ε > 0, ∀ᶠ n in atTop, c n * (hilbertTrace (T n)).re ≤ ε) : Subsingleton H := by
+  let b := (exists_hilbertBasis (𝕜 := ℂ) (E := H)).choose_spec.choose
+  constructor
+  intro x y
+  apply b.repr.injective
+  ext i
+  exfalso
+  have hnorm : Tendsto (fun n ↦ ‖c n • R n (b i)‖) atTop (𝓝 1) := by
+    simpa only [b.orthonormal.norm_eq_one] using (hApprox (b i)).norm
+  have hcp : ∀ᶠ n in atTop, 0 < c n := hc.eventually (eventually_gt_atTop 0)
+  have hVp : ∀ᶠ n in atTop, 2 * ‖V‖ ≤ c n := hc.eventually (eventually_ge_atTop _)
+  have hlarge : ∀ᶠ n in atTop, (1 / 2 : ℝ) < ‖c n • R n (b i)‖ :=
+    hnorm.eventually (lt_mem_nhds (by norm_num))
+  obtain ⟨n, hn0, hnV, hnE, hnTr⟩ :=
+    (hcp.and (hVp.and (hlarge.and (hUpper (1 / 8) (by norm_num))))).exists
+  have hcV : ‖V‖ ≤ c n := by linarith [norm_nonneg V]
+  obtain ⟨hNuc, hloc⟩ := finite_energy_le_re_hilbertTrace_realPart_resolvent
+    (R n) V (hR n) (c n) hcV b {i}
+  let A := (R n).adjoint * ((c n : ℂ) • 1 - V) * R n
+  have hTeq : (⟨A, hNuc⟩ : nuclearEndomorphisms H) = T n := Subtype.ext (hT n).symm
+  change (c n - ‖V‖) * ∑ j ∈ ({i} : Finset _), ‖R n (b j)‖ ^ 2 ≤
+    (hilbertTrace ⟨A, hNuc⟩).re at hloc
+  rw [Finset.sum_singleton, hTeq] at hloc
+  rw [norm_smul, Real.norm_of_nonneg hn0.le] at hnE
+  have hv : c n / 2 ≤ c n - ‖V‖ := by linarith
+  have hscale : (1 / 2 : ℝ) * (c n * ‖R n (b i)‖)^2 ≤ c n * (hilbertTrace (T n)).re := by
+    calc
+      _ = c n * ((c n / 2) * ‖R n (b i)‖^2) := by ring
+      _ ≤ c n * ((c n - ‖V‖) * ‖R n (b i)‖^2) :=
+        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hv (sq_nonneg _)) hn0.le
+      _ ≤ _ := mul_le_mul_of_nonneg_left hloc hn0.le
+  have hpos : (1 / 8 : ℝ) < (1 / 2 : ℝ) * (c n * ‖R n (b i)‖)^2 := by
+    have hb := mul_pos (sub_pos.mpr hnE)
+      (add_pos (lt_trans (by norm_num) hnE) (by norm_num : (0:ℝ) < 1 / 2))
+    nlinarith only [hb]
+  exact (not_lt.mpr hnTr) (hpos.trans_le hscale)
+
+end HermitianLaplaceTrace
+
 section ActualFixedTypeBalance
 
 open Filter Function MeasureTheory NumberField Set
@@ -34272,6 +34589,132 @@ theorem spectralWidthFixedTypeKernelLaplace_adjoint_sub_backward
   change R.adjoint - S = R.adjoint * _ * S
   rw [hR]
   exact hBalance
+
+set_option maxHeartbeats 1800000 in
+include hI hJ hτ in
+/-- The two actual fixed-type Laplace transforms satisfy the mixed resolvent identity. -/
+theorem spectralWidthFixedTypeKernelBackwardLaplace_add_forward
+    (c d : ℂ) (hc : 2 < c.re) (hd : 2 < d.re) :
+    let S := spectralWidthFixedTypeKernelBackwardLaplace a hα hb hs I J hI hJ τ hτ χ c hc
+    let R := spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ χ d hd
+    S + R = (c + d) • (S * R) := by
+  intro S R
+  let U := spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ
+  dsimp only [R, S, spectralWidthFixedTypeKernelBackwardLaplace]
+  rw [spectralWidthFixedTypeKernelLaplace_eq_strongLaplace a hα hb hs I J hI hJ τ hτ χ d hd]
+  refine @strongLaplace_backward_add_forward _ _ _ _ U ?_ ?_ ?_ 2 ?_ ?_ c d hc hd
+  · exact spectralWidthFixedTypeKernelTranslation_zero a hα hb hs I J hI hJ τ χ
+  · exact spectralWidthFixedTypeKernelTranslation_add a hα hb hs I J hI hJ τ χ
+
+set_option maxHeartbeats 1800000 in
+include hI hJ hτ in
+/-- The Hermitian part of the actual native Laplace operator is the
+resolvent sandwich of the real parameter minus the compressed weight. -/
+theorem spectralWidthFixedTypeKernelLaplace_hermitianPart
+    (V : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; (1 / 2 : ℝ), 3])
+    (hV : ∀ f, (V f : C[F] → ℂ) =ᵐ[ν[F; (1 / 2 : ℝ), 3]]
+      fun x ↦ (orderThreePhysicalWeightProfile (logIdeleClassNorm F x) : ℂ) * f x)
+    (c : ℝ) (hc : 2 < c) :
+    let K := spectralWidthFixedTypeKernel a hα hb hs J χ
+    let i := (spectralWidthQuotientOrthogonalLift a hb hs).comp K.subtypeL
+    let P := i.adjoint.comp (V.comp i)
+    let R := spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (by simpa using hc)
+    (1 / 2 : ℂ) • (R + R.adjoint) = R.adjoint * ((c : ℂ) • 1 - P) * R := by
+  intro K i P R
+  have hc' : 2 < (c : ℂ).re := by simpa using hc
+  let S := spectralWidthFixedTypeKernelBackwardLaplace a hα hb hs I J hI hJ τ hτ χ (c : ℂ) hc'
+  have hCross : S + R = ((c : ℂ) + c) • (S * R) :=
+    spectralWidthFixedTypeKernelBackwardLaplace_add_forward a hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (c : ℂ) hc' hc'
+  have hCross' : R + S = (2 * (c : ℂ)) • (S * R) := by
+    simpa only [add_comm S R, ← two_mul] using hCross
+  have hAdj : R.adjoint - S = R.adjoint * ((2 : ℝ) • P) * S :=
+    spectralWidthFixedTypeKernelLaplace_adjoint_sub_backward a hα hb hs I J hI hJ τ hτ χ V hV c hc
+  have hAdj' : R.adjoint - S = (2 : ℂ) • (R.adjoint * P * S) := by
+    simpa only [two_smul ℝ, two_smul ℂ, mul_add, add_mul] using hAdj
+  rw [realPart_resolvent_eq_of_backward_balance R S P c hCross' hAdj', smul_smul]
+  norm_num
+
+set_option maxHeartbeats 1800000 in
+include hI hJ hτ in
+/-- The real Laplace family, multiplied by its parameter, converges
+strongly to the identity along every cofinal real sequence. -/
+theorem tendsto_smul_spectralWidthFixedTypeKernelLaplace_real
+    (c : ℕ → ℝ) (hc : ∀ n, 2 < c n) (hlarge : Tendsto c atTop atTop)
+    (y : spectralWidthFixedTypeKernel a hα hb hs J χ) :
+    Tendsto (fun n ↦ c n • spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c n : ℂ) (by simpa using hc n) y) atTop (𝓝 y) := by
+  let U := spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ
+  have hC := continuous_spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ
+  have hP (t : ℝ) (ht : 0 ≤ t) : ‖U t‖ ≤ Real.exp (2 * t) := by
+    simpa only [abs_of_nonneg ht] using
+      norm_spectralWidthFixedTypeKernelTranslation_le a hα hb hs I J hI hJ τ hτ χ t
+  have hU₀ : U 0 = 1 := spectralWidthFixedTypeKernelTranslation_zero a hα hb hs I J hI hJ τ χ
+  have hy : Tendsto (fun t ↦ U t y) (𝓝[>] (0 : ℝ)) (𝓝 y) := by
+    have hT : Tendsto (fun t : ℝ ↦ U t y) (𝓝[>] (0 : ℝ)) (𝓝 (U 0 y)) :=
+      ((hC y).tendsto 0).mono_left nhdsWithin_le_nhds
+    rwa [hU₀, one_apply_eq_self] at hT
+  have horbitBound (t : ℝ) (ht : 0 < t) : ‖U t y‖ ≤ ‖y‖ * Real.exp (2 * t) :=
+    ((U t).le_opNorm y).trans ((mul_le_mul_of_nonneg_right (hP t ht.le) (norm_nonneg y)).trans_eq
+      (mul_comm _ _))
+  letI : SecondCountableTopologyEither ℝ (spectralWidthFixedTypeKernel a hα hb hs J χ) :=
+    secondCountableTopologyEither_of_left ℝ _
+  have hm : StronglyMeasurable (fun t : ℝ ↦ U t y) := (hC y).stronglyMeasurable
+  refine ((tendsto_realLaplace_mass_atTop (fun t ↦ U t y) hm y
+    hy (norm_nonneg _) horbitBound).comp hlarge).congr' (Eventually.of_forall fun n ↦ ?_)
+  change c n • (∫ t in Ioi (0 : ℝ), Real.exp (-(c n * t)) • U t y) =
+    c n • spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c n : ℂ) (by simpa using hc n) y
+  rw [spectralWidthFixedTypeKernelLaplace_eq_strongLaplace, strongLaplace_apply]
+  congr 1
+  apply setIntegral_congr_fun measurableSet_Ioi
+  intro t _
+  change Real.exp (-(c n * t)) • U t y = Complex.exp (-((c n : ℂ) * t)) • U t y
+  rw [← Complex.ofReal_mul, ← Complex.ofReal_neg, ← Complex.ofReal_exp]
+  exact RCLike.real_smul_eq_coe_smul (K := ℂ) _ _
+
+set_option maxHeartbeats 1800000 in
+include hI hJ hτ in
+/-- A one-sided arithmetic upper on the scaled Hermitian native trace
+forces the actual narrowing kernel of this type to vanish. -/
+theorem spectralWidthFixedTypeKernel_subsingleton_of_scaledHermitianTrace_upper
+    (c : ℕ → ℝ) (hc : ∀ n, 2 < c n) (hlarge : Tendsto c atTop atTop) :
+    let K := spectralWidthFixedTypeKernel a hα hb hs J χ
+    let R (n : ℕ) := spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c n : ℂ) (by simpa using hc n)
+    let H (n : ℕ) := (1 / 2 : ℂ) • (R n + (R n).adjoint)
+    (∀ n, R n ∈ hilbertSchmidtOperators K K) →
+    (∀ (hH : ∀ n, IsNuclearOperator (H n)), ∀ ε > 0,
+      ∀ᶠ n in atTop, c n * (hilbertTrace ⟨H n, hH n⟩).re ≤ ε) → Subsingleton K := by
+  intro K R H hR hUpper
+  let i : K →L[ℂ] W[F; (1 / 2 : ℝ), 3] :=
+    (spectralWidthQuotientOrthogonalLift a hb hs).comp K.subtypeL
+  obtain ⟨V, hVnorm, _, hV⟩ := exists_orderThreePhysicalWeightMultiplier
+    ν[F; (1 / 2 : ℝ), 3] (logIdeleClassNorm F) orderThreeLog_continuous.measurable
+  let P : K →L[ℂ] K := i.adjoint.comp (V.comp i)
+  have hin : ‖i‖ ≤ 1 := i.opNorm_le_bound zero_le_one fun x ↦ by
+    change ‖spectralWidthQuotientOrthogonalLift (F := F) a hb hs x.val‖ ≤ 1 * ‖x‖
+    rw [(spectralWidthQuotientOrthogonalLift_spec (F := F) a hb hs).1 x.val, one_mul]
+    exact le_rfl
+  have hPnorm : ‖P‖ ≤ (5 / 4 : ℝ) := by
+    calc
+      _ ≤ ‖i.adjoint‖ * ‖V.comp i‖ := ContinuousLinearMap.opNorm_comp_le _ _
+      _ ≤ ‖i.adjoint‖ * (‖V‖ * ‖i‖) := mul_le_mul_of_nonneg_left
+        (ContinuousLinearMap.opNorm_comp_le _ _) (norm_nonneg _)
+      _ = ‖i‖ * (‖V‖ * ‖i‖) := by rw [ContinuousLinearMap.adjoint.norm_map]
+      _ ≤ 1 * ((5 / 4 : ℝ) * 1) := by gcongr
+      _ = _ := by ring
+  have hH (n : ℕ) : H n = (R n).adjoint * ((c n : ℂ) • 1 - P) * R n :=
+    spectralWidthFixedTypeKernelLaplace_hermitianPart a hα hb hs I J hI hJ τ hτ χ V hV (c n) (hc n)
+  let b := (exists_hilbertBasis (𝕜 := ℂ) (E := K)).choose_spec.choose
+  have hNuc (n : ℕ) : IsNuclearOperator (H n) := by
+    rw [hH]
+    exact (finite_energy_le_re_hilbertTrace_realPart_resolvent (R n) P (hR n) (c n)
+      (hPnorm.trans (by linarith [hc n])) b ∅).choose
+  exact subsingleton_of_scaled_hermitianTrace_upper R P c (fun n ↦ ⟨H n, hNuc n⟩)
+    hH hR hlarge (tendsto_smul_spectralWidthFixedTypeKernelLaplace_real a hα hb hs I J hI hJ τ hτ χ
+      c hc hlarge) (hUpper hNuc)
 
 end ActualFixedTypeBalance
 
