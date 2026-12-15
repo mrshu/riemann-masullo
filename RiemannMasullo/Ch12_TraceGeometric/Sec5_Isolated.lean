@@ -15327,34 +15327,42 @@ theorem norm_spectralWidthQuotientTranslation_le (a : ℝ) {b s : ℝ}
     _ ≤ ‖T[F; hb, hs, g]‖ * ‖x‖ := (T[F; hb, hs, g]).le_opNorm x
     _ = ‖T[F; hb, hs, g]‖ * ‖y‖ := by rw [show ‖x‖ = ‖y‖ from e.norm_map y]
 
-private theorem norm_spectralWidthRadialTranslation_orderThree_le (a : ℝ)
+/-- The same order-three growth estimate applies in both directions. -/
+private theorem norm_hardySobolevRadialTranslation_orderThree_abs_le
     (hb : 0 ≤ (1 / 2 : ℝ)) (hs : 0 ≤ (3 : ℝ)) (τ : ℝ≥0ˣ →ₜ* C[F])
-    (hτ : RightInverse τ (ideleClassNorm F)) (t : ℝ) (ht : 0 ≤ t) :
-    ‖ρ[F; a, hb, hs] (widthRadialClass τ t)‖ ≤ Real.exp (2 * t) := by
+    (hτ : RightInverse τ (ideleClassNorm F)) (t : ℝ) :
+    ‖T[F; hb, hs, widthRadialClass τ t]‖ ≤ Real.exp (2 * |t|) := by
   have hnorm := norm_hardySobolevTranslation_le μ[F] m[F] (-(1 / 2 : ℝ)) (1 / 2) 3
     (neg_le_self hb) hs (widthRadialClass τ t)
   change ‖T[F; hb, hs, widthRadialClass τ t]‖ ≤
     max (Real.exp (-(1 / 2 : ℝ) * Real.log (((m[F] (widthRadialClass τ t)).val : ℝ≥0) : ℝ)))
       (Real.exp ((1 / 2 : ℝ) * Real.log (((m[F] (widthRadialClass τ t)).val : ℝ≥0) : ℝ))) *
       (1 + |Real.log (((m[F] (widthRadialClass τ t)).val : ℝ≥0) : ℝ)|) ^ ((3 : ℝ) / 2) at hnorm
-  have hneg : Real.exp (-(1 / 2 : ℝ) * t) ≤ Real.exp ((1 / 2 : ℝ) * t) :=
-    Real.exp_le_exp.mpr (by linarith)
-  rw [log_module_widthRadialClass τ hτ, abs_of_nonneg ht, max_eq_right hneg] at hnorm
-  have hpow : (1 + t) ^ ((3 : ℝ) / 2) ≤ Real.exp ((3 / 2 : ℝ) * t) := by
-    calc
-      _ ≤ (Real.exp t) ^ ((3 : ℝ) / 2) :=
-        Real.rpow_le_rpow (by positivity) (by linarith [Real.add_one_le_exp t]) (by norm_num)
-      _ = _ := by rw [← Real.exp_mul, mul_comm t]
-  calc
-    _ ≤ ‖T[F; hb, hs, widthRadialClass τ t]‖ :=
-      norm_spectralWidthQuotientTranslation_le a hb hs _
-    _ ≤ Real.exp ((1 / 2 : ℝ) * t) * (1 + t) ^ ((3 : ℝ) / 2) := hnorm
-    _ ≤ Real.exp ((1 / 2 : ℝ) * t) * Real.exp ((3 / 2 : ℝ) * t) :=
-      mul_le_mul_of_nonneg_left hpow (Real.exp_nonneg _)
-    _ = _ := by
-      rw [← Real.exp_add]
+  have hmax : max (Real.exp (-(1 / 2 : ℝ) * t)) (Real.exp ((1 / 2 : ℝ) * t)) =
+      Real.exp ((1 / 2 : ℝ) * |t|) := by
+    rcases le_total 0 t with ht | ht
+    · rw [abs_of_nonneg ht, max_eq_right (Real.exp_le_exp.mpr (by linarith))]
+    · rw [abs_of_nonpos ht, max_eq_left (Real.exp_le_exp.mpr (by linarith))]
       congr 1
       ring
+  rw [log_module_widthRadialClass τ hτ, hmax] at hnorm
+  have hpow : (1 + |t|) ^ ((3 : ℝ) / 2) ≤ Real.exp ((3 / 2 : ℝ) * |t|) := by
+    calc
+      _ ≤ (Real.exp |t|) ^ ((3 : ℝ) / 2) :=
+        Real.rpow_le_rpow (by positivity) (by linarith [Real.add_one_le_exp |t|]) (by norm_num)
+      _ = _ := by rw [← Real.exp_mul, mul_comm |t|]
+  calc
+    _ ≤ Real.exp ((1 / 2 : ℝ) * |t|) * (1 + |t|) ^ ((3 : ℝ) / 2) := hnorm
+    _ ≤ Real.exp ((1 / 2 : ℝ) * |t|) * Real.exp ((3 / 2 : ℝ) * |t|) :=
+      mul_le_mul_of_nonneg_left hpow (Real.exp_nonneg _)
+    _ = _ := by rw [← Real.exp_add]; congr 1; ring
+
+private theorem norm_spectralWidthRadialTranslation_orderThree_le (a : ℝ)
+    (hb : 0 ≤ (1 / 2 : ℝ)) (hs : 0 ≤ (3 : ℝ)) (τ : ℝ≥0ˣ →ₜ* C[F])
+    (hτ : RightInverse τ (ideleClassNorm F)) (t : ℝ) (ht : 0 ≤ t) :
+    ‖ρ[F; a, hb, hs] (widthRadialClass τ t)‖ ≤ Real.exp (2 * t) := by
+  refine (norm_spectralWidthQuotientTranslation_le a hb hs _).trans ?_
+  simpa only [abs_of_nonneg ht] using norm_hardySobolevRadialTranslation_orderThree_abs_le hb hs τ hτ t
 
 open Filter in
 open scoped Topology in
@@ -15655,6 +15663,330 @@ theorem norm_spectralWidthKernelLaplace_apply_le (a : ℝ) {α : ℝ}
   exact norm_strongLaplace_le _ (continuous_spectralWidthRadialTranslation a hb hs τ) 2
     (norm_spectralWidthRadialTranslation_orderThree_le a hb hs τ hτ) c hc
 
+
+section StrongTranslationEnergy
+
+open Filter MeasureTheory Set
+open scoped InnerProductSpace Topology
+
+/-- A bound on every inner pairing implies the same operator-norm bound. -/
+theorem opNorm_le_of_abs_inner_le
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H]
+    (S : H →L[ℂ] H) {M : ℝ} (hM : 0 ≤ M)
+    (h : ∀ x y, ‖⟪x,S y⟫_ℂ‖ ≤ M * ‖x‖ * ‖y‖) : ‖S‖ ≤ M := by
+  refine ContinuousLinearMap.opNorm_le_bound S hM (fun y ↦ ?_)
+  by_cases hz : S y = 0
+  · simpa only [hz, norm_zero] using mul_nonneg hM (norm_nonneg y)
+  have hs := h (S y) y
+  rw [inner_self_eq_norm_sq_to_K, norm_pow, RCLike.norm_ofReal,
+    abs_of_nonneg (norm_nonneg _), pow_two] at hs
+  rw [show M * ‖S y‖ * ‖y‖ = (M * ‖y‖) * ‖S y‖ by ac_rfl] at hs
+  exact (mul_le_mul_iff_left₀ (norm_pos_iff.mpr hz)).mp hs
+
+/-- A local uniform bound on the translation group makes its integrated
+energy estimate linear in the translation distance. -/
+theorem norm_gram_le_of_integral_energy
+    {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    (T : ℝ → E →L[ℂ] E) (V : E →L[ℂ] E) {M : ℝ} (hM : 0 ≤ M)
+    (hNorm : ∀ t : ℝ, |t| ≤ 1 → ‖T t‖ ≤ M)
+    (hEnergy : ∀ t x y, ⟪T t x,T t y⟫_ℂ - ⟪x,y⟫_ℂ =
+      ∫ r in 0..t, ⟪T r x,V (T r y)⟫_ℂ) {t : ℝ} (ht : |t| ≤ 1) :
+    ‖(T t).adjoint * T t - 1‖ ≤ (M * M * ‖V‖) * |t| := by
+  apply opNorm_le_of_abs_inner_le
+  · positivity
+  · intro x y
+    change ‖⟪x,(T t).adjoint (T t y) - y⟫_ℂ‖ ≤ _
+    rw [inner_sub_right, ContinuousLinearMap.adjoint_inner_right, hEnergy]
+    have hb (r : ℝ) (hr : r ∈ Set.uIoc 0 t) :
+        ‖⟪T r x,V (T r y)⟫_ℂ‖ ≤ (M * M * ‖V‖) * ‖x‖ * ‖y‖ := by
+      have hrt : |r| ≤ |t| := by
+        rcases Set.mem_uIcc.mp (Set.uIoc_subset_uIcc hr) with hh | hh
+        · rw [abs_of_nonneg hh.1, abs_of_nonneg (hh.1.trans hh.2)]
+          exact hh.2
+        · rw [abs_of_nonpos hh.2, abs_of_nonpos (hh.1.trans hh.2)]
+          exact neg_le_neg hh.1
+      have hTr := hNorm r (hrt.trans ht)
+      have hx : ‖T r x‖ ≤ M * ‖x‖ :=
+        ((T r).le_opNorm x).trans (mul_le_mul_of_nonneg_right hTr (norm_nonneg x))
+      have hy : ‖T r y‖ ≤ M * ‖y‖ :=
+        ((T r).le_opNorm y).trans (mul_le_mul_of_nonneg_right hTr (norm_nonneg y))
+      calc
+        _ ≤ ‖T r x‖ * ‖V (T r y)‖ := norm_inner_le_norm (𝕜 := ℂ) _ _
+        _ ≤ ‖T r x‖ * (‖V‖ * ‖T r y‖) := by
+          gcongr
+          exact V.le_opNorm _
+        _ ≤ (M * ‖x‖) * (‖V‖ * (M * ‖y‖)) := by gcongr
+        _ = _ := by ac_rfl
+    calc
+      _ ≤ ((M * M * ‖V‖) * ‖x‖ * ‖y‖) * |t - 0| := intervalIntegral.norm_integral_le_of_norm_le_const hb
+      _ = _ := by rw [sub_zero]; ac_rfl
+
+/-- The adjoint of a strongly continuous group with an exponential growth
+bound normalized at the identity also acts strongly continuously. -/
+theorem continuous_adjoint_action_of_exp_bound
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (U : ℝ → H →L[ℂ] H) (a : ℝ) (h0 : U 0 = 1)
+    (hMul : ∀ t s, U (t+s) = U t * U s)
+    (hCont : ∀ y, Continuous (fun t ↦ U t y))
+    (hNorm : ∀ t, ‖U t‖ ≤ Real.exp (a * |t|)) (y : H) :
+    Continuous (fun t : ℝ ↦ (U t).adjoint y) := by
+  have hz (x : H) : Tendsto (fun t : ℝ ↦ (U t).adjoint x) (𝓝 0) (𝓝 x) := by
+    let b (t : ℝ) := (Real.exp (a*|t|) * ‖x‖)^2 - 2 * RCLike.re ⟪x,U t x⟫_ℂ + ‖x‖^2
+    have hb : Continuous b := by
+      have hp : Continuous (fun t ↦ RCLike.re ⟪x,U t x⟫_ℂ) :=
+        Complex.continuous_re.comp ((innerSL ℂ x).continuous.comp (hCont x))
+      have he : Continuous (fun t : ℝ ↦ Real.exp (a*|t|) * ‖x‖) :=
+        (Real.continuous_exp.comp (continuous_const.mul continuous_abs)).mul continuous_const
+      exact ((he.pow 2).sub (continuous_const.mul hp)).add continuous_const
+    have hb0 : b 0 = 0 := by
+      simp only [b, abs_zero, mul_zero, Real.exp_zero, one_mul, h0, one_apply_eq_self]
+      have hi : RCLike.re ⟪x,x⟫_ℂ = ‖x‖^2 := (norm_sq_eq_re_inner (𝕜 := ℂ) x).symm
+      rw [hi]
+      ring
+    have hsq : Tendsto (fun t : ℝ ↦ ‖(U t).adjoint x - x‖ ^ 2) (𝓝 0) (𝓝 0) := by
+      refine squeeze_zero (fun t ↦ sq_nonneg _) (fun t ↦ ?_) (hb0 ▸ hb.continuousAt.tendsto)
+      rw [norm_sub_sq (𝕜 := ℂ), ContinuousLinearMap.adjoint_inner_left]
+      have hn : ‖(U t).adjoint x‖ ≤ Real.exp (a*|t|) * ‖x‖ := by
+        refine ((U t).adjoint.le_opNorm x).trans ?_
+        rw [LinearIsometryEquiv.norm_map]
+        exact mul_le_mul_of_nonneg_right (hNorm t) (norm_nonneg x)
+      dsimp only [b]
+      gcongr
+    have hn : Tendsto (fun t : ℝ ↦ ‖(U t).adjoint x - x‖) (𝓝 0) (𝓝 0) := by
+      simpa only [Function.comp_def, Real.sqrt_zero, Real.sqrt_sq (norm_nonneg _)] using
+        (Real.continuous_sqrt.continuousAt (x := 0)).tendsto.comp hsq
+    have hl := tendsto_zero_iff_norm_tendsto_zero.mpr hn
+    have he := hl.add (tendsto_const_nhds (x := x))
+    simpa only [zero_add, sub_add_cancel] using he
+  apply continuous_iff_continuousAt.mpr
+  intro r
+  have hc : Continuous (fun t : ℝ ↦ t-r) := continuous_id.sub continuous_const
+  have ht : Tendsto (fun t : ℝ ↦ t-r) (𝓝 r) (𝓝 0) := by
+    simpa only [sub_self] using (hc.continuousAt (x := r)).tendsto
+  refine ((hz ((U r).adjoint y)).comp ht).congr' ?_
+  apply Eventually.of_forall
+  intro t
+  have hr : r + (t-r) = t := by abel
+  change (U (t-r)).adjoint ((U r).adjoint y) = (U t).adjoint y
+  have hact : U t = U r * U (t-r) := (congrArg U hr).symm.trans (hMul r (t-r))
+  rw [hact, ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp]
+  rfl
+
+/-- Strong continuity survives application to a varying vector when the
+operator norms are locally bounded. -/
+theorem continuous_strong_action_apply
+    {E : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E]
+    (A : ℝ → E →L[ℂ] E) (f : ℝ → E) (hf : Continuous f)
+    (hA : ∀ x : E, Continuous (fun t ↦ A t x))
+    (hN : ∀ t : ℝ, ∃ M : ℝ, ∀ᶠ r in 𝓝 t, ‖A r‖ ≤ M) :
+    Continuous (fun t ↦ A t (f t)) := by
+  apply continuous_iff_continuousAt.mpr
+  intro t
+  obtain ⟨M, hM⟩ := hN t
+  have he : Tendsto (fun r : ℝ ↦ A r (f r - f t)) (𝓝 t) (𝓝 (0 : E)) := by
+    refine squeeze_zero_norm' ?_ (show Tendsto (fun r : ℝ ↦ M * ‖f r - f t‖) (𝓝 t) (𝓝 0) from ?_)
+    · filter_upwards [hM] with r hr
+      exact ((A r).le_opNorm _).trans (mul_le_mul_of_nonneg_right hr (norm_nonneg _))
+    · simpa only [sub_self, norm_zero, mul_zero] using
+        ((hf.continuousAt (x := t)).tendsto.sub (tendsto_const_nhds (x := f t))).norm.const_mul M
+  have hbase := (hA (f t)).continuousAt (x := t)
+  refine (by simpa only [zero_add] using he.add hbase : Tendsto _ _ (𝓝 (A t (f t)))).congr' ?_
+  apply Eventually.of_forall
+  intro r
+  change A r (f r - f t) + A r (f t) = A r (f r)
+  rw [← map_add, sub_add_cancel]
+
+/-- Orthogonal decomposition of an ambient translate identifies its compressed
+Gram operator with the ambient Gram operator minus the discarded Gram term. -/
+theorem compressed_gram_eq_sub_offBlock
+    {E H : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (T : E →L[ℂ] E) (U : H →L[ℂ] H) (i O : H →L[ℂ] E)
+    (hi : ∀ x y, ⟪i x,i y⟫_ℂ = ⟪x,y⟫_ℂ)
+    (hs : ∀ x, T (i x) = i (U x) + O x) (horth : ∀ x y, ⟪i x,O y⟫_ℂ = 0) (y : H) :
+    U.adjoint (U y) - y = i.adjoint (T.adjoint (T (i y)) - i y) - O.adjoint (O y) := by
+  apply ext_inner_left ℂ
+  intro x
+  simp only [inner_sub_right, ContinuousLinearMap.adjoint_inner_right, hi]
+  rw [hs x, hs y]
+  have hz : ⟪O x, i (U y)⟫_ℂ = 0 := by
+    rw [← inner_conj_symm, horth, map_zero]
+  simp only [inner_add_left, inner_add_right, horth, hz, hi, add_zero, zero_add]
+  abel
+
+/-- The order-one bound for the ambient Gram defect and the order-one bound
+for the discarded map give a local order-one bound for the compressed defect. -/
+theorem eventually_norm_gram_le_of_isometric_compression
+    {E H : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (T : ℝ → E →L[ℂ] E) (U : ℝ → H →L[ℂ] H) (i : H →L[ℂ] E)
+    (O : ℝ → H →L[ℂ] E) (L M : ℝ) (hi : ‖i‖ ≤ 1) (hM : 0 ≤ M)
+    (hGram : ∀ t (y : H), (U t).adjoint (U t y) - y =
+      i.adjoint ((T t).adjoint (T t (i y)) - i y) - (O t).adjoint (O t y))
+    (hAmb : ∀ᶠ t : ℝ in 𝓝[>] 0, ‖(T t).adjoint * T t - 1‖ ≤ L * t)
+    (hOff : ∀ᶠ t : ℝ in 𝓝[>] 0, ‖O t‖ ≤ M * t) :
+    ∀ᶠ t : ℝ in 𝓝[>] 0, ‖(U t).adjoint * U t - 1‖ ≤ (L + M ^ 2) * t := by
+  have ht1 : ∀ᶠ t : ℝ in 𝓝[>] 0, t < 1 :=
+    nhdsWithin_le_nhds (gt_mem_nhds (show (0 : ℝ) < 1 by norm_num))
+  filter_upwards [hAmb, hOff, self_mem_nhdsWithin, ht1] with t hLt hMt ht ht'
+  have hp : 0 < t := ht
+  let S : E →L[ℂ] E := (T t).adjoint * T t - 1
+  have heq : (U t).adjoint * U t - 1 = i.adjoint.comp (S.comp i) - (O t).adjoint.comp (O t) := by
+    apply ContinuousLinearMap.ext
+    exact hGram t
+  rw [heq]
+  calc
+    _ ≤ ‖i.adjoint.comp (S.comp i)‖ + ‖(O t).adjoint.comp (O t)‖ := norm_sub_le _ _
+    _ ≤ ‖i.adjoint‖ * (‖S‖ * ‖i‖) + ‖(O t).adjoint‖ * ‖O t‖ :=
+      add_le_add ((ContinuousLinearMap.opNorm_comp_le _ _).trans
+        (mul_le_mul_of_nonneg_left (ContinuousLinearMap.opNorm_comp_le _ _) (norm_nonneg _)))
+        (ContinuousLinearMap.opNorm_comp_le _ _)
+    _ = ‖i‖ * (‖S‖ * ‖i‖) + ‖O t‖ * ‖O t‖ := by rw [LinearIsometryEquiv.norm_map, LinearIsometryEquiv.norm_map]
+    _ ≤ 1 * ((L * t) * 1) + (M * t) * (M * t) := by
+      have hLt0 : 0 ≤ L * t := (norm_nonneg _).trans hLt
+      gcongr
+    _ ≤ _ := by
+      have hm : M ^ 2 * t ^ 2 ≤ M ^ 2 * t := mul_le_mul_of_nonneg_left
+        (by simpa only [pow_two, mul_one] using mul_le_mul_of_nonneg_left ht'.le hp.le) (sq_nonneg M)
+      nlinarith only [hm]
+
+/-- An orthogonal splitting controls the discarded component by the
+ambient energy defect. -/
+theorem norm_orthogonal_translation_defect_le
+    {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    (Θ : Submodule ℂ E)
+    (T S : E →L[ℂ] E) (hTS : T.comp S = 1)
+    (hS : ∀ v ∈ Θ, S v ∈ Θ) {x y o : E}
+    (hx : x ∈ Θᗮ) (hy : y ∈ Θᗮ) (ho : o ∈ Θ)
+    (hsplit : o = T x - y) :
+    ‖o‖ ≤ ‖S‖ * ‖T.adjoint (T x) - x‖ := by
+  have hTo : T (S o) = o := DFunLike.congr_fun hTS o
+  have hinner : ⟪o, o⟫_ℂ = ⟪S o, T.adjoint (T x) - x⟫_ℂ := by
+    calc
+      ⟪o, o⟫_ℂ = ⟪o, T x - y⟫_ℂ := congrArg (inner ℂ o) hsplit
+      _ = ⟪o, T x⟫_ℂ := by
+        rw [inner_sub_right, (Θ.mem_orthogonal y).mp hy _ ho, sub_zero]
+      _ = ⟪S o, T.adjoint (T x) - x⟫_ℂ := by
+        rw [inner_sub_right, ContinuousLinearMap.adjoint_inner_right, hTo,
+          (Θ.mem_orthogonal x).mp hx _ (hS o ho), sub_zero]
+  rcases eq_or_lt_of_le (norm_nonneg o) with hz | hp
+  · rw [← hz]
+    exact mul_nonneg (norm_nonneg S) (norm_nonneg _)
+  · apply le_of_mul_le_mul_left _ hp
+    calc
+      ‖o‖ * ‖o‖ = ‖⟪o, o⟫_ℂ‖ := by
+        rw [← pow_two, norm_sq_eq_re_inner (𝕜 := ℂ), inner_self_re_eq_norm]
+      _ ≤ ‖S o‖ * ‖T.adjoint (T x) - x‖ := by
+        rw [hinner]
+        exact norm_inner_le_norm (𝕜 := ℂ) _ _
+      _ ≤ (‖S‖ * ‖o‖) * ‖T.adjoint (T x) - x‖ :=
+        mul_le_mul_of_nonneg_right (S.le_opNorm o) (norm_nonneg _)
+      _ = ‖o‖ * (‖S‖ * ‖T.adjoint (T x) - x‖) := by
+        rw [mul_comm ‖S‖ ‖o‖, mul_assoc]
+
+/-- A continuous energy integrand determines the vector Gram slope at zero. -/
+theorem tendsto_gram_slope_from_integral_energy
+    {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    (T : ℝ → E →L[ℂ] E) (V : E →L[ℂ] E) (h0 : T 0 = 1)
+    (hcont : ∀ y, Continuous (fun t : ℝ ↦ (T t).adjoint (V (T t y))))
+    (henergy : ∀ t x y, ⟪T t x,T t y⟫_ℂ - ⟪x,y⟫_ℂ =
+      ∫ r in 0..t, ⟪T r x,V (T r y)⟫_ℂ) (y : E) :
+    Tendsto (fun t : ℝ ↦ t⁻¹ • ((T t).adjoint (T t y) - y)) (𝓝[>] 0) (𝓝 (V y)) := by
+  let q (r : ℝ) := (T r).adjoint (V (T r y))
+  have hq : Continuous q := hcont y
+  have hq0 : q 0 = V y := by simp [q, h0, ContinuousLinearMap.adjoint_one]
+  have heq (t : ℝ) : (T t).adjoint (T t y) - y = ∫ r in 0..t, q r := by
+    apply ext_inner_left ℂ
+    intro x
+    rw [inner_sub_right, ContinuousLinearMap.adjoint_inner_right, henergy]
+    change (∫ r in 0..t, ⟪T r x,V (T r y)⟫_ℂ) = (innerSL ℂ x) (∫ r in 0..t, q r)
+    rw [← (innerSL ℂ x).intervalIntegral_comp_comm (hq.intervalIntegrable 0 t)]
+    apply intervalIntegral.integral_congr
+    intro r _
+    change ⟪T r x,V (T r y)⟫_ℂ = ⟪x,(T r).adjoint (V (T r y))⟫_ℂ
+    rw [ContinuousLinearMap.adjoint_inner_right]
+  have hd : HasDerivAt (fun t : ℝ ↦ ∫ r in 0..t, q r) (q 0) 0 :=
+    intervalIntegral.integral_hasDerivAt_right (hq.intervalIntegrable 0 0)
+      hq.stronglyMeasurable.stronglyMeasurableAtFilter hq.continuousAt
+  simpa only [zero_add, intervalIntegral.integral_same, sub_zero, ← heq, hq0] using
+    hd.tendsto_slope_zero_right
+
+/-- Isometric compression preserves the Gram slope after a quadratic error
+from an off-block map of order one. -/
+theorem tendsto_gram_slope_of_isometric_compression
+    {E H : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (T : ℝ → E →L[ℂ] E) (U : ℝ → H →L[ℂ] H) (i : H →L[ℂ] E)
+    (O : ℝ → H →L[ℂ] E) (V : E →L[ℂ] E) (M : ℝ)
+    (hGram : ∀ t (y : H), (U t).adjoint (U t y) - y =
+      i.adjoint ((T t).adjoint (T t (i y)) - i y) - (O t).adjoint (O t y))
+    (hOff : ∀ᶠ t : ℝ in 𝓝[>] 0, ‖O t‖ ≤ M * t)
+    (hLim : ∀ x : E, Tendsto (fun t : ℝ ↦ t⁻¹ • ((T t).adjoint (T t x) - x))
+      (𝓝[>] 0) (𝓝 (V x))) (y : H) :
+    Tendsto (fun t : ℝ ↦ t⁻¹ • ((U t).adjoint (U t y) - y))
+      (𝓝[>] 0) (𝓝 (i.adjoint (V (i y)))) := by
+  have hmain := (i.adjoint.continuous.tendsto (V (i y))).comp (hLim (i y))
+  have herr : Tendsto (fun t : ℝ ↦ t⁻¹ • (O t).adjoint (O t y)) (𝓝[>] 0) (𝓝 (0 : H)) := by
+    have ht : Tendsto (fun t : ℝ ↦ t) (𝓝[>] 0) (𝓝 0) := nhdsWithin_le_nhds
+    refine squeeze_zero_norm' ?_ (show Tendsto (fun t : ℝ ↦ M * M * ‖y‖ * t) (𝓝[>] 0) (𝓝 0) from ?_)
+    · filter_upwards [hOff, self_mem_nhdsWithin] with t hOt ht0
+      have hp : 0 < t := ht0
+      rw [norm_smul, Real.norm_of_nonneg (inv_nonneg.mpr hp.le)]
+      calc
+        _ ≤ t⁻¹ * (‖(O t).adjoint‖ * ‖O t y‖) :=
+          mul_le_mul_of_nonneg_left ((O t).adjoint.le_opNorm _) (inv_nonneg.mpr hp.le)
+        _ = t⁻¹ * (‖O t‖ * ‖O t y‖) := by rw [LinearIsometryEquiv.norm_map]
+        _ ≤ t⁻¹ * (‖O t‖ * (‖O t‖ * ‖y‖)) := by
+          gcongr
+          exact (O t).le_opNorm _
+        _ ≤ t⁻¹ * ((M * t) * ((M * t) * ‖y‖)) := by
+          have hMt : 0 ≤ M * t := (norm_nonneg _).trans hOt
+          gcongr
+        _ = (t⁻¹ * t) * (M * M * ‖y‖ * t) := by ac_rfl
+        _ = _ := by rw [inv_mul_cancel₀ hp.ne', one_mul]
+    · simpa only [mul_zero] using ht.const_mul (M * M * ‖y‖)
+  have hcomm (t : ℝ) : i.adjoint (t⁻¹ • ((T t).adjoint (T t (i y)) - i y)) =
+      t⁻¹ • i.adjoint ((T t).adjoint (T t (i y)) - i y) :=
+    map_real_smul i.adjoint i.adjoint.continuous _ _
+  simpa only [Function.comp_def, hcomm, ← smul_sub, ← hGram, sub_zero] using hmain.sub herr
+
+/-- The strong Gram slope controls the adjoint versus the backwards action. -/
+theorem tendsto_adjoint_sub_backward_of_gram_slope
+    {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    (T : ℝ → E →L[ℂ] E) (V : E →L[ℂ] E) (M : ℝ)
+    (hback : ∀ t y, T t (T (-t) y) = y)
+    (hcont : ∀ y, Tendsto (fun t : ℝ ↦ T (-t) y) (𝓝[>] 0) (𝓝 y))
+    (hbound : ∀ᶠ t : ℝ in 𝓝[>] 0, ‖(T t).adjoint * T t - 1‖ ≤ M * t)
+    (hLim : ∀ y, Tendsto (fun t : ℝ ↦ t⁻¹ • ((T t).adjoint (T t y) - y))
+      (𝓝[>] 0) (𝓝 (V y))) (y : E) :
+    Tendsto (fun t : ℝ ↦ t⁻¹ • (((T t).adjoint - T (-t)) y)) (𝓝[>] 0) (𝓝 (V y)) := by
+  let S (t : ℝ) : E →L[ℂ] E := (T t).adjoint * T t - 1
+  have herr : Tendsto (fun t : ℝ ↦ t⁻¹ • S t (T (-t) y - y)) (𝓝[>] 0) (𝓝 (0 : E)) := by
+    refine squeeze_zero_norm' ?_ (show Tendsto (fun t : ℝ ↦ M * ‖T (-t) y - y‖)
+      (𝓝[>] 0) (𝓝 0) from ?_)
+    · filter_upwards [hbound, self_mem_nhdsWithin] with t hSt ht
+      have hp : 0 < t := ht
+      rw [norm_smul, Real.norm_of_nonneg (inv_nonneg.mpr hp.le)]
+      calc
+        _ ≤ t⁻¹ * (‖S t‖ * ‖T (-t) y - y‖) :=
+          mul_le_mul_of_nonneg_left ((S t).le_opNorm _) (inv_nonneg.mpr hp.le)
+        _ ≤ t⁻¹ * ((M * t) * ‖T (-t) y - y‖) := by gcongr
+        _ = (t⁻¹ * t) * (M * ‖T (-t) y - y‖) := by ac_rfl
+        _ = _ := by rw [inv_mul_cancel₀ hp.ne', one_mul]
+    · simpa only [sub_self, norm_zero, mul_zero] using
+        ((hcont y).sub (tendsto_const_nhds (x := y))).norm.const_mul M
+  have hmain : Tendsto (fun t : ℝ ↦ t⁻¹ • S t y) (𝓝[>] 0) (𝓝 (V y)) := hLim y
+  have hsum := hmain.add herr
+  refine (by simpa only [add_zero] using hsum : Tendsto _ _ (𝓝 (V y))).congr' ?_
+  apply Eventually.of_forall
+  intro t
+  change t⁻¹ • S t y + t⁻¹ • S t (T (-t) y - y) = _
+  rw [← smul_add, ← map_add, add_sub_cancel]
+  change t⁻¹ • ((T t).adjoint (T t (T (-t) y)) - T (-t) y) =
+    t⁻¹ • ((T t).adjoint y - T (-t) y)
+  rw [hback]
+
+end StrongTranslationEnergy
 
 section NativeOrderThreeWeight
 
@@ -16106,7 +16438,7 @@ theorem hardySobolevTranslation_orderThree_energy
   let : IsLocallyFiniteMeasure ν := sobolevKernelWeight_locallyFinite (F := F) (1 / 2) 3
   have hν : ν = μ[F].withDensity fun x ↦ ENNReal.ofReal (orderThreeWeight (logIdeleClassNorm F x)) := by
     unfold ν intervalSobolevMeasure
-    simp only [Bool.false_eq_true, if_false, orderThreeDensity_eq]
+    simp only [Bool.false_eq_true, ite_false, orderThreeDensity_eq]
   refine orderThreeHaar_translation_energy μ[F] (logIdeleClassNorm F) orderThreeLog_continuous.measurable
     (widthRadialClass τ) (fun t x ↦ ?_) hν T (fun t f ↦ ?_) V (fun f ↦ ?_) f f' h
   · rw [orderThreeLog_mul]
@@ -16175,6 +16507,102 @@ variable (a : ℝ) {α : ℝ} (hα : 0 ≤ α)
     (ω : PontryaginDual (ideleClassNorm F).ker)
 
 include hI hJ in
+/-- Radial translations restrict to the actual angular part of the narrowing kernel. -/
+@[no_expose] def spectralWidthFixedTypeKernelTranslation (t : ℝ) :
+    spectralWidthFixedTypeKernel a hα hb hs J ω →L[ℂ]
+      spectralWidthFixedTypeKernel a hα hb hs J ω :=
+  (ρ[F; a, hb, hs] (widthRadialClass τ t)).restrict fun x hx ↦ by
+    refine ⟨spectralSobolevQuotient_widthTransport_ker_translation a hα hb hs I J hI hJ
+      (widthRadialClass τ t) hx.1, ?_⟩
+    apply (mem_actionIsotype _ _ _).mpr
+    intro g
+    let U := ρ[F; a, hb, hs]
+    change U (g : C[F]) (U (widthRadialClass τ t) x) =
+      (ω g : ℂ) • U (widthRadialClass τ t) x
+    have hcomm : U (g : C[F]) * U (widthRadialClass τ t) =
+        U (widthRadialClass τ t) * U (g : C[F]) := by
+      rw [← map_mul, ← map_mul, mul_comm]
+    have he := (mem_actionIsotype _ _ _).mp hx.2 g
+    change U (g : C[F]) x = (ω g : ℂ) • x at he
+    calc
+      _ = U (widthRadialClass τ t) (U (g : C[F]) x) := DFunLike.congr_fun hcomm x
+      _ = _ := by rw [he, map_smul]
+
+/-- The actual fixed-type radial action is a two-sided group. -/
+theorem spectralWidthFixedTypeKernelTranslation_add (r t : ℝ) :
+    let U := spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω
+    U (r + t) = U r * U t := by
+  intro U
+  apply ContinuousLinearMap.ext
+  intro x
+  apply Subtype.ext
+  change (ρ[F; a, hb, hs] (widthRadialClass τ (r + t))) x =
+    (ρ[F; a, hb, hs] (widthRadialClass τ r) * ρ[F; a, hb, hs] (widthRadialClass τ t)) x
+  rw [widthRadialClass_add, map_mul]
+
+/-- The origin acts by the identity on the fixed-type narrowing kernel. -/
+theorem spectralWidthFixedTypeKernelTranslation_zero :
+    spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω 0 = 1 := by
+  apply ContinuousLinearMap.ext
+  intro x
+  apply Subtype.ext
+  change (ρ[F; a, hb, hs] (widthRadialClass τ 0)) x = x.val
+  have hzero : widthRadialClass τ 0 = 1 := by
+    change τ (positiveRealLogEquiv.symm 1) = 1
+    simp
+  rw [hzero, map_one, one_apply_eq_self]
+
+/-- Strong continuity survives restriction to the fixed-type kernel. -/
+theorem continuous_spectralWidthFixedTypeKernelTranslation
+    (x : spectralWidthFixedTypeKernel a hα hb hs J ω) :
+    Continuous (fun t ↦ spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω t x) :=
+  (continuous_spectralWidthRadialTranslation a hb hs τ x.val).subtype_mk fun t ↦
+    (spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω t x).property
+
+include hτ in
+/-- The two-sided estimate on the actual fixed-type action. -/
+theorem norm_spectralWidthFixedTypeKernelTranslation_le (t : ℝ) :
+    ‖spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω t‖ ≤ Real.exp (2 * |t|) := by
+  refine ContinuousLinearMap.opNorm_le_bound _ (Real.exp_nonneg _) fun x ↦ ?_
+  change ‖ρ[F; a, hb, hs] (widthRadialClass τ t) x.val‖ ≤ Real.exp (2 * |t|) * ‖x.val‖
+  exact ((ρ[F; a, hb, hs] (widthRadialClass τ t)).le_opNorm _).trans
+    (mul_le_mul_of_nonneg_right
+      ((norm_spectralWidthQuotientTranslation_le a hb hs _).trans
+        (norm_hardySobolevRadialTranslation_orderThree_abs_le hb hs τ hτ t)) (norm_nonneg _))
+
+open scoped InnerProductSpace in
+/-- The actual fixed-type orthogonal lift loses only a vector in the wide theta space. -/
+private theorem spectralWidthFixedTypeKernelTranslation_lift_defect (t : ℝ) :
+    let K := spectralWidthFixedTypeKernel a hα hb hs J ω
+    let i := (spectralWidthQuotientOrthogonalLift a hb hs).comp K.subtypeL
+    let A := T[F; hb, hs, widthRadialClass τ t]
+    let U := spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω t
+    let O := A.comp i - i.comp U
+    (∀ x, O x ∈ Θ[F; a, hb, hs]) ∧ (∀ x y, ⟪i x, O y⟫_ℂ = 0) := by
+  intro K i A U O
+  let j := spectralWidthQuotientOrthogonalLift (F := F) a hb hs
+  let θ := Θ[F; a, hb, hs]
+  have hj := spectralWidthQuotientOrthogonalLift_spec (F := F) a hb hs
+  have hleft : j.adjoint.comp j = 1 := (j.norm_map_iff_adjoint_comp_self).mp hj.1
+  have hjAdj : j.adjoint = θ.mkQL := hj.2
+  have hqi (x : K) : θ.mkQL (i x) = x.val := by
+    change θ.mkQL (j x.val) = x.val
+    rw [← hjAdj]
+    exact DFunLike.congr_fun hleft x.val
+  have hqA (x : W[F; (1 / 2 : ℝ), 3]) :
+      θ.mkQL (A x) = ρ[F; a, hb, hs] (widthRadialClass τ t) (θ.mkQL x) :=
+    ((spectralSobolevIsotypeQuotient_isometry (F := F) a (neg_le_self hb) hs
+      (1 : PontryaginDual (ideleClassNorm F).ker)).choose_spec.1 (widthRadialClass τ t) x).symm
+  have hO (x : K) : θ.mkQL (O x) = 0 := by
+    change θ.mkQL (A (i x) - i (U x)) = 0
+    rw [map_sub, hqA, hqi, hqi]
+    exact sub_self _
+  refine ⟨fun x ↦ (Submodule.Quotient.mk_eq_zero θ).mp (hO x), ?_⟩
+  intro x y
+  change ⟪j x.val, O y⟫_ℂ = 0
+  rw [← ContinuousLinearMap.adjoint_inner_right, hjAdj, hO, inner_zero_right]
+
+include hI hJ in
 /-- The vector Laplace operator restricted to the fixed type narrowing kernel. -/
 @[no_expose] def spectralWidthFixedTypeKernelLaplace (c : ℂ) (hc : 2 < c.re) :
     spectralWidthFixedTypeKernel a hα hb hs J ω →L[ℂ]
@@ -16190,6 +16618,181 @@ include hI hJ in
       rw [← map_mul, ← map_mul, mul_comm]
     exact strongLaplace_mem_actionIsotype U (continuous_spectralWidthRadialTranslation a hb hs τ)
       2 (norm_spectralWidthRadialTranslation_orderThree_le a hb hs τ hτ) c hc ρ₀ hm ω hx.2
+
+include hτ in
+/-- The actual fixed-type Laplace transform is the strong integral of its own radial action. -/
+theorem spectralWidthFixedTypeKernelLaplace_eq_strongLaplace (c : ℂ) (hc : 2 < c.re) :
+    let U := spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω
+    spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ ω c hc =
+      strongLaplace U (continuous_spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω)
+        2 (fun t ht ↦ by
+          simpa only [abs_of_nonneg ht] using
+            norm_spectralWidthFixedTypeKernelTranslation_le a hα hb hs I J hI hJ τ hτ ω t) c hc := by
+  intro U
+  let K := spectralWidthFixedTypeKernel a hα hb hs J ω
+  have hC := continuous_spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω
+  have hN (t : ℝ) (ht : 0 ≤ t) : ‖U t‖ ≤ Real.exp (2 * t) := by
+    simpa only [abs_of_nonneg ht] using
+      norm_spectralWidthFixedTypeKernelTranslation_le a hα hb hs I J hI hJ τ hτ ω t
+  apply ContinuousLinearMap.ext
+  intro x
+  apply Subtype.ext
+  change spectralWidthRadialLaplace a hb hs τ hτ c hc x.val =
+    K.subtypeL (strongLaplace U hC 2 hN c hc x)
+  rw [spectralWidthRadialLaplace, strongLaplace_apply, strongLaplace_apply]
+  calc
+    _ = ∫ t in Ioi (0 : ℝ), K.subtypeL (orbitLaplaceIntegrand U c x t) := by
+      apply setIntegral_congr_fun measurableSet_Ioi
+      intro t _
+      change (Complex.exp (-(c * (t : ℂ)))) • ρ[F; a, hb, hs] (widthRadialClass τ t) x.val =
+        K.subtypeL ((Complex.exp (-(c * (t : ℂ)))) • U t x)
+      rw [map_smul]
+      rfl
+    _ = _ := K.subtypeL.integral_comp_comm (integrableOn_orbitLaplaceIntegrand U hC 2 hN hc x)
+
+include hI hJ hτ in
+open Filter in
+open scoped InnerProductSpace Topology in
+set_option maxHeartbeats 1500000 in
+/-- The order-three Gram slope and the adjoint versus backward slope on the
+actual fixed-type narrowing kernel both equal twice the compressed physical
+weight multiplier. -/
+theorem tendsto_spectralWidthFixedTypeKernelTranslation_gram_and_adjoint
+    (V : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; (1 / 2 : ℝ), 3])
+    (hV : ∀ f, (V f : C[F] → ℂ) =ᵐ[ν[F; (1 / 2 : ℝ), 3]]
+      fun x ↦ (orderThreePhysicalWeightProfile (logIdeleClassNorm F x) : ℂ) * f x)
+    (y : spectralWidthFixedTypeKernel a hα hb hs J ω) :
+    let K := spectralWidthFixedTypeKernel a hα hb hs J ω
+    let i := (spectralWidthQuotientOrthogonalLift a hb hs).comp K.subtypeL
+    let U := spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω
+    let P := i.adjoint.comp (V.comp i)
+    Tendsto (fun t : ℝ ↦ t⁻¹ • ((U t).adjoint (U t y) - y))
+      (𝓝[>] 0) (𝓝 ((2 : ℝ) • P y)) ∧
+    Tendsto (fun t : ℝ ↦ t⁻¹ • (((U t).adjoint - U (-t)) y))
+      (𝓝[>] 0) (𝓝 ((2 : ℝ) • P y)) := by
+  intro K i U P
+  let A (t : ℝ) := T[F; hb, hs, widthRadialClass τ t]
+  let D : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; (1 / 2 : ℝ), 3] := (2 : ℝ) • V
+  have hA0 : A 0 = 1 := by
+    have hg : widthRadialClass τ 0 = 1 := by
+      change τ (positiveRealLogEquiv.symm 1) = 1
+      simp
+    simp only [A, hg, map_one]
+  have hAadd (r t : ℝ) : A (r + t) = A r * A t := by
+    simp only [A, widthRadialClass_add, map_mul]
+  have hACont (x : W[F; (1 / 2 : ℝ), 3]) : Continuous (fun t ↦ A t x) :=
+    ((exists_hardySobolevTranslation μ[F] m[F] _ _ _ (neg_le_self hb) hs).choose_spec.2).comp
+      ((continuous_widthRadialClass τ).prodMk continuous_const)
+  have hANorm (t : ℝ) : ‖A t‖ ≤ Real.exp (2 * |t|) :=
+    norm_hardySobolevRadialTranslation_orderThree_abs_le hb hs τ hτ t
+  have hAAdjCont := continuous_adjoint_action_of_exp_bound A 2 hA0 hAadd hACont hANorm
+  have hAAdjNorm (t : ℝ) : ∃ M : ℝ, ∀ᶠ r in 𝓝 t, ‖(A r).adjoint‖ ≤ M := by
+    refine ⟨Real.exp (2 * (|t| + 1)), ?_⟩
+    filter_upwards [(isOpen_lt continuous_abs continuous_const).mem_nhds
+        (show |t| < |t| + 1 by linarith)] with r hr
+    have hr' : |r| < |t| + 1 := hr
+    rw [ContinuousLinearMap.adjoint.norm_map]
+    exact (hANorm r).trans (Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left hr'.le (by norm_num)))
+  have hEnergy (t : ℝ) (x z : W[F; (1 / 2 : ℝ), 3]) :
+      ⟪A t x, A t z⟫_ℂ - ⟪x, z⟫_ℂ = ∫ r in 0..t, ⟪A r x, D (A r z)⟫_ℂ := by
+    simpa only [A, widthRadialClass, D, smul_apply, inner_smul_right_eq_smul] using
+      hardySobolevTranslation_orderThree_energy hb hs τ hτ V hV x z t
+  have hAmbientSlope := tendsto_gram_slope_from_integral_energy A D hA0
+    (fun z ↦ continuous_strong_action_apply (fun t ↦ (A t).adjoint) (fun t ↦ D (A t z))
+      (D.continuous.comp (hACont z)) hAAdjCont hAAdjNorm) hEnergy
+  let B : ℝ := Real.exp 2
+  let L : ℝ := B * B * ‖D‖
+  let M : ℝ := B * L
+  have hB0 : 0 ≤ B := Real.exp_nonneg _
+  have hL0 : 0 ≤ L := mul_nonneg (mul_nonneg hB0 hB0) (norm_nonneg _)
+  have hM0 : 0 ≤ M := mul_nonneg hB0 hL0
+  have hB (t : ℝ) (ht : |t| ≤ 1) : ‖A t‖ ≤ B :=
+    (hANorm t).trans (Real.exp_le_exp.mpr (by linarith))
+  have hAmbientNorm (t : ℝ) (ht : |t| ≤ 1) : ‖(A t).adjoint * A t - 1‖ ≤ L * |t| :=
+    norm_gram_le_of_integral_energy A D hB0 hB hEnergy ht
+  let O (t : ℝ) := (A t).comp i - i.comp (U t)
+  let θ := Θ[F; a, hb, hs]
+  let j := spectralWidthQuotientOrthogonalLift (F := F) a hb hs
+  have hj := spectralWidthQuotientOrthogonalLift_spec (F := F) a hb hs
+  have hjAdj : j.adjoint = θ.mkQL := hj.2
+  have hi (x : K) : ‖i x‖ = ‖x‖ := hj.1 x.val
+  have hin : ‖i‖ ≤ 1 := i.opNorm_le_bound zero_le_one fun x ↦ by rw [hi, one_mul]
+  have hii : i.adjoint.comp i = 1 := i.norm_map_iff_adjoint_comp_self.mp hi
+  have hinner := i.inner_map_map_iff_adjoint_comp_self.mpr hii
+  have hiθ (x : K) : i x ∈ θᗮ := by
+    apply (θ.mem_orthogonal _).mpr
+    intro v hv
+    have hv0 : θ.mkQL v = 0 := (Submodule.Quotient.mk_eq_zero θ).mpr hv
+    change ⟪v, j x.val⟫_ℂ = 0
+    rw [← ContinuousLinearMap.adjoint_inner_left, hjAdj, hv0, inner_zero_left]
+  have hO (t : ℝ) : (∀ x, O t x ∈ θ) ∧ (∀ x z, ⟪i x, O t z⟫_ℂ = 0) :=
+    spectralWidthFixedTypeKernelTranslation_lift_defect a hα hb hs I J hI hJ τ ω t
+  have hInv (t : ℝ) : (A t).comp (A (-t)) = 1 := by
+    change A t * A (-t) = 1
+    rw [← hAadd, add_neg_cancel, hA0]
+  have hTheta (t : ℝ) (v : W[F; (1 / 2 : ℝ), 3]) (hv : v ∈ θ) : A t v ∈ θ := by
+    obtain ⟨ϱ, hϱ, _, _⟩ := exists_globalThetaSobolevAction (F := F) a (neg_le_self hb) hs
+    change T[F; hb, hs, widthRadialClass τ t] v ∈ θ
+    rw [← hϱ (widthRadialClass τ t) (⟨v, hv⟩ : θ)]
+    exact (ϱ (widthRadialClass τ t) (⟨v, hv⟩ : θ)).property
+  have hSplit (t : ℝ) (x : K) : O t x = A t (i x) - i (U t x) := rfl
+  have hGram (t : ℝ) (x : K) : (U t).adjoint (U t x) - x =
+      i.adjoint ((A t).adjoint (A t (i x)) - i x) - (O t).adjoint (O t x) := by
+    refine compressed_gram_eq_sub_offBlock (A t) (U t) i (O t) hinner ?_ (hO t).2 x
+    intro z
+    rw [hSplit]
+    abel
+  have ht1 : ∀ᶠ t : ℝ in 𝓝[>] 0, t < 1 :=
+    nhdsWithin_le_nhds (gt_mem_nhds (show (0 : ℝ) < 1 by norm_num))
+  have hAmb : ∀ᶠ t : ℝ in 𝓝[>] 0, ‖(A t).adjoint * A t - 1‖ ≤ L * t := by
+    filter_upwards [ht1, self_mem_nhdsWithin] with t ht ht0
+    have hp : 0 < t := ht0
+    simpa only [abs_of_pos hp] using hAmbientNorm t (by simpa only [abs_of_pos hp] using ht.le)
+  have hOff : ∀ᶠ t : ℝ in 𝓝[>] 0, ‖O t‖ ≤ M * t := by
+    filter_upwards [hAmb, ht1, self_mem_nhdsWithin] with t hLt ht ht0
+    have hp : 0 < t := ht0
+    have hBt : ‖A (-t)‖ ≤ B := hB (-t) (by simpa only [abs_neg, abs_of_pos hp] using ht.le)
+    refine (O t).opNorm_le_bound (mul_nonneg hM0 hp.le) fun x ↦ ?_
+    have hDefect := norm_orthogonal_translation_defect_le θ (A t) (A (-t))
+      (hInv t) (hTheta (-t)) (hiθ x) (hiθ (U t x)) ((hO t).1 x) (hSplit t x)
+    let S := (A t).adjoint * A t - 1
+    change ‖O t x‖ ≤ ‖A (-t)‖ * ‖S (i x)‖ at hDefect
+    calc
+      _ ≤ ‖A (-t)‖ * ‖S (i x)‖ := hDefect
+      _ ≤ B * (‖S‖ * ‖i x‖) := mul_le_mul hBt (S.le_opNorm _) (norm_nonneg _) hB0
+      _ ≤ B * ((L * t) * ‖i x‖) :=
+        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hLt (norm_nonneg _)) hB0
+      _ = _ := by rw [hi]; unfold M; ac_rfl
+  let Dk := i.adjoint.comp (D.comp i)
+  have hDk (x : K) : Dk x = (2 : ℝ) • P x := by
+    change i.adjoint ((2 : ℝ) • V (i x)) = (2 : ℝ) • i.adjoint (V (i x))
+    exact map_real_smul i.adjoint i.adjoint.continuous _ _
+  have hCompressed (x : K) :
+      Tendsto (fun t : ℝ ↦ t⁻¹ • ((U t).adjoint (U t x) - x)) (𝓝[>] 0) (𝓝 (Dk x)) :=
+    tendsto_gram_slope_of_isometric_compression A U i O D M hGram hOff hAmbientSlope x
+  have hBound := eventually_norm_gram_le_of_isometric_compression A U i O L M hin hM0
+    hGram hAmb hOff
+  have hU0 : U 0 = 1 := spectralWidthFixedTypeKernelTranslation_zero a hα hb hs I J hI hJ τ ω
+  have hUadd (r t : ℝ) : U (r + t) = U r * U t :=
+    spectralWidthFixedTypeKernelTranslation_add a hα hb hs I J hI hJ τ ω r t
+  have hBack (t : ℝ) (x : K) : U t (U (-t) x) = x := by
+    change (U t * U (-t)) x = x
+    rw [← hUadd, add_neg_cancel, hU0, one_apply_eq_self]
+  have hContBack (x : K) : Tendsto (fun t : ℝ ↦ U (-t) x) (𝓝[>] 0) (𝓝 x) := by
+    have hNeg : Tendsto (fun t : ℝ ↦ -t) (𝓝[>] 0) (𝓝 0) := by
+      simpa only [neg_zero] using
+        (continuous_neg.continuousAt (x := (0 : ℝ))).tendsto.mono_left nhdsWithin_le_nhds
+    have hCont : Continuous (fun t ↦ U t x) :=
+      continuous_spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ ω x
+    simpa only [Function.comp_def, hU0, one_apply_eq_self] using hCont.continuousAt.tendsto.comp hNeg
+  have hAdjoint := tendsto_adjoint_sub_backward_of_gram_slope U Dk (L + M ^ 2)
+    hBack hContBack hBound hCompressed y
+  let gramSlope := fun t : ℝ ↦ t⁻¹ • ((U t).adjoint (U t y) - y)
+  let adjointSlope := fun t : ℝ ↦ t⁻¹ • ((U t).adjoint - U (-t)) y
+  change Tendsto gramSlope (𝓝[>] 0) (𝓝 ((2 : ℝ) • P y)) ∧
+    Tendsto adjointSlope (𝓝[>] 0) (𝓝 ((2 : ℝ) • P y))
+  exact ⟨(congrArg (fun z : K ↦ Tendsto gramSlope (𝓝[>] 0) (𝓝 z)) (hDk y)).mp (hCompressed y),
+    (congrArg (fun z : K ↦ Tendsto adjointSlope (𝓝[>] 0) (𝓝 z)) (hDk y)).mp hAdjoint⟩
 
 /-- The fixed type Laplace operator retains the wide norm bound. -/
 theorem norm_spectralWidthFixedTypeKernelLaplace_le (c : ℂ) (hc : 2 < c.re) :
@@ -33383,6 +33986,294 @@ theorem resolvent_sub_eq_of_laplace_adjoint_defect
       change (t * Real.exp (-(w*t))) • (t⁻¹ • ((U t).adjoint - U (-t)) y) = _
       rw [smul_smul, mul_right_comm, mul_inv_cancel₀ hpos.ne', one_mul]
     _ = _ := RCLike.real_smul_eq_coe_smul (K := ℂ) _ _
+
+section StrongGroupLaplaceBalance
+
+open Filter MeasureTheory Set
+open scoped InnerProductSpace Topology
+
+/-- The adjoint of the vector integral of a real-weighted orbit is the vector
+integral of the adjoint orbit. This statement works on a restricted measure. -/
+theorem adjoint_apply_eq_integral_adjoint_orbit
+    {X H : Type*} [MeasurableSpace X] [NormedAddCommGroup H] [InnerProductSpace ℂ H]
+    [CompleteSpace H] (μ : Measure X) (U : X → H →L[ℂ] H) (k : X → ℝ)
+    (A : H →L[ℂ] H) (hA : ∀ x, A x = ∫ t, k t • U t x ∂μ)
+    (hU : ∀ x, Integrable (fun t ↦ k t • U t x) μ)
+    (hAdj : ∀ y, Integrable (fun t ↦ k t • (U t).adjoint y) μ) (y : H) :
+    A.adjoint y = ∫ t, k t • (U t).adjoint y ∂μ := by
+  apply ext_inner_left ℂ
+  intro x
+  rw [ContinuousLinearMap.adjoint_inner_right, hA]
+  change (innerSLFlip ℂ y) (∫ t, k t • U t x ∂μ) =
+    (innerSL ℂ x) (∫ t, k t • (U t).adjoint y ∂μ)
+  have hs : ∀ (r : ℝ) (z : ℂ), starRingEnd ℂ (r • z) = r • starRingEnd ℂ z := by
+    intro r z
+    simp [Algebra.smul_def]
+  rw [← (innerSLFlip ℂ y).integral_comp_commSL hs (hU x),
+    ← (innerSL ℂ x).integral_comp_comm (hAdj y)]
+  apply integral_congr_ae
+  apply Eventually.of_forall
+  intro t
+  change ⟪k t • U t x,y⟫_ℂ = ⟪x,k t • (U t).adjoint y⟫_ℂ
+  rw [inner_smul_left_eq_smul, inner_smul_right_eq_smul, ContinuousLinearMap.adjoint_inner_right]
+
+/-- The forward and backward Laplace families obey the bounded adjoint balance.
+The resolvent equations and the orbit integrals can be supplied by the existing
+semigroup Laplace construction. -/
+theorem adjoint_laplace_sub_backward_eq_of_strong_slope
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (U Rplus Rminus : ℝ → H →L[ℂ] H) (C : H →L[ℂ] H) (a c : ℝ) (ha : 0 ≤ a) (hc : a < c)
+    (hU : ∀ t : ℝ, ‖U t‖ ≤ Real.exp (a * |t|))
+    (hCont : ∀ y, Continuous (fun t ↦ U t y))
+    (hAdj : ∀ y, Continuous (fun t ↦ (U t).adjoint y))
+    (hPos : ∀ w > a, ∀ y, Rplus w y = ∫ t in Ioi (0 : ℝ), Real.exp (-(w*t)) • U t y)
+    (hNeg : ∀ w > a, ∀ y, Rminus w y = ∫ t in Ioi (0 : ℝ), Real.exp (-(w*t)) • U (-t) y)
+    (hRplus : ∀ u > a, ∀ w > a, ((w : ℂ) - u) • (Rplus u * Rplus w) = Rplus u - Rplus w)
+    (hRminus : ∀ u > a, ∀ w > a, ((w : ℂ) - u) • (Rminus u * Rminus w) = Rminus u - Rminus w)
+    (hSlope : ∀ y, Tendsto (fun t : ℝ ↦ t⁻¹ • ((U t).adjoint - U (-t)) y)
+      (𝓝[>] 0) (𝓝 (C y))) :
+    (Rplus c).adjoint - Rminus c = (Rplus c).adjoint * C * Rminus c := by
+  let A (w : ℝ) := (Rplus w).adjoint
+  have hA : ∀ᶠ w : ℝ in atTop, ((w : ℂ) - c) • (A c * A w) = A c - A w := by
+    filter_upwards [eventually_gt_atTop a] with w hw
+    have h := congrArg ContinuousLinearMap.adjoint (hRplus w hw c hc)
+    have heq : ((c : ℂ) - w) • (A c * A w) = A w - A c := by
+      have hs : starRingEnd ℂ ((c : ℂ) - w) = (c : ℂ) - w := by
+        have hreal (v : ℝ) : star (v : ℂ) = v := RCLike.conj_ofReal (K := ℂ) v
+        rw [starRingEnd_apply, star_sub, hreal, hreal]
+      have hp : (Rplus w * Rplus c).adjoint = A c * A w := by
+        change ((Rplus w).comp (Rplus c)).adjoint = (A c).comp (A w)
+        rw [ContinuousLinearMap.adjoint_comp]
+      change (((c : ℂ) - w) • (Rplus w * Rplus c)).adjoint = (Rplus w - Rplus c).adjoint at h
+      rw [LinearIsometryEquiv.map_smulₛₗ, hs, hp, map_sub] at h
+      exact h
+    rw [show (w : ℂ) - c = -((c : ℂ) - w) by abel, neg_smul, heq, neg_sub]
+  have hB : ∀ᶠ w : ℝ in atTop, ((w : ℂ) - c) • (Rminus w * Rminus c) = Rminus c - Rminus w := by
+    filter_upwards [eventually_gt_atTop a] with w hw
+    rw [show (w : ℂ) - c = -((c : ℂ) - w) by abel, neg_smul, hRminus w hw c hc, neg_sub]
+  have hContNeg (y : H) : Continuous (fun t : ℝ ↦ U (-t) y) := (hCont y).comp continuous_neg
+  have hInt (w : ℝ) (hw : a < w) (F : ℝ → H →L[ℂ] H)
+      (hF : ∀ y, Continuous (fun t ↦ F t y))
+      (hN : ∀ t > 0, ‖F t‖ ≤ Real.exp (a*t)) (y : H) :
+      IntegrableOn (fun t : ℝ ↦ Real.exp (-(w*t)) • F t y) (Ioi 0) := by
+    have hExp : IntegrableOn (fun t : ℝ ↦ Real.exp ((a-w)*t) * ‖y‖) (Ioi 0) :=
+      (integrableOn_exp_mul_Ioi (sub_neg.mpr hw) 0).mul_const _
+    have hm : Continuous (fun t : ℝ ↦ Real.exp (-(w*t)) • F t y) :=
+      (Real.continuous_exp.comp ((continuous_const.mul continuous_id).neg)).smul (hF y)
+    refine hExp.mono' hm.aestronglyMeasurable ?_
+    filter_upwards [self_mem_ae_restrict measurableSet_Ioi] with t ht
+    have hp : 0 < t := ht
+    rw [norm_smul, Real.norm_of_nonneg (Real.exp_pos _).le]
+    calc
+      _ ≤ Real.exp (-(w*t)) * (Real.exp (a*t) * ‖y‖) := mul_le_mul_of_nonneg_left
+        (((F t).le_opNorm y).trans (mul_le_mul_of_nonneg_right (hN t hp) (norm_nonneg y)))
+        (Real.exp_pos _).le
+      _ = _ := by rw [← mul_assoc, ← Real.exp_add, show -(w*t) + a*t = (a-w)*t by ring]
+  have hNormPos {t : ℝ} (ht : 0 < t) : ‖U t‖ ≤ Real.exp (a*t) := by
+    simpa only [abs_of_nonneg ht.le] using hU t
+  have hNormNeg {t : ℝ} (ht : 0 < t) : ‖U (-t)‖ ≤ Real.exp (a*t) := by
+    simpa only [abs_neg, abs_of_nonneg ht.le] using hU (-t)
+  have hNormAdj {t : ℝ} (ht : 0 < t) : ‖(U t).adjoint‖ ≤ Real.exp (a*t) := by
+    simpa only [LinearIsometryEquiv.norm_map] using hNormPos ht
+  have hEval : ∀ᶠ w : ℝ in atTop, ∀ y, (A w - Rminus w) y = ∫ t in Ioi (0 : ℝ),
+      Real.exp (-(w * t)) • ((U t).adjoint - U (-t)) y := by
+    filter_upwards [eventually_gt_atTop a] with w hw
+    intro y
+    have hIpos := hInt w hw U hCont (fun _ ↦ hNormPos)
+    have hIneg := hInt w hw (fun t ↦ U (-t)) hContNeg (fun _ ↦ hNormNeg)
+    have hIAdj := hInt w hw (fun t ↦ (U t).adjoint) hAdj (fun _ ↦ hNormAdj)
+    have hEv := adjoint_apply_eq_integral_adjoint_orbit (volume.restrict (Ioi 0))
+      U (fun t ↦ Real.exp (-(w*t))) (Rplus w) (hPos w hw) hIpos hIAdj y
+    change (Rplus w).adjoint y - Rminus w y = _
+    rw [hEv, hNeg w hw y, ← integral_sub (hIAdj y) (hIneg y)]
+    apply integral_congr_ae
+    apply Eventually.of_forall
+    intro t
+    change Real.exp (-(w*t)) • (U t).adjoint y - Real.exp (-(w*t)) • U (-t) y =
+      Real.exp (-(w*t)) • ((U t).adjoint y - U (-t) y)
+    rw [smul_sub]
+  refine resolvent_sub_eq_of_laplace_adjoint_defect U A Rminus C c a hA hB hEval ?_ ?_ hSlope
+  · intro y
+    exact ((hAdj y).sub (hContNeg y)).stronglyMeasurable
+  · intro y
+    let f (t : ℝ) := t⁻¹ • ((U t).adjoint - U (-t)) y
+    have hlim : Tendsto f (𝓝[>] 0) (𝓝 (C y)) := hSlope y
+    have hb : ∀ᶠ t : ℝ in 𝓝[>] 0, ‖f t‖ < ‖C y‖ + 1 :=
+      hlim.norm (gt_mem_nhds (lt_add_one _))
+    obtain ⟨ε, hε, hnear⟩ := Metric.mem_nhdsWithin_iff.mp hb
+    let M := max (‖C y‖ + 1) (2 * ‖y‖ / ε)
+    have hM : 0 ≤ M := by exact (by positivity : 0 ≤ ‖C y‖ + 1).trans (le_max_left _ _)
+    refine ⟨M, hM, fun t ht ↦ ?_⟩
+    have hExp : 1 ≤ Real.exp (a*t) := by rw [← Real.exp_zero]; exact Real.exp_le_exp.mpr (mul_nonneg ha ht.le)
+    by_cases h : t < ε
+    · have hnear' : ‖f t‖ < ‖C y‖ + 1 := hnear ⟨by simpa [Metric.mem_ball, Real.dist_eq, abs_of_pos ht] using h, ht⟩
+      exact ((hnear'.le.trans (le_max_left _ _))).trans
+        (by simpa only [mul_one] using mul_le_mul_of_nonneg_left hExp hM)
+    · have hi : t⁻¹ ≤ ε⁻¹ := inv_anti₀ hε (le_of_not_gt h)
+      have hn (F : H →L[ℂ] H) (hF : ‖F‖ ≤ Real.exp (a*t)) : ‖F y‖ ≤ Real.exp (a*t) * ‖y‖ :=
+        (F.le_opNorm y).trans (mul_le_mul_of_nonneg_right hF (norm_nonneg y))
+      rw [sub_apply, norm_smul, Real.norm_of_nonneg (inv_nonneg.mpr ht.le)]
+      calc
+        _ ≤ t⁻¹ * (‖(U t).adjoint y‖ + ‖U (-t) y‖) :=
+          mul_le_mul_of_nonneg_left (norm_sub_le _ _) (inv_nonneg.mpr ht.le)
+        _ ≤ ε⁻¹ * (Real.exp (a*t) * ‖y‖ + Real.exp (a*t) * ‖y‖) := by
+          gcongr
+          · exact hn _ (hNormAdj ht)
+          · exact hn _ (hNormNeg ht)
+        _ = (2 * ‖y‖ / ε) * Real.exp (a*t) := by rw [div_eq_mul_inv]; ring
+        _ ≤ _ := mul_le_mul_of_nonneg_right (le_max_right _ _) (Real.exp_pos _).le
+
+/-- A strongly continuous group with a normalized two-sided exponential norm
+bound satisfies the real adjoint resolvent balance once its strong slope is known. -/
+theorem adjoint_laplace_sub_backward_eq_of_group_slope
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (U Rplus Rminus : ℝ → H →L[ℂ] H) (C : H →L[ℂ] H) (a c : ℝ) (ha : 0 ≤ a) (hc : a < c)
+    (hU : ∀ t : ℝ, ‖U t‖ ≤ Real.exp (a * |t|))
+    (hCont : ∀ y, Continuous (fun t ↦ U t y))
+    (h0 : U 0 = 1) (hGroup : ∀ t s, U (t+s) = U t * U s)
+    (hPos : ∀ w > a, ∀ y, Rplus w y = ∫ t in Ioi (0 : ℝ), Real.exp (-(w*t)) • U t y)
+    (hNeg : ∀ w > a, ∀ y, Rminus w y = ∫ t in Ioi (0 : ℝ), Real.exp (-(w*t)) • U (-t) y)
+    (hRplus : ∀ u > a, ∀ w > a, ((w : ℂ) - u) • (Rplus u * Rplus w) = Rplus u - Rplus w)
+    (hRminus : ∀ u > a, ∀ w > a, ((w : ℂ) - u) • (Rminus u * Rminus w) = Rminus u - Rminus w)
+    (hSlope : ∀ y, Tendsto (fun t : ℝ ↦ t⁻¹ • ((U t).adjoint - U (-t)) y)
+      (𝓝[>] 0) (𝓝 (C y))) :
+    (Rplus c).adjoint - Rminus c = (Rplus c).adjoint * C * Rminus c := by
+  exact adjoint_laplace_sub_backward_eq_of_strong_slope U Rplus Rminus C a c ha hc hU hCont
+    (continuous_adjoint_action_of_exp_bound U a h0 hGroup hCont hU)
+    hPos hNeg hRplus hRminus hSlope
+
+/-- The actual strong Laplace integrals of a two-sided action satisfy the
+bounded real adjoint balance determined by its first variation. -/
+theorem strongLaplace_adjoint_sub_backward_of_group_slope
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (U : ℝ → H →L[ℂ] H) (C : H →L[ℂ] H) (a c : ℝ) (ha : 0 ≤ a) (hc : a < c)
+    (hU : ∀ t : ℝ, ‖U t‖ ≤ Real.exp (a * |t|))
+    (hCont : ∀ y, Continuous (fun t ↦ U t y))
+    (h0 : U 0 = 1) (hGroup : ∀ t s, U (t+s) = U t * U s)
+    (hSlope : ∀ y, Tendsto (fun t : ℝ ↦ t⁻¹ • ((U t).adjoint - U (-t)) y)
+      (𝓝[>] 0) (𝓝 (C y))) :
+    let V (t : ℝ) := U (-t)
+    let hVCont (y : H) : Continuous (fun t ↦ V t y) := (hCont y).comp continuous_neg
+    let hUpos (t : ℝ) (ht : 0 ≤ t) : ‖U t‖ ≤ Real.exp (a * t) := by
+      simpa only [abs_of_nonneg ht] using hU t
+    let hVpos (t : ℝ) (ht : 0 ≤ t) : ‖V t‖ ≤ Real.exp (a * t) := by
+      simpa only [V, abs_neg, abs_of_nonneg ht] using hU (-t)
+    let A := strongLaplace U hCont a hUpos (c : ℂ) (by simpa using hc)
+    let B := strongLaplace V hVCont a hVpos (c : ℂ) (by simpa using hc)
+    A.adjoint - B = A.adjoint * C * B := by
+  intro V hVCont hUpos hVpos A B
+  let R (S : ℝ → H →L[ℂ] H) (hSCont : ∀ y, Continuous (fun t ↦ S t y))
+      (hSpos : ∀ t ≥ 0, ‖S t‖ ≤ Real.exp (a * t)) (w : ℝ) : H →L[ℂ] H :=
+    if hw : a < w then strongLaplace S hSCont a hSpos (w : ℂ) (by simpa using hw) else 0
+  have hEval (S : ℝ → H →L[ℂ] H) (hSCont : ∀ y, Continuous (fun t ↦ S t y))
+      (hSpos : ∀ t ≥ 0, ‖S t‖ ≤ Real.exp (a * t)) {w : ℝ} (hw : a < w) (y : H) :
+      R S hSCont hSpos w y = ∫ t in Ioi (0 : ℝ), Real.exp (-(w*t)) • S t y := by
+    simp only [R, dite_eq_left hw, strongLaplace_apply]
+    apply setIntegral_congr_fun measurableSet_Ioi
+    intro t _
+    change Complex.exp (-((w : ℂ) * (t : ℂ))) • S t y = Real.exp (-(w * t)) • S t y
+    calc
+      _ = ((Real.exp (-(w * t)) : ℝ) : ℂ) • S t y := by
+        rw [← Complex.ofReal_mul, ← Complex.ofReal_neg, ← Complex.ofReal_exp]
+      _ = _ := (RCLike.real_smul_eq_coe_smul (K := ℂ) _ _).symm
+  have hRes (S : ℝ → H →L[ℂ] H) (hSCont : ∀ y, Continuous (fun t ↦ S t y))
+      (hSpos : ∀ t ≥ 0, ‖S t‖ ≤ Real.exp (a * t)) (hS₀ : S 0 = 1)
+      (hSMul : ∀ t r, S (t+r) = S t * S r) {u w : ℝ} (hu : a < u) (hw : a < w) :
+      ((w : ℂ) - u) • (R S hSCont hSpos u * R S hSCont hSpos w) =
+        R S hSCont hSpos u - R S hSCont hSpos w := by
+    simp only [R, dite_eq_left hu, dite_eq_left hw]
+    exact strongLaplace_resolvent_identity S hS₀ hSCont a hSpos (fun t _ r _ ↦ hSMul t r)
+      (u : ℂ) (w : ℂ) (by simpa using hu) (by simpa using hw)
+  have hV₀ : V 0 = 1 := by simpa only [V, neg_zero] using h0
+  have hVMul (t r : ℝ) : V (t+r) = V t * V r := by
+    change U (-(t+r)) = U (-t) * U (-r)
+    rw [show -(t+r) = -t + -r by ring, hGroup]
+  have hBal := adjoint_laplace_sub_backward_eq_of_group_slope U
+    (R U hCont hUpos) (R V hVCont hVpos) C a c ha hc hU hCont h0 hGroup
+    (fun w hw ↦ hEval U hCont hUpos hw)
+    (fun w hw ↦ hEval V hVCont hVpos hw)
+    (fun u hu w hw ↦ hRes U hCont hUpos h0 hGroup hu hw)
+    (fun u hu w hw ↦ hRes V hVCont hVpos hV₀ hVMul hu hw) hSlope
+  simpa only [R, dite_eq_left hc, A, B] using hBal
+
+end StrongGroupLaplaceBalance
+
+section ActualFixedTypeBalance
+
+open Filter Function MeasureTheory NumberField Set
+open scoped NNReal InnerProductSpace Topology
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "C[" K "]" => IdeleClassGroup (𝓞 K) K
+local notation "μ[" K "]" => ideleClassTamagawaMeasure K
+local notation "W[" K "; " c ", " s "]" => CompactIntervalSobolev μ[K] (logIdeleClassNorm K) (-c) c s
+local notation "ν[" K "; " c ", " s "]" => intervalSobolevMeasure μ[K] (logIdeleClassNorm K) (-c) c s
+local notation "Θ[" K "; " a ", " hc ", " hs "]" => globalThetaSobolev K a (neg_le_self hc) hs
+local notation "Q[" K "; " a ", " hc ", " hs "]" => spectralSobolevQuotient K a (neg_le_self hc) hs
+
+variable (a : ℝ) {α : ℝ} (hα : 0 ≤ α)
+    (hb : 0 ≤ (1 / 2 : ℝ)) (hs : 0 ≤ (3 : ℝ))
+    (I : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; α, 3])
+    (J : Q[F; a, hb, hs] →L[ℂ] Q[F; a, hα, hs])
+    (hI : ∀ x, (I x : C[F] → ℂ) =ᵐ[ν[F; α, 3]] (x : C[F] → ℂ))
+    (hJ : ∀ x, J (Θ[F; a, hb, hs].mkQ x) = Θ[F; a, hα, hs].mkQ (I x))
+    (τ : ℝ≥0ˣ →ₜ* C[F]) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : PontryaginDual (ideleClassNorm F).ker)
+
+include hI hJ hτ in
+/-- The strong Laplace transform of backward native fixed-type translation. -/
+@[no_expose] def spectralWidthFixedTypeKernelBackwardLaplace (c : ℂ) (hc : 2 < c.re) :
+    spectralWidthFixedTypeKernel a hα hb hs J χ →L[ℂ]
+      spectralWidthFixedTypeKernel a hα hb hs J χ :=
+  strongLaplace (fun t ↦ spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ (-t))
+    (fun x ↦ (continuous_spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ x).comp
+      continuous_neg) 2
+    (fun t ht ↦ by simpa only [abs_neg, abs_of_nonneg ht] using
+      norm_spectralWidthFixedTypeKernelTranslation_le a hα hb hs I J hI hJ τ hτ χ (-t)) c hc
+
+include hI hJ hτ in
+/-- The actual native fixed-type quotient has the bounded real Laplace balance,
+with the physical weight multiplier compressed by its orthogonal lift. -/
+theorem spectralWidthFixedTypeKernelLaplace_adjoint_sub_backward
+    (V : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; (1 / 2 : ℝ), 3])
+    (hV : ∀ f, (V f : C[F] → ℂ) =ᵐ[ν[F; (1 / 2 : ℝ), 3]]
+      fun x ↦ (orderThreePhysicalWeightProfile (logIdeleClassNorm F x) : ℂ) * f x)
+    (c : ℝ) (hc : 2 < c) :
+    let K := spectralWidthFixedTypeKernel a hα hb hs J χ
+    let i := (spectralWidthQuotientOrthogonalLift a hb hs).comp K.subtypeL
+    let P := i.adjoint.comp (V.comp i)
+    let R := spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (by simpa using hc)
+    let S := spectralWidthFixedTypeKernelBackwardLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (by simpa using hc)
+    R.adjoint - S = R.adjoint * ((2 : ℝ) • P) * S := by
+  intro K i P R S
+  let U := spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ
+  have hSlope (y : K) : Tendsto (fun t : ℝ ↦ t⁻¹ • ((U t).adjoint - U (-t)) y)
+      (𝓝[>] 0) (𝓝 (((2 : ℝ) • P) y)) :=
+    (tendsto_spectralWidthFixedTypeKernelTranslation_gram_and_adjoint a hα hb hs I J hI hJ τ hτ χ V hV y).2
+  have hBalance := strongLaplace_adjoint_sub_backward_of_group_slope U ((2 : ℝ) • P)
+    2 c (by norm_num) hc (norm_spectralWidthFixedTypeKernelTranslation_le a hα hb hs I J hI hJ τ hτ χ)
+    (continuous_spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ)
+    (spectralWidthFixedTypeKernelTranslation_zero a hα hb hs I J hI hJ τ χ)
+    (spectralWidthFixedTypeKernelTranslation_add a hα hb hs I J hI hJ τ χ) hSlope
+  have hR : R = strongLaplace U
+      (continuous_spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ)
+      2 (fun t ht ↦ by simpa only [abs_of_nonneg ht] using
+        norm_spectralWidthFixedTypeKernelTranslation_le a hα hb hs I J hI hJ τ hτ χ t)
+      (c : ℂ) (by simpa using hc) :=
+    spectralWidthFixedTypeKernelLaplace_eq_strongLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (by simpa using hc)
+  change R.adjoint - S = R.adjoint * _ * S
+  rw [hR]
+  exact hBalance
+
+end ActualFixedTypeBalance
 
 /-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
 Reconstruction: Taking the Hermitian part of the target operator changes
