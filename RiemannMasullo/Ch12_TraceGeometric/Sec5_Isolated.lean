@@ -32731,14 +32731,10 @@ theorem traceFormula_exteriorZeros_of_supportedInteriorProbe_order
 open FormalMultilinearSeries
 open scoped ENNReal
 
-private theorem eqOn_of_supportedTaylor_coeff_bound
-    {N D : ℂ → ℂ}
-    (hN : AnalyticOnNhd ℂ N (Metric.ball 0 1))
-    (hD : AnalyticOnNhd ℂ D (Metric.ball 0 1))
+private theorem analyticOnNhd_of_supportedTaylor_coeff_bound
     (a : ℕ → ℂ)
-    (hbound : ∀ (r : ℝ), 0 < r → r < 1 → ∃ C : ℝ, ∀ n, ‖a n‖ * r ^ n ≤ C)
-    (hnear : ∀ᶠ z in 𝓝 (0 : ℂ), N z = D z * ∑' n, a n * z ^ n) :
-    EqOn N (fun z => D z * ∑' n, a n * z ^ n) (Metric.ball 0 1) := by
+    (hbound : ∀ (r : ℝ), 0 < r → r < 1 → ∃ C : ℝ, ∀ n, ‖a n‖ * r ^ n ≤ C) :
+    AnalyticOnNhd ℂ (fun z : ℂ => ∑' n, a n * z ^ n) (Metric.ball 0 1) := by
   let p : FormalMultilinearSeries ℂ ℂ ℂ := ofScalars ℂ a
   have hradius : 1 ≤ p.radius := by
     by_contra! h
@@ -32752,17 +32748,26 @@ private theorem eqOn_of_supportedTaylor_coeff_bound
       intro n
       simpa only [p, ofScalars_norm] using hC n
     exact (not_lt_of_ge hrad) hr
-  have hsum : AnalyticOnNhd ℂ (fun z : ℂ => ∑' n, a n * z ^ n) (Metric.ball 0 1) := by
-    have hp := p.analyticOnNhd.mono (show Metric.ball (0 : ℂ) 1 ⊆ Metric.eball 0 p.radius from
-      fun z hz => by
-        have hnorm : ‖z‖ < 1 := by simpa [Metric.mem_ball, dist_zero_right] using hz
-        apply Metric.mem_eball.mpr
-        refine lt_of_lt_of_le ?_ hradius
-        rw [edist_dist, dist_zero_right, ← ENNReal.ofReal_one]
-        exact (ENNReal.ofReal_lt_ofReal_iff (by norm_num)).mpr hnorm)
-    change AnalyticOnNhd ℂ (ofScalarsSum a) (Metric.ball 0 1) at hp
-    simpa only [ofScalarsSum_eq_tsum, smul_eq_mul] using hp
-  exact hN.eqOn_of_preconnected_of_eventuallyEq (hD.mul hsum)
+  have hp := p.analyticOnNhd.mono (show Metric.ball (0 : ℂ) 1 ⊆ Metric.eball 0 p.radius from
+    fun z hz => by
+      have hnorm : ‖z‖ < 1 := by simpa [Metric.mem_ball, dist_zero_right] using hz
+      apply Metric.mem_eball.mpr
+      refine lt_of_lt_of_le ?_ hradius
+      rw [edist_dist, dist_zero_right, ← ENNReal.ofReal_one]
+      exact (ENNReal.ofReal_lt_ofReal_iff (by norm_num)).mpr hnorm)
+  change AnalyticOnNhd ℂ (ofScalarsSum a) (Metric.ball 0 1) at hp
+  simpa only [ofScalarsSum_eq_tsum, smul_eq_mul] using hp
+
+private theorem eqOn_of_supportedTaylor_coeff_bound
+    {N D : ℂ → ℂ}
+    (hN : AnalyticOnNhd ℂ N (Metric.ball 0 1))
+    (hD : AnalyticOnNhd ℂ D (Metric.ball 0 1))
+    (a : ℕ → ℂ)
+    (hbound : ∀ (r : ℝ), 0 < r → r < 1 → ∃ C : ℝ, ∀ n, ‖a n‖ * r ^ n ≤ C)
+    (hnear : ∀ᶠ z in 𝓝 (0 : ℂ), N z = D z * ∑' n, a n * z ^ n) :
+    EqOn N (fun z => D z * ∑' n, a n * z ^ n) (Metric.ball 0 1) := by
+  exact hN.eqOn_of_preconnected_of_eventuallyEq
+    (hD.mul (analyticOnNhd_of_supportedTaylor_coeff_bound a hbound))
     (convex_ball (0 : ℂ) 1).isPreconnected (by simp) hnear
 
 /-- The Cayley map from the unit disk to the right half-plane,
@@ -32893,6 +32898,89 @@ theorem traceFormula_exteriorZeros_of_supportedCayleyTaylor_bound
   intro χ hχ z hz
   obtain ⟨L, hL, hne, hzeros, hTaylor⟩ := hcoeff χ hχ
   linarith [re_le_half_of_supportedCayleyTaylor_bound hL hne hTaylor (hzeros z hz)]
+
+/-- Euler-side Taylor coefficients of the logarithmic derivative after the Cayley change of
+variable. The Cayley derivative is included in this logarithmic derivative. -/
+def supportedEulerCayleyLogDerivativeCoeff (L : ℂ → ℂ) (n : ℕ) : ℂ :=
+  let D (z : ℂ) := L (supportedEulerCayley z + (1 / 2 : ℂ))
+  iteratedDeriv n (fun z => deriv D z / D z) 0 / n.factorial
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: A unit Taylor radius for the logarithmic derivative at the absolute-side
+receiver excludes right zeros without a shifted numerator that could cancel a pole. -/
+theorem re_le_half_of_supportedCayleyLogDerivativeTaylor_bound
+    {L : ℂ → ℂ} (hL : AnalyticOnNhd ℂ L univ) (hne : L (3 / 2 : ℂ) ≠ 0)
+    (hcoeff : ∀ r : ℝ, 0 < r → r < 1 → ∃ C : ℝ,
+      ∀ n, ‖supportedEulerCayleyLogDerivativeCoeff L n‖ * r ^ n ≤ C)
+    {ρ : ℂ} (hρ : L ρ = 0) : ρ.re ≤ 1 / 2 := by
+  by_contra! hright
+  let D (z : ℂ) := L (supportedEulerCayley z + (1 / 2 : ℂ))
+  let a := supportedEulerCayleyLogDerivativeCoeff L
+  let S (z : ℂ) := ∑' n, a n * z ^ n
+  let U := Metric.ball (0 : ℂ) 1
+  have h0 : (0 : ℂ) ∈ U := by simp [U]
+  have hU : IsPreconnected U := (convex_ball (0 : ℂ) 1).isPreconnected
+  have hCayley : AnalyticOnNhd ℂ supportedEulerCayley U := by
+    intro q hq
+    unfold supportedEulerCayley
+    have hq1 : q ≠ 1 := by
+      intro heq
+      simp [heq, U, Metric.mem_ball] at hq
+    exact (analyticAt_const.add analyticAt_id).div
+      (analyticAt_const.sub analyticAt_id) (sub_ne_zero.mpr (Ne.symm hq1))
+  have hD : AnalyticOnNhd ℂ D U := by
+    intro z hz
+    let shift : ℂ → ℂ := fun q => supportedEulerCayley q + (1 / 2 : ℂ)
+    have hshift : AnalyticAt ℂ shift z := (hCayley z hz).add analyticAt_const
+    exact (hL (shift z) (mem_univ _)).comp hshift
+  have hD0 : D 0 ≠ 0 := by
+    have heq : supportedEulerCayley 0 + (1 / 2 : ℂ) = 3 / 2 := by
+      norm_num [supportedEulerCayley]
+    change L (supportedEulerCayley 0 + (1 / 2 : ℂ)) ≠ 0
+    rwa [heq]
+  have hquot : AnalyticAt ℂ (fun z => deriv D z / D z) 0 :=
+    (hD 0 h0).deriv.div (hD 0 h0) hD0
+  obtain ⟨r, hr⟩ := hquot.hasFPowerSeriesAt
+  have hnear : ∀ᶠ z in 𝓝 (0 : ℂ), deriv D z = D z * ∑' n, a n * z ^ n := by
+    filter_upwards [Metric.eball_mem_nhds (0 : ℂ) hr.r_pos,
+      (hD 0 h0).continuousAt.eventually_ne hD0] with z hz hne'
+    have hval := hr.sum hz
+    rw [zero_add] at hval
+    change deriv D z / D z = ofScalarsSum a z at hval
+    simp only [ofScalarsSum_eq_tsum, smul_eq_mul] at hval
+    exact ((div_eq_iff hne').mp hval).trans (mul_comm _ _)
+  have heq := eqOn_of_supportedTaylor_coeff_bound hD.deriv hD a hcoeff hnear
+  have hS : AnalyticOnNhd ℂ S U := analyticOnNhd_of_supportedTaylor_coeff_bound a hcoeff
+  let w := ρ - (1 / 2 : ℂ)
+  have hw : 0 < w.re := by
+    change 0 < (ρ - (1 / 2 : ℂ)).re
+    simp only [Complex.sub_re, Complex.div_ofNat_re, Complex.one_re]
+    linarith
+  obtain ⟨z, hz, hzval⟩ := supportedEulerCayley_preimage hw
+  change z ∈ U at hz
+  have hz0 : D z = 0 := by
+    dsimp [D]
+    rw [hzval, show w + (1 / 2 : ℂ) = ρ by dsimp [w]; ring, hρ]
+  have hnTop : analyticOrderAt D z ≠ ⊤ := by
+    intro ht
+    exact hD0 (hD.eqOn_zero_of_preconnected_of_eventuallyEq_zero hU hz
+      (analyticOrderAt_eq_top.mp ht) h0)
+  have hloc : deriv D =ᶠ[𝓝 z] D * S := by
+    have hmem : U ∈ 𝓝 z := Metric.isOpen_ball.mem_nhds hz
+    filter_upwards [hmem] with q hq using heq hq
+  have horder := analyticOrderAt_congr hloc
+  rw [analyticOrderAt_mul (hD z hz) (hS z hz)] at horder
+  have hdrop : analyticOrderAt (deriv D) z + 1 = analyticOrderAt D z := by
+    simpa only [hz0, sub_zero] using (hD z hz).analyticOrderAt_deriv_add_one
+  rw [horder] at hdrop
+  have hle : analyticOrderAt D z + 1 ≤ analyticOrderAt D z := by
+    calc
+      analyticOrderAt D z + 1 ≤ (analyticOrderAt D z + analyticOrderAt S z) + 1 := by
+        gcongr <;> exact le_add_of_nonneg_right bot_le
+      _ = analyticOrderAt D z := hdrop
+  obtain ⟨k, hk⟩ := ENat.ne_top_iff_exists.mp hnTop
+  rw [← hk] at hle
+  exact (not_le_of_gt (by exact_mod_cast Nat.lt_succ_self k : (k : ℕ∞) < k + 1)) hle
 
 /-- The entire pole-cleared rational completion, equal to twice Riemann's xi function. -/
 def supportedCompletedRiemannXi (s : ℂ) : ℂ :=
@@ -37867,7 +37955,233 @@ theorem tendsto_finite_strict_divisor_sum
   rw [Finset.sum_subtype_eq_sum_filter (s := S i) (p := p)
     (fun z : ℂ ↦ (D(χ) z : ℝ) * w z), hfilter]
 
+private theorem poleCleared_trivial_order_zero :
+    meromorphicOrderAt (completedL((1 : U𝔽))) 0 = -1 := by
+  have hreflect : meromorphicOrderAt (completedL((1 : U𝔽))) 1 =
+      meromorphicOrderAt (completedL((1 : U𝔽))) 0 := by
+    change meromorphicOrderAt (continuedCompletedHeckeL (1 : U𝔽)) 1 = _
+    simpa only [map_zero, sub_zero] using
+      completedHeckeL_sameCharacter_reflected_order (1 : U𝔽) 0 (by norm_num)
+  exact hreflect.symm.trans completed_trivial_order_one
+
+local notation "polarPoly" => (fun s : ℂ => s * (s - 1))
+
+/-- The completed Hecke function with the two principal simple poles removed.
+Normalization on the norm section makes the nonprincipal branch entire. -/
+def supportedPoleClearedHeckeL (χ : U𝔽) : ℂ → ℂ :=
+  if χ = 1 then toMeromorphicNFOn (polarPoly * completedL(χ)) univ else completedL(χ)
+
+private theorem poleCleared_trivial_raw_meromorphic :
+    MeromorphicOn (polarPoly * completedL((1 : U𝔽))) univ := by
+  intro z hz
+  exact (show AnalyticAt ℂ polarPoly z by fun_prop).meromorphicAt.mul
+    ((continuedCompletedHeckeL_spec (1 : U𝔽)).1.meromorphicOn z hz)
+
+private theorem poleCleared_trivial_order (z : ℂ) :
+    meromorphicOrderAt (supportedPoleClearedHeckeL (1 : U𝔽)) z =
+      max 0 (meromorphicOrderAt completedL((1 : U𝔽)) z) := by
+  have hL := continuedCompletedHeckeL_spec (1 : U𝔽)
+  rw [supportedPoleClearedHeckeL, ite_eq_left rfl,
+    meromorphicOrderAt_toMeromorphicNFOn poleCleared_trivial_raw_meromorphic (mem_univ z)]
+  by_cases hz0 : z = 0
+  · subst z
+    have hP : meromorphicOrderAt polarPoly (0 : ℂ) = 1 := by
+      rw [show polarPoly = (fun s : ℂ => s - 1) * id by
+        funext s; exact mul_comm _ _,
+        meromorphicOrderAt_mul_of_ne_zero (show AnalyticAt ℂ (fun s : ℂ => s - 1) 0 by fun_prop)
+          (by norm_num)]
+      change meromorphicOrderAt (fun s : ℂ => s) 0 = 1
+      simpa only [sub_zero] using (meromorphicOrderAt_id_sub_const (x := (0 : ℂ)))
+    rw [meromorphicOrderAt_mul (show AnalyticAt ℂ polarPoly 0 by fun_prop).meromorphicAt
+      (hL.1.meromorphicOn _ (mem_univ _)), hP, poleCleared_trivial_order_zero]
+    rw [max_eq_left (show (-1 : WithTop ℤ) ≤ 0 from
+      WithTop.coe_le_coe.mpr (by decide : (-1 : ℤ) ≤ 0))]
+    norm_num
+  by_cases hz1 : z = 1
+  · subst z
+    have hP : meromorphicOrderAt polarPoly (1 : ℂ) = 1 := by
+      change meromorphicOrderAt (id * (· - (1 : ℂ))) (1 : ℂ) = 1
+      rw [meromorphicOrderAt_mul_of_ne_zero analyticAt_id one_ne_zero]
+      exact meromorphicOrderAt_id_sub_const
+    rw [meromorphicOrderAt_mul (show AnalyticAt ℂ polarPoly 1 by fun_prop).meromorphicAt
+      (hL.1.meromorphicOn _ (mem_univ _)), hP, completed_trivial_order_one]
+    rw [max_eq_left (show (-1 : WithTop ℤ) ≤ 0 from
+      WithTop.coe_le_coe.mpr (by decide : (-1 : ℤ) ≤ 0))]
+    norm_num
+  rw [meromorphicOrderAt_mul_of_ne_zero (show AnalyticAt ℂ polarPoly z by fun_prop)
+    (mul_ne_zero hz0 (sub_ne_zero.mpr hz1)), max_eq_right]
+  exact (completedHeckeL_one_analyticOnNhd _ hL.1 hL.2 z (by simp [hz0, hz1])).meromorphicOrderAt_nonneg
+
+theorem supportedPoleClearedHeckeL_analytic
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1) :
+    AnalyticOnNhd ℂ (supportedPoleClearedHeckeL χ) univ := by
+  by_cases he : χ = 1
+  · subst χ
+    intro z hz
+    have hn : MeromorphicNFAt (supportedPoleClearedHeckeL (1 : U𝔽)) z := by
+      simpa [supportedPoleClearedHeckeL] using
+        (meromorphicNFOn_toMeromorphicNFOn (polarPoly * completedL((1 : U𝔽))) univ) hz
+    apply hn.meromorphicOrderAt_nonneg_iff_analyticAt.mp
+    rw [poleCleared_trivial_order]
+    exact le_max_left _ _
+  · rw [supportedPoleClearedHeckeL, ite_eq_right he]
+    obtain ⟨hL, h⟩ := continuedCompletedHeckeL_spec χ
+    intro z _
+    exact (completedHeckeL_continuation_entire χ _ hL h
+      (normalized_nontrivial_on_kernel τ hτ χ hχ he)).analyticAt z
+
+/-- Order is unchanged away from the principal poles, which become regular nonzero points. -/
+theorem supportedPoleClearedHeckeL_order
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1) (z : ℂ) :
+    meromorphicOrderAt (supportedPoleClearedHeckeL χ) z =
+      max 0 (meromorphicOrderAt completedL(χ) z) := by
+  by_cases he : χ = 1
+  · subst χ
+    exact poleCleared_trivial_order z
+  · have hpos := (supportedPoleClearedHeckeL_analytic τ hτ χ hχ z
+      (mem_univ z)).meromorphicOrderAt_nonneg
+    rw [supportedPoleClearedHeckeL, ite_eq_right he] at hpos ⊢
+    exact (max_eq_right hpos).symm
+
+/-- The entire representative agrees with the completed Euler product in the half-plane
+of absolute convergence, with the principal polynomial explicitly retained. -/
+theorem supportedPoleClearedHeckeL_eq_euler
+    (χ : U𝔽) (s : ℂ) (hs : 1 < s.re) :
+    supportedPoleClearedHeckeL χ s =
+      (if χ = 1 then s * (s - 1) else 1) *
+        (heckeGammaFactor χ s * finiteHeckeL χ ⟨s, hs⟩) := by
+  have hEuler : completedL(χ) s = heckeGammaFactor χ s * finiteHeckeL χ ⟨s, hs⟩ :=
+    (continuedCompletedHeckeL_spec χ).2 ⟨s, hs⟩
+  rw [← hEuler]
+  split_ifs with he
+  · subst χ
+    have hs0 : s ≠ 0 := by
+      intro h
+      norm_num [h] at hs
+    have hs1 : s ≠ 1 := by
+      intro h
+      norm_num [h] at hs
+    have hA := completedHeckeL_one_analyticOnNhd _ (continuedCompletedHeckeL_spec (1 : U𝔽)).1
+      (continuedCompletedHeckeL_spec (1 : U𝔽)).2 s (by simp [hs0, hs1])
+    rw [supportedPoleClearedHeckeL, ite_eq_left rfl,
+      toMeromorphicNFOn_eq_toMeromorphicNFAt poleCleared_trivial_raw_meromorphic (mem_univ s),
+      toMeromorphicNFAt_eq_self.mpr (((show AnalyticAt ℂ polarPoly s by fun_prop).mul hA).meromorphicNFAt)]
+    rfl
+  · rw [supportedPoleClearedHeckeL, ite_eq_right he, one_mul]
+
+theorem supportedPoleClearedHeckeL_ne_zero_of_one_lt
+    (χ : U𝔽) (z : ℂ) (hz : 1 < z.re) : supportedPoleClearedHeckeL χ z ≠ 0 := by
+  rw [supportedPoleClearedHeckeL_eq_euler χ z hz]
+  apply mul_ne_zero _ (mul_ne_zero (heckeGammaFactor_ne_zero_of_re_pos χ (by linarith))
+    (finiteHeckeL_ne_zero_of_one_lt_re χ ⟨z, hz⟩))
+  split_ifs
+  · exact mul_ne_zero (fun h => by norm_num [h] at hz)
+      (sub_ne_zero.mpr (fun h => by norm_num [h] at hz))
+  · exact one_ne_zero
+
+theorem supportedPoleClearedHeckeL_zero_iff
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : U𝔽) (hχ : ∀ t, χ (τ t) = 1) (z : ℂ) :
+    supportedPoleClearedHeckeL χ z = 0 ↔
+      0 < MeromorphicOn.divisor completedL(χ) univ z := by
+  obtain ⟨hL, heq⟩ := continuedCompletedHeckeL_spec χ
+  have hn₂ : meromorphicOrderAt completedL(χ) (2 : ℂ) ≠ ⊤ := by
+    intro ht
+    have hpos : 0 < meromorphicOrderAt completedL(χ) (2 : ℂ) := by
+      rw [ht]
+      exact WithTop.coe_lt_top (0 : ℤ)
+    have hcontra := completedHeckeL_continuation_zeros χ _ hL heq
+      (by norm_num : 0 < (2 : ℂ).re) hpos
+    norm_num at hcontra
+  have hNz := hL.meromorphicOn.meromorphicOrderAt_ne_top_of_isPreconnected
+    isPreconnected_univ (mem_univ (2 : ℂ)) (mem_univ z) hn₂
+  have hdiv : 0 < MeromorphicOn.divisor completedL(χ) univ z ↔
+      0 < meromorphicOrderAt completedL(χ) z := by
+    rw [MeromorphicOn.divisor_apply hL.meromorphicOn (mem_univ z)]
+    obtain ⟨k, hk⟩ := WithTop.ne_top_iff_exists.mp hNz
+    rw [← hk, WithTop.untop₀_coe]
+    exact_mod_cast Iff.rfl
+  have ha := supportedPoleClearedHeckeL_analytic τ hτ χ hχ z (mem_univ z)
+  have he := ha.meromorphicNFAt.meromorphicOrderAt_eq_zero_iff
+  rw [hdiv]
+  constructor
+  · intro hm
+    have hpos : 0 < meromorphicOrderAt (supportedPoleClearedHeckeL χ) z :=
+      lt_of_le_of_ne ha.meromorphicOrderAt_nonneg (Ne.symm (fun h => he.mp h hm))
+    rw [supportedPoleClearedHeckeL_order τ hτ χ hχ] at hpos
+    exact (lt_max_iff.mp hpos).resolve_left (lt_irrefl _)
+  · intro hz
+    by_contra hn
+    have horder := he.mpr hn
+    rw [supportedPoleClearedHeckeL_order τ hτ χ hχ, max_eq_right hz.le] at horder
+    exact hz.ne' horder
+
 end RiemannMasullo.Isolated.LogModulusDivisor
+
+namespace RiemannMasullo.Isolated
+
+open LogModulusDivisor
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+variable {F : Type*} [Field F] [NumberField F]
+local notation "C𝔽" => IdeleClassGroup (𝓞 F) F
+local notation "m𝔽" => (continuousIdeleClassNorm F : C𝔽 →ₜ* ℝ≥0ˣ)
+local notation "μ𝔽" => ideleClassTamagawaMeasure F
+local notation "D(" χ "," z ")" =>
+  MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) χ) univ z
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: The Taylor bound on the actual pole-cleared Hecke completions
+implies exterior cancellation at every positive half-width. -/
+theorem traceFormula_exteriorZeros_of_poleClearedEulerTaylor_bound
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport C𝔽) (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0)
+    {α : ℝ} (hα : 0 < α)
+    (hcoeff : ∀ χ : PontryaginDual C𝔽, (∀ t, χ (τ t) = 1) →
+      HasSupportedCayleyTaylorBound (supportedPoleClearedHeckeL χ)) :
+    let Z := {z : {χ : PontryaginDual C𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < D(z.1.val, z.2) ∧ α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (D(z.val.1.val, z.val.2) : ℂ) *
+        modulatedFourierMellin m𝔽 univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩ μ𝔽 φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  exact traceFormula_exteriorZeros_of_supportedCayleyTaylor_bound τ hτ φ hφ hα
+    (fun χ hχ => ⟨supportedPoleClearedHeckeL χ, supportedPoleClearedHeckeL_analytic τ hτ χ hχ,
+      ⟨2, supportedPoleClearedHeckeL_ne_zero_of_one_lt χ 2 (by norm_num)⟩,
+      fun z => (supportedPoleClearedHeckeL_zero_iff τ hτ χ hχ z).mpr, hcoeff χ hχ⟩)
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: Subexponential Taylor growth of the actual Euler logarithmic derivative
+at one fixed receiver per normalized Hecke type suffices for exterior cancellation. -/
+theorem traceFormula_exteriorZeros_of_eulerLogDerivativeTaylor_bound
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport C𝔽) (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0)
+    {α : ℝ} (hα : 0 < α)
+    (hcoeff : ∀ χ : PontryaginDual C𝔽, (∀ t, χ (τ t) = 1) →
+      ∀ r : ℝ, 0 < r → r < 1 → ∃ C : ℝ, ∀ n,
+        ‖supportedEulerCayleyLogDerivativeCoeff (supportedPoleClearedHeckeL χ) n‖ * r ^ n ≤ C) :
+    let Z := {z : {χ : PontryaginDual C𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < D(z.1.val, z.2) ∧ α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (D(z.val.1.val, z.val.2) : ℂ) *
+        modulatedFourierMellin m𝔽 univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩ μ𝔽 φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_normalized_right_bound τ hτ φ hφ
+  intro χ hχ z hz
+  have hr := re_le_half_of_supportedCayleyLogDerivativeTaylor_bound
+    (supportedPoleClearedHeckeL_analytic τ hτ χ hχ)
+    (supportedPoleClearedHeckeL_ne_zero_of_one_lt χ (3 / 2) (by norm_num))
+    (hcoeff χ hχ) ((supportedPoleClearedHeckeL_zero_iff τ hτ χ hχ z).mpr hz)
+  linarith
+
+end RiemannMasullo.Isolated
 
 end WeightedDivisors
 
