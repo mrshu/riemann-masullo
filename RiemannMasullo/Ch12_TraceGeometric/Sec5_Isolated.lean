@@ -34714,6 +34714,836 @@ theorem subsingleton_of_scaled_hermitianTrace_upper
 
 end HermitianLaplaceTrace
 
+section NativeReflection
+
+open MeasureTheory NumberField
+open scoped ContDiff ENNReal NumberField.AdeleRing
+
+section
+
+private theorem elementarySchwartzSubmodule_conj_mem {m n r : ℕ} {D : Type*}
+    {f : ElementaryLieGroup m n r D → ℂ} (hf : f ∈ elementarySchwartzSubmodule m n r D) :
+    (fun x ↦ star (f x)) ∈ elementarySchwartzSubmodule m n r D := by
+  have hPart (β : Fin m → ℕ) (γ : Fin n → ℕ)
+      (xt : EuclideanSpace ℝ (Fin m) × EuclideanSpace ℝ (Fin n)) (a : Fin r → ℤ) (b : D) :
+      elementaryPartial (fun x ↦ star (f x)) β γ xt a b =
+        star (elementaryPartial f β γ xt a b) := by
+    dsimp only [elementaryPartial]
+    rw [show (fun v ↦ star (f (elementaryCover v a b))) =
+      Complex.conjCLE ∘ (fun v ↦ f (elementaryCover v a b)) from rfl,
+      Complex.conjCLE.iteratedFDeriv_comp_left]
+    rfl
+  have hBound (i : ElementarySchwartzIndex m n r) :
+      elementarySchwartzBound (fun x ↦ star (f x)) i = elementarySchwartzBound f i := by
+    unfold elementarySchwartzBound
+    simp only [hPart, nnNorm_mul, nnNorm_star]
+  change ((∀ a b, ContDiff ℝ (∞ : ℕ∞ω) (fun xt ↦ f (elementaryCover xt a b))) ∧
+    ∀ i, elementarySchwartzBound f i < (⊤ : ℝ≥0∞)) at hf
+  refine ⟨fun a b ↦ Complex.conjCLE.contDiff.comp (hf.1 a b), fun i ↦ ?_⟩
+  rw [hBound]
+  exact hf.2 i
+
+/-- Pointwise conjugation preserves the Schwartz–Bruhat space. -/
+theorem exists_schwartzBruhat_pointwiseConj {G : Type*} [CommGroup G] [TopologicalSpace G]
+    [IsTopologicalGroup G] [T2Space G] [LocallyCompactSpace G] (f : SchwartzBruhat G) :
+    ∃ c : SchwartzBruhat G, ∀ x, c x = star (f x) := by
+  classical
+  obtain ⟨a, e, s, hs⟩ := (mem_schwartzBruhatSubmodule_iff _).1
+    (SchwartzBruhat.toSubmodule G f).property
+  let ds := (show elementarySchwartzSubmodule e.realDim e.torusDim e.latticeRank e.finiteFactor from s)
+  let c : SchwartzBruhatStage e := ⟨fun y ↦ star (ds.val y), elementarySchwartzSubmodule_conj_mem ds.property⟩
+  refine ⟨SchwartzBruhat.ofStage a e c, fun x ↦ ?_⟩
+  have he := congrFun hs x
+  change schwartzBruhatStageRealization a e s x = f x at he
+  rw [← he, SchwartzBruhat.ofStage_apply, schwartzBruhatStageRealization_apply,
+    schwartzBruhatStageRealization_apply]
+  split_ifs <;> simp [c, ds]
+
+variable {F : Type*} [Field F] [NumberField F]
+
+/-- Conjugation of a polar-free adelic test preserves both polar conditions
+and conjugates its theta function. -/
+theorem exists_polarFreeTheta_pointwiseConj (f : adelePolarSubspace F) :
+    ∃ c : adelePolarSubspace F, ∀ g, adelicTheta c.val g = star (adelicTheta f.val g) := by
+  let : MeasurableSpace (𝔸[F]) := borel _
+  let : T2Space (Multiplicative 𝔸[F]) := adeleGroupT2 F
+  let : LocallyCompactSpace (Multiplicative 𝔸[F]) := adeleGroupLocallyCompact F
+  obtain ⟨c, hc⟩ := exists_schwartzBruhat_pointwiseConj f.val
+  have hf := (mem_adelePolarSubspace f.val).1 f.property
+  have hcPolar : c ∈ adelePolarSubspace F := by
+    apply (mem_adelePolarSubspace c).2
+    refine ⟨by rw [hc, hf.1, star_zero], ?_⟩
+    rw [(adeleSchwartzFourier_apply_zero c).2]
+    calc
+      _ = ∫ x, (starRingEnd ℂ) (f.val (Multiplicative.ofAdd x)) ∂additiveTamagawaMeasure F :=
+        integral_congr_ae (ae_of_all _ fun x ↦ hc (Multiplicative.ofAdd x))
+      _ = (starRingEnd ℂ) (∫ x, f.val (Multiplicative.ofAdd x) ∂additiveTamagawaMeasure F) :=
+        integral_conj
+      _ = 0 := by rw [← (adeleSchwartzFourier_apply_zero f.val).2, hf.2, map_zero]
+  refine ⟨⟨c,hcPolar⟩, ?_⟩
+  intro g
+  obtain ⟨u, rfl⟩ := QuotientGroup.mk_surjective g
+  rw [adelicTheta_mk, adelicTheta_mk, tsum_star]
+  simp_rw [hc]
+
+end
+
+open MeasureTheory NumberField Set
+open scoped ENNReal NNReal NumberField.AdeleRing
+
+section
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+noncomputable section
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "C[" K "]" => IdeleClassGroup (𝓞 K) K
+local notation "μ[" K "]" => ideleClassTamagawaMeasure K
+local notation "W[" K "; " b ", " s "]" =>
+  CompactIntervalSobolev μ[K] (logIdeleClassNorm K) (-b) b s
+local notation "ν[" K "; " b ", " s "]" =>
+  intervalSobolevMeasure μ[K] (logIdeleClassNorm K) (-b) b s
+local notation "m[" K "]" => (continuousIdeleClassNorm K : C[K] →ₜ* ℝ≥0ˣ)
+
+/-- Conjugate inversion on the actual representatives preserves the closed
+native theta subspace at the central exponent. -/
+theorem globalThetaSobolev_conj_inversion_mem {b s : ℝ} (hb : 0 ≤ b) (hs : 0 ≤ s)
+    (J : W[F; b, s] → W[F; b, s]) (hcont : Continuous J)
+    (hJ : ∀ f, (J f : C[F] → ℂ) =ᵐ[ν[F; b, s]] fun x ↦ star (f x⁻¹))
+    {f : W[F; b,s]} (hf : f ∈ globalThetaSobolev F (1/2) (neg_le_self hb) hs) :
+    J f ∈ globalThetaSobolev F (1/2) (neg_le_self hb) hs := by
+  let ν := ν[F; b, s]
+  let θ := globalThetaSobolev F (1/2) (neg_le_self hb) hs
+  have hclosed : IsClosed (J ⁻¹' (θ : Set W[F; b, s])) :=
+    (globalThetaSobolev_closed_complete_separable (F := F) (1/2) (neg_le_self hb) hs).1.preimage hcont
+  let hE := (existsUnique_globalThetaSobolevEmbedding (F := F) (1/2) (-b) b s (neg_le_self hb) hs).exists
+  let E := hE.choose
+  change f ∈ closure (Set.range E) at hf
+  refine closure_minimal ?_ hclosed hf
+  rintro _ ⟨z, rfl⟩
+  induction z using Quot.ind with
+  | mk g =>
+    let gFo : adelePolarSubspace F := ⟨adeleSchwartzFourier g.val, adelePolarSubspace_fourier g⟩
+    obtain ⟨gstar, hgstar⟩ := exists_polarFreeTheta_pointwiseConj gFo
+    have hae : ν ≪ μ[F] := withDensity_absolutelyContinuous _ _
+    have : (μ[F]).Regular := (ideleClassTamagawaMeasure_isWeil F).2.1
+    have hInv : MeasurePreserving (Inv.inv : C[F] → C[F]) μ[F] μ[F] :=
+      Measure.measurePreserving_inv μ[F]
+    have hE_inv := hae.ae_eq (hInv.quasiMeasurePreserving.ae_eq_comp (hE.choose_spec.2 g))
+    have heq : E (Submodule.Quotient.mk gstar) = J (E (Submodule.Quotient.mk g)) := by
+      apply Lp.ext
+      filter_upwards [hae.ae_eq (hE.choose_spec.2 gstar), hE_inv, hJ (E (Submodule.Quotient.mk g))]
+        with x hx hx' hx''
+      change (E (Submodule.Quotient.mk g) : C[F] → ℂ) x⁻¹ =
+        modulationWeight m[F] (1/2) (adelicTheta g.val) x⁻¹ at hx'
+      rw [hx, hx'', hx']
+      have hFourier := globalThetaSobolev_fourier_weight (F := F) (1/2) g x
+      rw [show (1 : ℝ) - 1/2 = 1/2 by norm_num] at hFourier
+      rw [← hFourier]
+      change _ * adelicTheta gstar.val x = star (_ * adelicTheta gFo.val x)
+      simp [hgstar, mul_comm]
+    change J (E (Submodule.Quotient.mk g)) ∈ closure (Set.range E)
+    exact subset_closure ⟨Submodule.Quotient.mk gstar, heq⟩
+
+end
+end
+
+open MeasureTheory
+open scoped ENNReal InnerProductSpace
+
+section
+
+private theorem symmetric_intervalSobolevDensity_even (b s t : ℝ) :
+    intervalSobolevDensity (-b) b s (-t) = intervalSobolevDensity (-b) b s t := by
+  unfold intervalSobolevDensity
+  rw [max_comm, neg_sq]
+  congr 3 <;> ring
+
+/-- Inversion preserves each centred Sobolev weight on an inversion-invariant Haar space. -/
+theorem measurePreserving_inv_symmetric_intervalSobolev {X : Type*} [CommGroup X]
+    [MeasurableSpace X] [MeasurableInv X] (μ : Measure X) [μ.IsInvInvariant]
+    (L : X → ℝ) (hL : ∀ x, L x⁻¹ = -L x) (b s : ℝ) :
+    MeasurePreserving (Inv.inv : X → X) (intervalSobolevMeasure μ L (-b) b s)
+      (intervalSobolevMeasure μ L (-b) b s) := by
+  let w (x : X) := ENNReal.ofReal (intervalSobolevDensity (-b) b s (L x))
+  change MeasurePreserving Inv.inv (μ.withDensity w) (μ.withDensity w)
+  refine ⟨measurable_inv, ?_⟩
+  ext A hA
+  rw [Measure.map_apply measurable_inv hA, withDensity_apply _ hA,
+    withDensity_apply _ (measurable_inv hA), ← lintegral_indicator hA,
+    ← lintegral_indicator (measurable_inv hA), ← lintegral_inv_eq_self]
+  congr 1
+  funext x
+  simp only [Set.indicator, w, hL, symmetric_intervalSobolevDensity_even]
+  classical
+  exact if_congr (by simp) rfl rfl
+
+end
+
+
+open MeasureTheory InnerProductSpace
+open scoped InnerProductSpace
+
+section
+
+noncomputable section
+
+variable {X : Type*} [MeasurableSpace X] {ν : Measure X}
+
+private theorem lp_inner_star_star (u v : Lp ℂ 2 ν) :
+    ⟪star u, star v⟫_ℂ = star ⟪u, v⟫_ℂ := by
+  rw [L2.inner_def, L2.inner_def, Complex.star_def, ← integral_conj]
+  apply integral_congr_ae
+  filter_upwards [Lp.coeFn_star u, Lp.coeFn_star v] with x hu hv
+  rw [hu, hv]
+  simp only [Pi.star_apply, RCLike.inner_apply, Complex.star_def, map_mul]
+
+/-- Conjugate pullback by a measure-preserving involution is antiunitary
+on the genuine weighted L² space for that same measure. -/
+theorem exists_lp_antiunitary_involutive_pullback (i : X → X)
+    (hi : MeasurePreserving i ν ν) (hinv : Function.Involutive i) :
+    ∃ J : Lp ℂ 2 ν ≃ Lp ℂ 2 ν,
+      (∀ u v, ⟪J u, J v⟫_ℂ = star ⟪u, v⟫_ℂ) ∧
+      ∀ u, (J u : X → ℂ) =ᵐ[ν] fun x ↦ star (u (i x)) := by
+  let B : Lp ℂ 2 ν →ₗᵢ[ℂ] Lp ℂ 2 ν := Lp.compMeasurePreservingₗᵢ ℂ i hi
+  have hB (u : Lp ℂ 2 ν) : (B u : X → ℂ) =ᵐ[ν] fun x ↦ u (i x) :=
+    Lp.coeFn_compMeasurePreserving u hi
+  have hBB (u : Lp ℂ 2 ν) : B (B u) = u := by
+    apply Lp.ext
+    filter_upwards [hB (B u), hi.quasiMeasurePreserving.ae_eq_comp (hB u)] with x h₁ h₂
+    rw [h₁]
+    simpa only [Function.comp_def, hinv x] using h₂
+  let J : Lp ℂ 2 ν ≃ Lp ℂ 2 ν :=
+    { toFun := fun u ↦ star (B u)
+      invFun := fun u ↦ B (star u)
+      left_inv := fun u ↦ by simp [hBB]
+      right_inv := fun u ↦ by simp [hBB] }
+  refine ⟨J, ?_, ?_⟩
+  · intro u v
+    change ⟪star (B u), star (B v)⟫_ℂ = star ⟪u, v⟫_ℂ
+    rw [lp_inner_star_star, B.inner_map_map]
+  · intro u
+    filter_upwards [Lp.coeFn_star (B u), hB u] with x h₁ h₂
+    simpa only [J, Equiv.coe_fn_mk, Pi.star_apply] using h₁.trans (congrArg star h₂)
+
+
+/-- A real odd multiplier anti-commutes with conjugate pullback. -/
+theorem lp_real_multiplier_reflectionOdd
+    (i : X → X) (hi : QuasiMeasurePreserving i ν ν)
+    (J : Lp ℂ 2 ν ≃ Lp ℂ 2 ν)
+    (hJ : ∀ u, (J u : X → ℂ) =ᵐ[ν] fun x ↦ star (u (i x)))
+    (V : Lp ℂ 2 ν →L[ℂ] Lp ℂ 2 ν) (v : X → ℝ)
+    (hV : ∀ u, (V u : X → ℂ) =ᵐ[ν] fun x ↦ (v x : ℂ) * u x)
+    (hv : ∀ x, v (i x) = -v x) (u : Lp ℂ 2 ν) :
+    V (J u) = -J (V u) := by
+  apply Lp.ext
+  filter_upwards [hV (J u), hJ u, hJ (V u), hi.ae_eq_comp (hV u),
+    Lp.coeFn_neg (J (V u))] with x h₁ h₂ h₃ h₄ h₅
+  have ha : (V u : X → ℂ) (i x) = (v (i x) : ℂ) * u (i x) := h₄
+  rw [h₁, h₂, h₅, Pi.neg_apply, h₃, ha, hv]
+  simp only [Complex.ofReal_neg, star_mul, star_neg, Complex.star_def, Complex.conj_ofReal, neg_mul, neg_neg,
+    mul_comm]
+
+
+end
+
+end
+
+
+open MeasureTheory
+open scoped ENNReal InnerProductSpace
+
+section
+
+/-- Conjugate inversion on the representatives reverses Haar translations. -/
+theorem haar_conjInversion_translation {G : Type*} [CommGroup G] [MeasurableSpace G]
+    (μ ν : Measure G) (hνμ : ν ≪ μ)
+    (hinv : QuasiMeasurePreserving (Inv.inv : G → G) μ μ)
+    (hmul : ∀ g : G, QuasiMeasurePreserving (fun x ↦ g * x) μ μ)
+    (J : Lp ℂ 2 ν → Lp ℂ 2 ν)
+    (hJ : ∀ v, (J v : G → ℂ) =ᵐ[μ] fun x ↦ star (v x⁻¹))
+    (T : G → Lp ℂ 2 ν → Lp ℂ 2 ν)
+    (hT : ∀ g v, (T g v : G → ℂ) =ᵐ[μ] fun x ↦ v (g⁻¹ * x))
+    (g : G) (v : Lp ℂ 2 ν) : J (T g v) = T g⁻¹ (J v) := by
+  apply Lp.ext
+  apply hνμ.ae_eq
+  have e₁ := hJ (T g v)
+  have e₂ := hT g⁻¹ (J v)
+  have e₃ := hinv.ae_eq_comp (hT g v)
+  have e₄ := (hmul g).ae_eq_comp (hJ v)
+  filter_upwards [e₁, e₂, e₃, e₄] with x h₁ h₂ h₃ h₄
+  change (T g v : G → ℂ) x⁻¹ = v (g⁻¹ * x⁻¹) at h₃
+  change (J v : G → ℂ) (g * x) = star (v ((g * x)⁻¹)) at h₄
+  rw [h₁, h₂, inv_inv, h₃, h₄, mul_inv, mul_comm]
+
+/-- The two conjugations in an antiunitary group reversal preserve the
+original circle character. -/
+theorem conjInversion_mem_same_isotype {G H : Type*} [Group G]
+    [AddCommGroup H] [Module ℂ H]
+    (χ : G →* Circle) (T : G → H → H) (J : H → H)
+    (hJ : ∀ (c : ℂ) x, J (c • x) = star c • J x)
+    (hRev : ∀ g x, J (T g x) = T g⁻¹ (J x))
+    {x : H} (hx : ∀ g, T g x = (χ g : ℂ) • x) :
+    ∀ g, T g (J x) = (χ g : ℂ) • J x := by
+  intro g
+  calc
+    T g (J x) = J (T g⁻¹ x) := by simpa only [inv_inv] using (hRev g⁻¹ x).symm
+    _ = J ((χ g⁻¹ : ℂ) • x) := congrArg J (hx g⁻¹)
+    _ = _ := by rw [hJ, map_inv, Circle.coe_inv_eq_conj, ← Complex.star_def, star_star]
+
+end
+
+open MeasureTheory
+open scoped ENNReal InnerProductSpace
+
+section
+
+/-- Conjugate inversion commutes with the genuine wide-to-narrow Sobolev
+transport, characterized by preserving the representative. -/
+theorem conjInversion_commutes_widthTransport {X : Type*} [MeasurableSpace X]
+    (νW νN : Measure X) (hNW : νN ≪ νW) (j : X → X)
+    (hN : QuasiMeasurePreserving j νN νN)
+    (JW : Lp ℂ 2 νW → Lp ℂ 2 νW) (JN : Lp ℂ 2 νN → Lp ℂ 2 νN)
+    (hJW : ∀ f, (JW f : X → ℂ) =ᵐ[νW] fun x ↦ star (f (j x)))
+    (hJN : ∀ f, (JN f : X → ℂ) =ᵐ[νN] fun x ↦ star (f (j x)))
+    (I : Lp ℂ 2 νW → Lp ℂ 2 νN) (hI : ∀ f, (I f : X → ℂ) =ᵐ[νN] (f : X → ℂ))
+    (f : Lp ℂ 2 νW) : I (JW f) = JN (I f) := by
+  apply Lp.ext
+  have hcomp := hN.ae_eq_comp (hI f)
+  filter_upwards [hI (JW f), hNW.ae_eq (hJW f), hJN (I f), hcomp] with x h₁ h₂ h₃ h₄
+  change (I f : X → ℂ) (j x) = f (j x) at h₄
+  rw [h₁, h₂, h₃, h₄]
+
+end
+
+open scoped InnerProductSpace
+
+section
+
+/-- An invariant isometrically lifted subspace carries the restricted antiunitary. -/
+theorem exists_antiunitary_of_isometric_lift {E K : Type*}
+    [NormedAddCommGroup E] [InnerProductSpace ℂ E]
+    [NormedAddCommGroup K] [InnerProductSpace ℂ K]
+    (L : K →ₗᵢ[ℂ] E) (J : E ≃ E)
+    (hJ : ∀ x y, ⟪J x, J y⟫_ℂ = star ⟪x,y⟫_ℂ)
+    (hKeep : ∀ z, J z ∈ Set.range L ↔ z ∈ Set.range L) :
+    ∃ JK : K ≃ K, (∀ x y, ⟪JK x, JK y⟫_ℂ = star ⟪x,y⟫_ℂ) ∧
+      ∀ x, L (JK x) = J (L x) := by
+  let B : K ≃ Set.range L := Equiv.ofInjective L L.injective
+  let R : Set.range L ≃ Set.range L := J.subtypeEquiv fun z ↦ (hKeep z).symm
+  let JK := B.trans (R.trans B.symm)
+  have hL (x : K) : L (JK x) = J (L x) :=
+    congrArg Subtype.val (B.apply_symm_apply (R (B x)))
+  refine ⟨JK, fun x y ↦ ?_, hL⟩
+  rw [← L.inner_map_map (JK x) (JK y), hL, hL, hJ, L.inner_map_map]
+
+end
+
+open MeasureTheory NumberField
+open scoped ENNReal InnerProductSpace NNReal
+
+section
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+noncomputable section
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "C[" K "]" => IdeleClassGroup (𝓞 K) K
+local notation "μ[" K "]" => ideleClassTamagawaMeasure K
+local notation "W[" K "; " b ", " s "]" => CompactIntervalSobolev μ[K] (logIdeleClassNorm K) (-b) b s
+local notation "ν[" K "; " b ", " s "]" => intervalSobolevMeasure μ[K] (logIdeleClassNorm K) (-b) b s
+
+/-- The order-independent antiunitary on the actual native symmetric
+weighted space preserves the central theta subspace. -/
+theorem exists_native_thetaAntiunitary {b s : ℝ} (hb : 0 ≤ b) (hs : 0 ≤ s) :
+    ∃ J : W[F; b,s] ≃ W[F; b,s],
+      (∀ u v, ⟪J u, J v⟫_ℂ = star ⟪u,v⟫_ℂ) ∧
+      (∀ c : ℂ, ∀ u, J (c • u) = star c • J u) ∧
+      (∀ u, J (J u) = u) ∧
+      (∀ u, (J u : C[F] → ℂ) =ᵐ[ν[F; b,s]] fun x ↦ star (u x⁻¹)) ∧
+      ∀ u, J u ∈ globalThetaSobolev F (1/2) (neg_le_self hb) hs ↔
+        u ∈ globalThetaSobolev F (1/2) (neg_le_self hb) hs := by
+  let ν := ν[F; b,s]
+  have : (μ[F]).Regular := (ideleClassTamagawaMeasure_isWeil F).2.1
+  have hL (x : C[F]) : logIdeleClassNorm F x⁻¹ = -logIdeleClassNorm F x := by
+    simp only [logIdeleClassNorm, map_inv, Units.val_inv_eq_inv_val, NNReal.coe_inv, Real.log_inv]
+  have hP : MeasurePreserving (Inv.inv : C[F] → C[F]) ν ν :=
+    measurePreserving_inv_symmetric_intervalSobolev μ[F] (logIdeleClassNorm F) hL b s
+  obtain ⟨J, hInner, hAE⟩ := exists_lp_antiunitary_involutive_pullback (ν := ν)
+    (Inv.inv : C[F] → C[F]) hP (fun x ↦ inv_inv x)
+  have hSemi (c : ℂ) (u : Lp ℂ 2 ν) : J (c • u) = star c • J u := by
+    apply Lp.ext
+    filter_upwards [hAE (c • u), hAE u, Lp.coeFn_smul (star c) (J u),
+      hP.quasiMeasurePreserving.ae_eq_comp (Lp.coeFn_smul c u)] with x h₁ h₂ h₃ h₄
+    change (c • u : Lp ℂ 2 ν) x⁻¹ = c * u x⁻¹ at h₄
+    rw [h₁, h₃, h₄, Pi.smul_apply, smul_eq_mul, h₂, star_mul, mul_comm]
+  have hInv (u : Lp ℂ 2 ν) : J (J u) = u := by
+    apply Lp.ext
+    filter_upwards [hAE (J u), hP.quasiMeasurePreserving.ae_eq_comp (hAE u)] with x h₁ h₂
+    change (J u : C[F] → ℂ) x⁻¹ = star (u ((x⁻¹)⁻¹)) at h₂
+    rw [h₁, h₂, star_star]
+    exact congrArg (fun y : C[F] ↦ u y) (inv_inv x)
+  let C := (Complex.conjCLE : ℂ →L[ℝ] ℂ).compLpL 2 ν
+  let B := Lp.compMeasurePreservingₗᵢ ℂ (Inv.inv : C[F] → C[F]) hP (p := 2) (E := ℂ)
+  have hJCB (u : Lp ℂ 2 ν) : J u = C (B u) := by
+    apply Lp.ext
+    filter_upwards [hAE u, Lp.coeFn_compMeasurePreserving u hP,
+      (Complex.conjCLE : ℂ →L[ℝ] ℂ).coeFn_compLpL (B u)] with x h₁ h₂ h₃
+    change (B u : C[F] → ℂ) x = u x⁻¹ at h₂
+    change (C (B u) : C[F] → ℂ) x = star (B u x) at h₃
+    rw [h₁, h₃, h₂]
+  have hcont : Continuous J := (C.continuous.comp B.continuous).congr fun u ↦ (hJCB u).symm
+  refine ⟨J, hInner, hSemi, hInv, hAE, fun u ↦ ⟨?_, ?_⟩⟩
+  · intro hu
+    rw [← hInv u]
+    exact globalThetaSobolev_conj_inversion_mem hb hs J hcont hAE hu
+  · exact globalThetaSobolev_conj_inversion_mem hb hs J hcont hAE
+
+end
+end
+
+section
+
+variable {G : Type*} [CommGroup G] [TopologicalSpace G] [IsTopologicalGroup G]
+  [T2Space G] [LocallyCompactSpace G] [MeasurableSpace G] [BorelSpace G] [SecondCountableTopology G]
+  (μ : Measure G) [μ.IsHaarMeasure] (m : G →ₜ* ℝ≥0ˣ) {a b s : ℝ}
+
+set_option quotPrecheck false in
+local notation "L" => (fun x ↦ Real.log ((m x).val : ℝ))
+local notation "ν" => intervalSobolevMeasure (a := a) (b := b) (s := s) μ L
+local notation "H" => CompactIntervalSobolev (a := a) (b := b) (s := s) μ L
+
+/-- Weighted Hardy–Sobolev translations are reversed by conjugate inversion. -/
+theorem hardySobolev_conjInversion_translation (hab : a ≤ b) (hs : 0 ≤ s)
+    (hn : ν ≪ μ ∧ μ ≪ ν)
+    (hInv : QuasiMeasurePreserving (Inv.inv : G → G) μ μ)
+    (J : H → H) (hJ : ∀ u, (J u : G → ℂ) =ᵐ[ν] fun x ↦ star (u x⁻¹))
+    (g : G) (u : H) :
+    J (hardySobolevTranslation μ m a b s hab hs g u) =
+      hardySobolevTranslation μ m a b s hab hs g⁻¹ (J u) :=
+  haar_conjInversion_translation μ ν hn.1 hInv
+    (fun g ↦ (measurePreserving_mul_left μ g).quasiMeasurePreserving)
+    J (fun u ↦ hn.2.ae_eq (hJ u))
+    (fun t v ↦ hardySobolevTranslation μ m a b s hab hs t v)
+    (hardySobolevTranslation_apply μ m a b s hab hs) g u
+
+end
+
+open MeasureTheory NumberField Set
+open scoped ENNReal InnerProductSpace NNReal
+
+section
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+noncomputable section
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "C[" K "]" => IdeleClassGroup (𝓞 K) K
+local notation "μ[" K "]" => ideleClassTamagawaMeasure K
+local notation "W[" K "; " b ", " s "]" => CompactIntervalSobolev μ[K] (logIdeleClassNorm K) (-b) b s
+local notation "ν[" K "; " b ", " s "]" => intervalSobolevMeasure μ[K] (logIdeleClassNorm K) (-b) b s
+local notation "m[" K "]" => (continuousIdeleClassNorm K : C[K] →ₜ* ℝ≥0ˣ)
+local notation "Θ[" K "; " hb ", " hs "]" => globalThetaSobolev K (1/2) (neg_le_self hb) hs
+local notation "Q[" K "; " hb ", " hs "]" => spectralSobolevQuotient K (1/2) (neg_le_self hb) hs
+local notation "ρ[" K "; " hb ", " hs "]" => spectralWidthQuotientTranslation (F := K) (1/2) hb hs
+local notation "T[" K "; " hb ", " hs ", " g "]" =>
+  hardySobolevTranslation μ[K] m[K] _ _ _ (neg_le_self hb) hs g
+
+private theorem nativeWidth_ac (b s : ℝ) :
+    ν[F; b,s] ≪ μ[F] ∧ μ[F] ≪ ν[F; b,s] := by
+  have hL : Continuous (logIdeleClassNorm F) :=
+    ((NNReal.continuous_coe.comp (Units.continuous_val.comp (m[F]).continuous))).log fun g ↦
+      ne_of_gt (NNReal.coe_pos.mpr (Units.zero_lt _))
+  have hD : Continuous (intervalSobolevDensity (-b) b s) := by
+    unfold intervalSobolevDensity
+    have he (r : ℝ) : Continuous (fun x : ℝ ↦ Real.exp (2 * r * x)) :=
+      Real.continuous_exp.comp (continuous_const.mul continuous_id)
+    have hp : Continuous (fun x : ℝ ↦ (1 + x^2) ^ (s/2)) :=
+      (continuous_const.add (continuous_id.pow 2)).rpow_const
+        (fun x ↦ Or.inl (ne_of_gt (show 0 < (1 + x^2 : ℝ) by positivity)))
+    exact ((he (-b)).max (he b)).mul hp
+  change (μ[F].withDensity fun x ↦ ENNReal.ofReal (intervalSobolevDensity (-b) b s (logIdeleClassNorm F x))) ≪ μ[F] ∧ _
+  refine ⟨withDensity_absolutelyContinuous _ _, withDensity_absolutelyContinuous' ?_ ?_⟩
+  · exact (hD.comp hL).measurable.ennreal_ofReal.aemeasurable
+  · exact .of_forall fun x ↦ (ENNReal.ofReal_pos.mpr
+      (mul_pos (lt_max_of_lt_left (Real.exp_pos _))
+        (Real.rpow_pos_of_pos (by positivity) _))).ne'
+
+set_option maxHeartbeats 900000 in
+private theorem nativeWidthOrthogonalLift_range {b s : ℝ} (hb : 0 ≤ b) (hs : 0 ≤ s) :
+    Set.range (spectralWidthQuotientOrthogonalLift (F := F) (1/2) hb hs) =
+      (Θ[F; hb,hs]ᗮ : Set W[F; b,s]) := by
+  let θ := Θ[F; hb,hs]
+  let i := spectralWidthQuotientOrthogonalLift (F := F) (1/2) hb hs
+  have hi := spectralWidthQuotientOrthogonalLift_spec (F := F) (1/2) hb hs
+  have hAdj : i.adjoint = θ.mkQL := hi.2
+  have hqi (u : Q[F; hb,hs]) : θ.mkQ (i u) = u := by
+    have h := DFunLike.congr_fun ((i.norm_map_iff_adjoint_comp_self).mp hi.1) u
+    change i.adjoint (i u) = u at h
+    rw [hAdj] at h
+    exact h
+  have horth (u : Q[F; hb,hs]) : i u ∈ θᗮ := by
+    refine (θ.mem_orthogonal (i u)).2 fun y hy ↦ ?_
+    rw [← i.adjoint_inner_left, hAdj]
+    have hz : θ.mkQL y = 0 := (Submodule.Quotient.mk_eq_zero θ).2 hy
+    rw [hz, inner_zero_left]
+  apply Set.ext
+  intro x
+  constructor
+  · rintro ⟨u, rfl⟩; exact horth u
+  · intro hx
+    have hm : x - i (θ.mkQ x) ∈ θ := (Submodule.Quotient.mk_eq_zero θ).1 (by
+      change θ.mkQ (x - i (θ.mkQ x)) = 0
+      rw [map_sub, hqi, sub_self])
+    have hn : x - i (θ.mkQ x) ∈ θᗮ := θᗮ.sub_mem hx (horth _)
+    exact ⟨θ.mkQ x, (sub_eq_zero.mp (inner_self_eq_zero.mp ((θ.mem_orthogonal _).1 hn _ hm))).symm⟩
+
+set_option maxHeartbeats 1000000 in
+private theorem nativeWidth_reflection_translation {b s : ℝ} (hb : 0 ≤ b) (hs : 0 ≤ s)
+    (A : W[F; b,s] → W[F; b,s])
+    (hARep : ∀ u, (A u : C[F] → ℂ) =ᵐ[ν[F; b,s]] fun x ↦ star (u x⁻¹))
+    (g : C[F]) (u : W[F; b,s]) :
+    A (T[F; hb,hs,g] u) = T[F; hb,hs,g⁻¹] (A u) := by
+  have hR : (μ[F]).Regular := (ideleClassTamagawaMeasure_isWeil F).2.1
+  have hI : QuasiMeasurePreserving (Inv.inv : C[F] → C[F]) μ[F] μ[F] :=
+    (Measure.measurePreserving_inv μ[F]).quasiMeasurePreserving
+  let ν' := intervalSobolevMeasure μ[F] (fun x ↦ Real.log ((m[F] x).val : ℝ)) (-b) b s
+  have hn' : ν' ≪ μ[F] ∧ μ[F] ≪ ν' := nativeWidth_ac (F := F) b s
+  let A' : Lp ℂ 2 ν' → Lp ℂ 2 ν' := A
+  have hRep' (z : Lp ℂ 2 ν') : (A' z : C[F] → ℂ) =ᵐ[ν'] fun x ↦ star (z x⁻¹) := hARep z
+  have hTemplate := @hardySobolev_conjInversion_translation C[F]
+    (inferInstance : CommGroup C[F]) (inferInstance : TopologicalSpace C[F])
+    (inferInstance : IsTopologicalGroup C[F]) (inferInstance : T2Space C[F])
+    (inferInstance : LocallyCompactSpace C[F]) (inferInstance : MeasurableSpace C[F])
+    (inferInstance : BorelSpace C[F]) (inferInstance : SecondCountableTopology C[F])
+    μ[F] (inferInstance : (μ[F]).IsHaarMeasure) m[F] (-b) b s (neg_le_self hb) hs
+  have hWeight := hTemplate hn'
+  have hInverted := hWeight hI
+  have hReflected := hInverted A' hRep'
+  let u' : Lp ℂ 2 ν' := u
+  have h := hReflected g u'
+  exact h
+
+set_option maxHeartbeats 1500000 in
+/-- The actual central spectral Sobolev quotient inherits conjugate inversion
+from the native weighted Hilbert space, and it reverses its idèle-class action. -/
+theorem exists_native_widthQuotient_reflection {b s : ℝ} (hb : 0 ≤ b) (hs : 0 ≤ s) :
+    ∃ (A : W[F; b,s] ≃ W[F; b,s]) (U : Q[F; hb,hs] ≃ Q[F; hb,hs]),
+      (∀ u, (A u : C[F] → ℂ) =ᵐ[ν[F; b,s]] fun x ↦ star (u x⁻¹)) ∧
+      (∀ u v, ⟪A u, A v⟫_ℂ = star ⟪u,v⟫_ℂ) ∧
+      (∀ u v, ⟪U u, U v⟫_ℂ = star ⟪u,v⟫_ℂ) ∧
+      (∀ (c : ℂ) u, U (c • u) = star c • U u) ∧
+      (∀ u, U (U u) = u) ∧
+      (∀ u, U (Θ[F; hb,hs].mkQ u) = Θ[F; hb,hs].mkQ (A u)) ∧
+      (∀ u, spectralWidthQuotientOrthogonalLift (F := F) (1/2) hb hs (U u) =
+        A (spectralWidthQuotientOrthogonalLift (F := F) (1/2) hb hs u)) ∧
+      ∀ g u, U (ρ[F; hb,hs] g u) = ρ[F; hb,hs] g⁻¹ (U u) := by
+  let θ := Θ[F; hb,hs]
+  let i := spectralWidthQuotientOrthogonalLift (F := F) (1/2) hb hs
+  have hi := spectralWidthQuotientOrthogonalLift_spec (F := F) (1/2) hb hs
+  let L : Q[F; hb,hs] →ₗᵢ[ℂ] W[F; b,s] := { i.toLinearMap with norm_map' := hi.1 }
+  have hAdj : i.adjoint = θ.mkQL := hi.2
+  have hRange (x : W[F; b,s]) : x ∈ range L ↔ x ∈ θᗮ := by
+    change x ∈ range i ↔ x ∈ θᗮ
+    rw [nativeWidthOrthogonalLift_range hb hs]
+    rfl
+  obtain ⟨A, hA, hASemi, hAInv, hARep, hATheta⟩ := exists_native_thetaAntiunitary (F := F) hb hs
+  have hAOrth (x : W[F; b,s]) (hx : x ∈ θᗮ) : A x ∈ θᗮ := by
+    apply (θ.mem_orthogonal (A x)).2
+    intro y hy
+    obtain ⟨y, rfl⟩ := A.surjective y
+    rw [hA, (θ.mem_orthogonal x).1 hx y ((hATheta y).1 hy), star_zero]
+  have hKeep (x : W[F; b,s]) : A x ∈ range L ↔ x ∈ range L := by
+    rw [hRange, hRange]
+    refine ⟨fun hx ↦ ?_, hAOrth x⟩
+    simpa only [hAInv] using hAOrth (A x) hx
+  obtain ⟨U, hU, hLU⟩ := exists_antiunitary_of_isometric_lift L A hA hKeep
+  have hUQ (u : W[F; b,s]) : U (θ.mkQ u) = θ.mkQ (A u) := by
+    apply ext_inner_left ℂ
+    intro z
+    obtain ⟨z, rfl⟩ := U.surjective z
+    rw [hU]
+    change star ⟪z, θ.mkQL u⟫_ℂ = ⟪U z, θ.mkQL (A u)⟫_ℂ
+    rw [← hAdj, i.adjoint_inner_right, i.adjoint_inner_right]
+    change _ = ⟪L (U z), A u⟫_ℂ
+    rw [hLU, hA]
+    rfl
+  have hUInv (u : Q[F; hb,hs]) : U (U u) = u := L.injective (by rw [hLU, hLU, hAInv])
+  have hUSemi (c : ℂ) (u : Q[F; hb,hs]) : U (c • u) = star c • U u :=
+    L.injective (by rw [hLU, map_smul, hASemi, map_smul, hLU])
+  have hρ (g : C[F]) (u : W[F; b,s]) :
+      ρ[F; hb,hs] g (θ.mkQ u) = θ.mkQ (T[F; hb,hs,g] u) :=
+    (spectralSobolevIsotypeQuotient_isometry (F := F) (1/2) (neg_le_self hb) hs
+      (1 : PontryaginDual (ideleClassNorm F).ker)).choose_spec.1 g u
+  refine ⟨A, U, hARep, hA, hU, hUSemi, hUInv, hUQ, hLU, fun g u ↦ ?_⟩
+  obtain ⟨v, rfl⟩ := θ.mkQ_surjective u
+  rw [hρ, hUQ, hUQ, hρ, nativeWidth_reflection_translation hb hs A hARep]
+
+end
+end
+
+open MeasureTheory
+open scoped InnerProductSpace
+
+section
+
+/-- The Bochner integral commutes with the conjugate-linear isometry. -/
+theorem antiunitary_integral_comm {H X : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H]
+    [CompleteSpace H] [MeasurableSpace X] (μ : Measure X) (J : H ≃ H)
+    (hJ : ∀ u v, ⟪J u, J v⟫_ℂ = star ⟪u,v⟫_ℂ)
+    (hSemi : ∀ z : ℂ, ∀ u, J (z • u) = star z • J u)
+    (f : X → H) (hf : Integrable f μ) :
+    J (∫ x, f x ∂μ) = ∫ x, J (f x) ∂μ := by
+  have hAdd (u v : H) : J (u+v) = J u+J v := by
+    apply ext_inner_left ℂ
+    intro z
+    obtain ⟨z, rfl⟩ := J.surjective z
+    rw [hJ, inner_add_right, star_add, inner_add_right, hJ, hJ]
+  have hIso (u : H) : ‖J u‖ = ‖u‖ := by
+    rw [norm_eq_sqrt_re_inner (𝕜 := ℂ) (J u), norm_eq_sqrt_re_inner (𝕜 := ℂ) u, hJ]
+    rfl
+  let S : H →ₛₗ[starRingEnd ℂ] H := ⟨⟨J, hAdd⟩, hSemi⟩
+  let C := S.mkContinuous 1 (fun u ↦ by change ‖J u‖ ≤ 1 * ‖u‖; rw [one_mul, hIso])
+  have hStar (r : ℝ) (z : ℂ) : (starRingEnd ℂ) (r • z) = r • (starRingEnd ℂ) z := by
+    simp only [Complex.real_smul, map_mul, Complex.conj_ofReal]
+  exact (C.integral_comp_commSL hStar hf).symm
+
+end
+
+open MeasureTheory NumberField Set
+open scoped ENNReal InnerProductSpace NNReal
+
+section
+
+attribute [local instance] instIdeleClassMeasurableSpaceSec1 instIdeleClassBorelSpaceSec1
+  instIdeleClassT2Sec1 instIdeleClassLocallyCompactSec1 instIdeleClassSecondCountableSec1
+  instIdeleClassHaarMeasureSec1
+
+noncomputable section
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "C[" K "]" => IdeleClassGroup (𝓞 K) K
+local notation "μ[" K "]" => ideleClassTamagawaMeasure K
+local notation "W[" K "; " b ", " s "]" => CompactIntervalSobolev μ[K] (logIdeleClassNorm K) (-b) b s
+local notation "ν[" K "; " b ", " s "]" => intervalSobolevMeasure μ[K] (logIdeleClassNorm K) (-b) b s
+local notation "Θ[" K "; " hb ", " hs "]" => globalThetaSobolev K (1/2) (neg_le_self hb) hs
+local notation "Q[" K "; " hb ", " hs "]" => spectralSobolevQuotient K (1/2) (neg_le_self hb) hs
+local notation "ρ[" K "; " hb ", " hs "]" => spectralWidthQuotientTranslation (F := K) (1/2) hb hs
+
+variable {α : ℝ} (hα : 0 ≤ α) (hb : 0 ≤ (1/2 : ℝ)) (hs : 0 ≤ (3 : ℝ))
+  (I : W[F; 1/2,3] →L[ℂ] W[F; α,3]) (W : Q[F; hb,hs] →L[ℂ] Q[F; hα,hs])
+  (hI : ∀ u, (I u : C[F] → ℂ) =ᵐ[ν[F; α,3]] (u : C[F] → ℂ))
+  (hW : ∀ u, W (Θ[F; hb,hs].mkQ u) = Θ[F; hα,hs].mkQ (I u))
+  (τ : ℝ≥0ˣ →ₜ* C[F]) (χ : PontryaginDual (ideleClassNorm F).ker)
+
+local notation "K" => spectralWidthFixedTypeKernel (F := F) (1/2) hα hb hs W χ
+local notation "G[" t "]" => τ (positiveRealLogEquiv.symm (Multiplicative.ofAdd t))
+
+include hI hW in
+/-- The actual idèle-class action restricted to the central relative kernel
+in one fixed norm-one type. -/
+def nativeFixedTypeTranslation (g : C[F]) : K →L[ℂ] K :=
+  (ρ[F; hb,hs] g).restrict fun x hx ↦ by
+    refine ⟨spectralSobolevQuotient_widthTransport_ker_translation (1/2) hα hb hs I W hI hW g hx.1, ?_⟩
+    let ρ₀ := (ρ[F; hb,hs]).comp (ideleClassNorm F).ker.subtype
+    apply (mem_actionIsotype ρ₀ χ _).2
+    intro j
+    have he := (mem_actionIsotype ρ₀ χ x).1 hx.2 j
+    change ρ[F; hb,hs] (j : C[F]) x = (χ j : ℂ) • x at he
+    change ρ[F; hb,hs] (j : C[F]) (ρ[F; hb,hs] g x) = (χ j : ℂ) • ρ[F; hb,hs] g x
+    let U := ρ[F; hb,hs]
+    have hcomm : U (j : C[F]) * U g = U g * U (j : C[F]) := by
+      rw [← map_mul, ← map_mul]
+      exact congrArg (fun z : C[F] ↦ U z) (mul_comm (j : C[F]) g)
+    calc
+      _ = U g (U (j : C[F]) x) := DFunLike.congr_fun hcomm x
+      _ = _ := by rw [he, map_smul]
+
+include hI hW in
+set_option maxHeartbeats 1500000 in
+/-- The fixed-type narrowing kernel has an actual antiunitary lifting to
+native conjugate inversion and reversing its full idèle-class action. -/
+theorem exists_native_fixedType_reflection :
+    let L := (spectralWidthQuotientOrthogonalLift (F := F) (1/2) hb hs).comp (K).subtypeL
+    ∃ (A : W[F; 1/2,3] ≃ W[F; 1/2,3]) (J : K ≃ K),
+      (∀ u, (A u : C[F] → ℂ) =ᵐ[ν[F; 1/2,3]] fun x ↦ star (u x⁻¹)) ∧
+      (∀ u v, ⟪A u, A v⟫_ℂ = star ⟪u,v⟫_ℂ) ∧
+      (∀ u v, ⟪J u, J v⟫_ℂ = star ⟪u,v⟫_ℂ) ∧
+      (∀ c : ℂ, ∀ u, J (c • u) = star c • J u) ∧
+      (∀ u, J (J u) = u) ∧
+      (∀ u, L (J u) = A (L u)) ∧
+      ∀ g u, J (nativeFixedTypeTranslation hα hb hs I W hI hW χ g u) =
+        nativeFixedTypeTranslation hα hb hs I W hI hW χ g⁻¹ (J u) := by
+  intro L
+  obtain ⟨AW, UW, hAWRep, hAW, hUW, hUWSemi, hUWInv, hUWQ, hUWL, hUWRev⟩ :=
+    exists_native_widthQuotient_reflection (F := F) hb hs
+  obtain ⟨AN, UN, hANRep, _, _, hUNSemi, _, hUNQ, _, _⟩ :=
+    exists_native_widthQuotient_reflection (F := F) hα hs
+  let νW := ν[F; 1/2,3]
+  let νN := ν[F; α,3]
+  have : (μ[F]).Regular := (ideleClassTamagawaMeasure_isWeil F).2.1
+  have hL (x : C[F]) : logIdeleClassNorm F x⁻¹ = -logIdeleClassNorm F x := by
+    simp only [logIdeleClassNorm, map_inv, Units.val_inv_eq_inv_val, NNReal.coe_inv, Real.log_inv]
+  have hP : MeasurePreserving (Inv.inv : C[F] → C[F]) νN νN :=
+    measurePreserving_inv_symmetric_intervalSobolev μ[F] (logIdeleClassNorm F) hL α 3
+  have hac : νN ≪ νW := (nativeWidth_ac (F := F) α 3).1.trans
+    (nativeWidth_ac (F := F) (1/2) 3).2
+  have hIA (x : W[F; 1/2,3]) : I (AW x) = AN (I x) :=
+    conjInversion_commutes_widthTransport νW νN hac (Inv.inv : C[F] → C[F])
+      hP.quasiMeasurePreserving AW AN hAWRep hANRep I hI x
+  have hWU (x : Q[F; hb,hs]) : W (UW x) = UN (W x) := by
+    obtain ⟨u, rfl⟩ := Θ[F; hb,hs].mkQ_surjective x
+    rw [hUWQ, hW, hW, hUNQ, hIA]
+  have hUN0 : UN 0 = 0 := by
+    simpa only [zero_smul, star_zero] using hUNSemi 0 (0 : Q[F; hα,hs])
+  let ρ₀ := (ρ[F; hb,hs]).comp (ideleClassNorm F).ker.subtype
+  have hKeep1 (x : Q[F; hb,hs]) (hx : x ∈ K) : UW x ∈ K := by
+    refine ⟨?_, ?_⟩
+    · change W (UW x) = 0
+      rw [hWU, show W x = 0 from hx.1, hUN0]
+    · exact (mem_actionIsotype ρ₀ χ (UW x)).2
+        (conjInversion_mem_same_isotype χ.toMonoidHom (fun g ↦ ρ₀ g) UW hUWSemi
+          (fun g u ↦ hUWRev (g : C[F]) u) ((mem_actionIsotype ρ₀ χ x).1 hx.2))
+  have hKeep (x : Q[F; hb,hs]) : x ∈ K ↔ UW x ∈ K :=
+    ⟨hKeep1 x, fun hx ↦ by simpa only [hUWInv] using hKeep1 (UW x) hx⟩
+  let J : K ≃ K := UW.subtypeEquiv hKeep
+  refine ⟨AW, J, hAWRep, hAW, fun x y ↦ hUW x.val y.val,
+    fun c x ↦ Subtype.ext (hUWSemi c x.val), fun x ↦ Subtype.ext (hUWInv x.val),
+    fun x ↦ hUWL x.val, fun g x ↦ Subtype.ext (hUWRev g x.val)⟩
+
+
+include hI hW in
+/-- The actual native radial translator on each type is reversed by the central
+quotient antiunitary. This packages the hypothesis of the backward Laplace equality. -/
+theorem exists_native_fixedType_radial_reflection :
+    let L := (spectralWidthQuotientOrthogonalLift (F := F) (1/2) hb hs).comp (K).subtypeL
+    let U := spectralWidthFixedTypeKernelTranslation (1/2) hα hb hs I W hI hW τ χ
+    ∃ (A : W[F; 1/2,3] ≃ W[F; 1/2,3]) (J : K ≃ K),
+      (∀ u, (A u : C[F] → ℂ) =ᵐ[ν[F; 1/2,3]] fun x ↦ star (u x⁻¹)) ∧
+      (∀ u v, ⟪A u, A v⟫_ℂ = star ⟪u,v⟫_ℂ) ∧
+      (∀ u v, ⟪J u, J v⟫_ℂ = star ⟪u,v⟫_ℂ) ∧
+      (∀ c : ℂ, ∀ u, J (c • u) = star c • J u) ∧
+      (∀ u, J (J u) = u) ∧
+      (∀ u, L (J u) = A (L u)) ∧
+      ∀ t u, J (U t u) = U (-t) (J u) := by
+  intro L U
+  obtain ⟨A, J, hARep, hA, hJ, hSemi, hInv, hL, hRev⟩ :=
+    exists_native_fixedType_reflection hα hb hs I W hI hW χ
+  refine ⟨A, J, hARep, hA, hJ, hSemi, hInv, hL, fun t u ↦ ?_⟩
+  have hNeg : (G[t])⁻¹ = G[-t] := by
+    change (τ (positiveRealLogEquiv.symm (Multiplicative.ofAdd t)))⁻¹ =
+      τ (positiveRealLogEquiv.symm ((Multiplicative.ofAdd t)⁻¹))
+    simp only [map_inv]
+  change J (nativeFixedTypeTranslation hα hb hs I W hI hW χ (G[t]) u) =
+    nativeFixedTypeTranslation hα hb hs I W hI hW χ (G[-t]) (J u)
+  exact (hRev (G[t]) u).trans (congrArg
+    (fun g : C[F] ↦ nativeFixedTypeTranslation hα hb hs I W hI hW χ g (J u)) hNeg)
+
+end
+end
+
+open InnerProductSpace in
+open scoped InnerProductSpace in
+/-- An antiunitary reversing the weighted group cancels the nuclear difference
+between its Hermitian Laplace trace and half its even orbit Laplace trace. -/
+private theorem hilbertTrace_realPart_eq_half_even_of_reflection
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (R S P : H →L[ℂ] H) (hP : P.adjoint = P)
+    (A : H ≃ H) (hA : ∀ x y, ⟪A x, A y⟫_ℂ = star ⟪x, y⟫_ℂ)
+    (hInv : ∀ x, A (A x) = x) (hReflect : ∀ x, A (R (A x)) = S x)
+    (hOdd : ∀ x, P (A x) = -A (P x))
+    (hBalance : R.adjoint - S = R.adjoint * ((2 : ℝ) • P) * S)
+    (z : ℂ) (hCross : S + R = z • (S * R))
+    (hR : R ∈ hilbertSchmidtOperators H H) :
+    ∃ (hH : IsNuclearOperator ((1 / 2 : ℂ) • (R + R.adjoint)))
+      (hEven : IsNuclearOperator (R + S)),
+      hilbertTrace ⟨_, hH⟩ = (1 / 2 : ℂ) * hilbertTrace ⟨_, hEven⟩ := by
+  let C : H →L[ℂ] H := 1 - ((2 : ℝ) • P) * S
+  have hFact : R.adjoint * C = S := by
+    dsimp only [C]
+    rw [mul_sub, mul_one, ← mul_assoc, ← hBalance]
+    abel
+  have hSAdj : S.adjoint ∈ hilbertSchmidtOperators H H := by
+    rw [← hFact, ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp,
+      ContinuousLinearMap.adjoint_adjoint]
+    exact mem_hilbertSchmidtOperators_mul_left_of_basis C.adjoint R hR
+  have hSHS : S ∈ hilbertSchmidtOperators H H := by
+    simpa only [ContinuousLinearMap.adjoint_adjoint] using
+      mem_hilbertSchmidtOperators_adjoint_endo S.adjoint hSAdj
+  let SR : nuclearEndomorphisms H := ⟨S * R, nuclear_hilbertSchmidt_comp ⟨S, hSHS⟩ ⟨R, hR⟩⟩
+  have hEven : IsNuclearOperator (R + S) := by
+    rw [add_comm R S, hCross]
+    exact ((z • SR) : nuclearEndomorphisms H).property
+  have hPS : P * S ∈ hilbertSchmidtOperators H H :=
+    mem_hilbertSchmidtOperators_mul_left_of_basis P S hSHS
+  have hT : IsNuclearOperator (R.adjoint * P * S) := by
+    rw [mul_assoc]
+    exact nuclear_hilbertSchmidt_comp ⟨R.adjoint, mem_hilbertSchmidtOperators_adjoint_endo R hR⟩
+      ⟨P * S, hPS⟩
+  let T : nuclearEndomorphisms H := ⟨R.adjoint * P * S, hT⟩
+  let W : nuclearEndomorphisms H := ⟨R + S, hEven⟩
+  have hSR (x : H) : S (A x) = A (R x) := by simpa only [hInv] using (hReflect (A x)).symm
+  have hRS (x : H) : R (A x) = A (S x) := by rw [← hReflect, hInv]
+  have hSA (x : H) : S.adjoint (A x) = A (R.adjoint x) := by
+    apply ext_inner_left ℂ
+    intro z
+    obtain ⟨z, rfl⟩ := A.surjective z
+    rw [ContinuousLinearMap.adjoint_inner_right, hSR, hA, hA, ContinuousLinearMap.adjoint_inner_right]
+  have hTAdj := (traceNorm_adjoint_eq T.val T.property).choose
+  let U : nuclearEndomorphisms H := ⟨T.val.adjoint, hTAdj⟩
+  have hTAction : T.val.adjoint = S.adjoint * P * R := by
+    simp only [T, ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp,
+      ContinuousLinearMap.adjoint_adjoint, hP, ContinuousLinearMap.comp_assoc]
+  have hIntertwines (x : H) : (-U).val (A x) = A (T.val x) := by
+    change -(T.val.adjoint (A x)) = A (R.adjoint (P (S x)))
+    rw [hTAction]
+    change -(S.adjoint (P (R (A x)))) = A (R.adjoint (P (S x)))
+    rw [hRS, hOdd, map_neg, neg_neg, hSA]
+  have hOddTrace := hilbertTrace_eq_star_of_antiunitary_intertwines A hA T (-U) hIntertwines
+  have hNeg : hilbertTrace (-U) = -hilbertTrace U := by
+    obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+    rw [← htr, ← htr, map_neg]
+  rw [hNeg, hilbertTrace_adjoint_for_symmetrization T hTAdj] at hOddTrace
+  have hDouble : (2 : ℂ) * star (hilbertTrace T) = 0 := by linear_combination -hOddTrace
+  have hZero : hilbertTrace T = 0 := by
+    have hz : star (hilbertTrace T) = 0 := (mul_eq_zero.mp hDouble).resolve_left (by norm_num)
+    simpa only [star_star, star_zero] using congrArg star hz
+  have hB₂ : R.adjoint - S = (2 : ℂ) • T.val := by
+    simpa only [T, two_smul ℝ, two_smul ℂ, mul_add, add_mul] using hBalance
+  have hLink : R + R.adjoint = W.val + (2 : ℂ) • T.val := by
+    rw [← hB₂]
+    change R + R.adjoint = (R + S) + (R.adjoint - S)
+    abel
+  let D : nuclearEndomorphisms H := (1 / 2 : ℂ) • W + T
+  have hD : (1 / 2 : ℂ) • (R + R.adjoint) = D.val := by
+    change (1 / 2 : ℂ) • (R + R.adjoint) = (1 / 2 : ℂ) • W.val + T.val
+    rw [hLink, smul_add, smul_smul]
+    have hHalf : (1 / 2 : ℂ) * 2 = 1 := by norm_num
+    rw [hHalf, one_smul]
+  have hH : IsNuclearOperator ((1 / 2 : ℂ) • (R + R.adjoint)) := hD ▸ D.property
+  refine ⟨hH, hEven, ?_⟩
+  rw [show (⟨_, hH⟩ : nuclearEndomorphisms H) = D from Subtype.ext hD]
+  change hilbertTrace ((1 / 2 : ℂ) • W + T) = (1 / 2 : ℂ) * hilbertTrace W
+  obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+  simp only [← htr, map_add, map_smul] at hZero ⊢
+  rw [hZero, add_zero]
+  rfl
+
+end NativeReflection
+
 section ActualFixedTypeBalance
 
 open Filter Function MeasureTheory NumberField Set
@@ -35066,6 +35896,124 @@ theorem traceFormula_exteriorZeros_of_scaledHermitianTrace_upper
       hβ hβw hb hs I J hI hJ σ hσ η hη ω (hησ ω) Ln Lw hn hw xw hBw (c n) (hc n)).1
   exact spectralWidthFixedTypeKernel_subsingleton_of_scaledHermitianTrace_upper (1 / 2)
     hβ hb hs I J hI hJ σ hσ ω c hc hcofinal hHS hcUpper
+
+set_option maxHeartbeats 1500000 in
+include hI hJ hτ in
+/-- Conjugate inversion identifies the real forward and backward Laplace
+operators on the same fixed-type narrowing kernel. -/
+theorem spectralWidthFixedTypeKernelLaplace_reflected_eq_backward
+    (A : spectralWidthFixedTypeKernel a hα hb hs J χ ≃ spectralWidthFixedTypeKernel a hα hb hs J χ)
+    (hA : ∀ u v, ⟪A u, A v⟫_ℂ = star ⟪u,v⟫_ℂ)
+    (hSemi : ∀ z : ℂ, ∀ u, A (z • u) = star z • A u)
+    (hInv : ∀ u, A (A u) = u)
+    (hReverse : ∀ t u,
+      A (spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ t u) =
+        spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ (-t) (A u))
+    (c : ℝ) (hc : 2 < c) (x : spectralWidthFixedTypeKernel a hα hb hs J χ) :
+    A (spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (by simpa only [Complex.ofReal_re] using hc) (A x)) =
+    spectralWidthFixedTypeKernelBackwardLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (by simpa only [Complex.ofReal_re] using hc) x := by
+  let K := spectralWidthFixedTypeKernel a hα hb hs J χ
+  let U : ℝ → K →L[ℂ] K := spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ
+  have hc' : 2 < (c : ℂ).re := by simpa only [Complex.ofReal_re] using hc
+  have hCont (v : K) : Continuous (fun t : ℝ ↦ U t v) :=
+    continuous_spectralWidthFixedTypeKernelTranslation a hα hb hs I J hI hJ τ χ v
+  have hNorm (t : ℝ) (ht : 0 ≤ t) : ‖U t‖ ≤ Real.exp (2*t) := by
+    simpa only [abs_of_nonneg ht] using norm_spectralWidthFixedTypeKernelTranslation_le
+      a hα hb hs I J hI hJ τ hτ χ t
+  have hInt := integrableOn_orbitLaplaceIntegrand U hCont 2 hNorm hc' (A x)
+  rw [spectralWidthFixedTypeKernelLaplace_eq_strongLaplace a hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) hc', spectralWidthFixedTypeKernelBackwardLaplace, strongLaplace_apply, strongLaplace_apply]
+  change A (∫ t in Ioi (0 : ℝ), orbitLaplaceIntegrand U (c : ℂ) (A x) t) =
+    ∫ t in Ioi (0 : ℝ), orbitLaplaceIntegrand (fun t ↦ U (-t)) (c : ℂ) x t
+  refine (antiunitary_integral_comm (volume.restrict (Ioi (0 : ℝ))) A hA hSemi _ hInt).trans ?_
+  apply setIntegral_congr_fun measurableSet_Ioi
+  intro t _
+  change A (Complex.exp (-((c : ℂ) * (t : ℂ))) • U t (A x)) =
+    Complex.exp (-((c : ℂ) * (t : ℂ))) • U (-t) x
+  rw [hSemi, hReverse, hInv]
+  have he : star (Complex.exp (-((c : ℂ) * (t : ℂ)))) =
+      Complex.exp (-((c : ℂ) * (t : ℂ))) := by
+    rw [← Complex.ofReal_mul, ← Complex.ofReal_neg, ← Complex.ofReal_exp, Complex.star_def,
+      Complex.conj_ofReal]
+  rw [he]
+
+set_option maxHeartbeats 3500000 in
+/-- The order-three native Hermitian trace equals half the even two-sided
+Laplace trace at a real parameter. -/
+theorem hilbertTrace_nativeFixedTypeLaplace_hermitian_eq_half_even
+    {F : Type*} [Field F] [NumberField F] {α : ℝ} (hα : 0 ≤ α)
+    (hb : 0 ≤ (1 / 2 : ℝ)) (hs : 0 ≤ (3 : ℝ))
+    (I : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; α, 3])
+    (J : Q[F; (1 / 2 : ℝ), hb, hs] →L[ℂ] Q[F; (1 / 2 : ℝ), hα, hs])
+    (hI : ∀ x, (I x : C[F] → ℂ) =ᵐ[ν[F; α, 3]] (x : C[F] → ℂ))
+    (hJ : ∀ x, J (Θ[F; (1 / 2 : ℝ), hb, hs].mkQ x) =
+      Θ[F; (1 / 2 : ℝ), hα, hs].mkQ (I x))
+    (τ : ℝ≥0ˣ →ₜ* C[F]) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : PontryaginDual (ideleClassNorm F).ker) (c : ℝ) (hc : 2 < c) :
+    let K := spectralWidthFixedTypeKernel (1 / 2) hα hb hs J χ
+    let R := spectralWidthFixedTypeKernelLaplace (1 / 2) hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (by simpa only [Complex.ofReal_re] using hc)
+    let S := spectralWidthFixedTypeKernelBackwardLaplace (1 / 2) hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (by simpa only [Complex.ofReal_re] using hc)
+    R ∈ hilbertSchmidtOperators K K →
+      ∃ (hH : IsNuclearOperator ((1 / 2 : ℂ) • (R + R.adjoint)))
+        (hEven : IsNuclearOperator (R + S)),
+        hilbertTrace ⟨_, hH⟩ = (1 / 2 : ℂ) * hilbertTrace ⟨_, hEven⟩ := by
+  intro K R S hR
+  let ν := ν[F; (1 / 2 : ℝ), 3]
+  let i : K →L[ℂ] W[F; (1 / 2 : ℝ), 3] :=
+    (spectralWidthQuotientOrthogonalLift (F := F) (1 / 2) hb hs).comp K.subtypeL
+  obtain ⟨V, _, hVsa, hVrep⟩ := exists_orderThreePhysicalWeightMultiplier
+    ν (logIdeleClassNorm F) orderThreeLog_continuous.measurable
+  let P : K →L[ℂ] K := i.adjoint.comp (V.comp i)
+  obtain ⟨A, B, hARep, hA, hB, hSemi, hInv, hLift, hReverse⟩ :=
+    exists_native_fixedType_radial_reflection hα hb hs I J hI hJ τ χ
+  have : (μ[F]).Regular := (ideleClassTamagawaMeasure_isWeil F).2.1
+  have hLog (x : C[F]) : logIdeleClassNorm F x⁻¹ = -logIdeleClassNorm F x := by
+    simp only [logIdeleClassNorm, map_inv, Units.val_inv_eq_inv_val, NNReal.coe_inv, Real.log_inv]
+  have hInvMeasure : MeasurePreserving (Inv.inv : C[F] → C[F]) ν ν :=
+    measurePreserving_inv_symmetric_intervalSobolev μ[F] (logIdeleClassNorm F) hLog (1 / 2) 3
+  have hVOdd (x : W[F; (1 / 2 : ℝ), 3]) : V (A x) = -A (V x) :=
+    lp_real_multiplier_reflectionOdd (ν := ν)
+      (Inv.inv : C[F] → C[F]) hInvMeasure.quasiMeasurePreserving A hARep V
+      (fun z ↦ orderThreePhysicalWeightProfile (logIdeleClassNorm F z)) hVrep
+      (fun z ↦ by rw [hLog, orderThreePhysicalWeightProfile_neg]) x
+  have hAdjLift (x : W[F; (1 / 2 : ℝ), 3]) : i.adjoint (A x) = B (i.adjoint x) := by
+    apply ext_inner_left ℂ
+    intro y
+    obtain ⟨y, rfl⟩ := B.surjective y
+    rw [ContinuousLinearMap.adjoint_inner_right, hLift, hA, hB,
+      ContinuousLinearMap.adjoint_inner_right]
+  have hPsa : P.adjoint = P := by
+    simp only [P, ContinuousLinearMap.adjoint_comp, ContinuousLinearMap.adjoint_adjoint,
+      hVsa, ContinuousLinearMap.comp_assoc]
+  have hPOdd (x : K) : P (B x) = -B (P x) := by
+    change i.adjoint (V (i (B x))) = -B (i.adjoint (V (i x)))
+    calc
+      _ = i.adjoint (V (A (i x))) :=
+        congrArg (fun y : W[F; (1 / 2 : ℝ), 3] ↦ i.adjoint (V y)) (hLift x)
+      _ = i.adjoint (-A (V (i x))) := congrArg i.adjoint (hVOdd (i x))
+      _ = -(i.adjoint (A (V (i x)))) := map_neg i.adjoint _
+      _ = _ := congrArg (fun y : K ↦ -y) (hAdjLift (V (i x)))
+  have hBalance : R.adjoint - S = R.adjoint * ((2 : ℝ) • P) * S :=
+    spectralWidthFixedTypeKernelLaplace_adjoint_sub_backward (1 / 2) hα hb hs I J hI hJ τ hτ χ
+      V hVrep c hc
+  have hReflect : ∀ x, B (R (B x)) = S x :=
+    spectralWidthFixedTypeKernelLaplace_reflected_eq_backward (1 / 2) hα hb hs I J hI hJ τ hτ χ
+      B hB hSemi hInv hReverse c hc
+  have hc' : 2 < (c : ℂ).re := by simpa only [Complex.ofReal_re] using hc
+  have hCross : S + R = ((c : ℂ) + c) • (S * R) :=
+    spectralWidthFixedTypeKernelBackwardLaplace_add_forward (1 / 2) hα hb hs I J hI hJ τ hτ χ
+      (c : ℂ) (c : ℂ) hc' hc'
+  have hEven := @hilbertTrace_realPart_eq_half_even_of_reflection K
+    (inferInstance : NormedAddCommGroup K) (inferInstance : InnerProductSpace ℂ K)
+    (inferInstance : CompleteSpace K) R S P
+  have hEvenPhysical := hEven hPsa B
+  have hEvenReflected := hEvenPhysical hB hInv hReflect
+  have hEvenOdd := hEvenReflected (fun x : K ↦ hPOdd x)
+  exact hEvenOdd hBalance ((c : ℂ) + c) hCross hR
 
 end ActualFixedTypeBalance
 
