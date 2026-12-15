@@ -44,6 +44,7 @@ import Mathlib.NumberTheory.LSeries.SumCoeff
 import Mathlib.Analysis.Normed.Group.Tannery
 import Mathlib.Analysis.Normed.Operator.Extend
 import Mathlib.Analysis.Real.Cardinality
+import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.Normed.Module.Connected
 import Mathlib.Analysis.Normed.Module.HahnBanach
 public import Mathlib.Analysis.SpecialFunctions.Arsinh
@@ -53,6 +54,7 @@ import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Gamma.Basic
 import Mathlib.Analysis.SpecialFunctions.Gamma.Deriv
 import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
+import Mathlib.Analysis.SpecialFunctions.Gaussian.PoissonSummation
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
 import Mathlib.Analysis.SpecialFunctions.Integrability.Log
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
@@ -89,6 +91,7 @@ public import Mathlib.NumberTheory.ArithmeticFunction.Liouville
 import Mathlib.NumberTheory.ArithmeticFunction.VonMangoldt
 import Mathlib.NumberTheory.Harmonic.Bounds
 import Mathlib.NumberTheory.LSeries.Injectivity
+import Mathlib.NumberTheory.ModularForms.JacobiTheta.OneVariable
 import Mathlib.NumberTheory.SumPrimeReciprocals
 import Mathlib.Probability.Distributions.Bernoulli
 public import Mathlib.Probability.Moments.ComplexMGF
@@ -61098,6 +61101,1799 @@ theorem traceFormula_exteriorZeros_of_fourSquareIntegerGrid
     (fun χ hχ ↦ hasFourSquarePrimeNegativePartBound_of_integerGrid χ (hbound χ hχ))
 
 end FourSquareFiniteGrid
+
+section PositiveJacobiPrimeWindow
+
+/-! ### The positive Jacobi localization of the four-square prime kernel -/
+
+/-- The nonzero positive-index terms of the real Gaussian theta sum. -/
+noncomputable def fourSquareJacobiSum (a t : ℝ) : ℂ :=
+  ∑' n : ℕ, (Real.exp (-(a * ((((n + 1 : ℕ) : ℝ) ^ 2) * t))) : ℂ)
+
+theorem hasMellin_fourSquareJacobiSum {a : ℝ} (ha : 0 < a) {z : ℂ}
+    (hz : 1 / 2 < z.re) :
+    HasMellin (fourSquareJacobiSum a) z
+      (riemannZeta (2 * z) * ((a : ℂ) ^ (-z) * Complex.Gamma z)) := by
+  let m (n : ℕ) : ℝ := ((n + 1 : ℕ) : ℝ)
+  let d (n : ℕ) : ℝ := (m n) ^ 2
+  let g (t : ℝ) : ℂ := Real.exp (-(a * t))
+  have hm (n : ℕ) : 0 < m n := by
+    dsimp [m]
+    exact_mod_cast Nat.succ_pos n
+  have hd (n : ℕ) : 0 < d n := pow_pos (hm n) 2
+  have hs : Summable (fun n : ℕ ↦ ‖(1 : ℂ)‖ * d n ^ (-z.re)) := by
+    simp only [norm_one, one_mul, d, ← Real.rpow_natCast_mul (hm _).le, Nat.cast_ofNat]
+    exact ((Real.summable_nat_rpow.mpr (by linarith : 2 * -z.re < -1)).comp_injective
+      Nat.succ_injective)
+  have hg : HasMellin g z ((a : ℂ) ^ (-z) * Complex.Gamma z) :=
+    hasMellin_real_exp_neg_mul ha (by linarith)
+  have h := hasMellin_tsum_dilations g hg.1 (fun _ : ℕ ↦ (1 : ℂ)) d hd hs
+  have hz' : 1 < (2 * z).re := by
+    norm_num [Complex.mul_re]
+    linarith
+  have hseries : (∑' n, (d n : ℂ) ^ (-z)) = riemannZeta (2 * z) := by
+    rw [zeta_eq_tsum_one_div_nat_add_one_cpow hz']
+    apply tsum_congr
+    intro n
+    have hc : (d n : ℂ) = ((m n ^ (2 : ℝ) : ℝ) : ℂ) := by
+      rw [Real.rpow_two]
+    rw [hc, ← Complex.cpow_mul_ofReal_nonneg (hm n).le, one_div, ← Complex.cpow_neg]
+    have hcast : (m n : ℂ) = (n : ℂ) + 1 := by simp [m]
+    rw [hcast]
+    congr 1
+    push_cast
+    ring
+  unfold fourSquareJacobiSum
+  simpa only [one_mul, hseries, hg.2, d, m, g] using h
+
+/-- The Jacobi kernel obtained by removing the Gamma factor from the
+four-square primitive. -/
+noncomputable def fourSquareJacobiKernel (v : ℝ) : ℂ :=
+  (1 / (2 * (Real.pi : ℂ))) * ((v : ℂ) ^ (-4 : ℂ) *
+    (fourSquareJacobiSum (1 / 4) (v ^ (-4 : ℝ)) -
+      4 * fourSquareJacobiSum 4 (v ^ (-4 : ℝ))))
+
+/-- The direct Mellin factor of the four-square Jacobi kernel. -/
+noncomputable def fourSquareJacobiMellinFactor (s : ℂ) : ℂ :=
+  (1 / (8 * (Real.pi : ℂ))) * ((4 : ℂ) ^ (1 - s / 4) -
+    4 * (4 : ℂ) ^ (s / 4 - 1)) * riemannZeta (2 - s / 2) * Complex.Gamma (1 - s / 4)
+
+/-- The Jacobi kernel has an absolutely convergent direct Mellin transform
+with a zeta factor on the Euler side. -/
+theorem hasMellin_fourSquareJacobiKernel {s : ℂ} (hs : s.re < 2) :
+    HasMellin fourSquareJacobiKernel s (fourSquareJacobiMellinFactor s) := by
+  unfold fourSquareJacobiMellinFactor
+  let z : ℂ := 1 - s / 4
+  let f (t : ℝ) := fourSquareJacobiSum (1 / 4) t - 4 * fourSquareJacobiSum 4 t
+  have hz : 1 / 2 < z.re := by
+    dsimp only [z]
+    simp only [Complex.sub_re, Complex.one_re, Complex.div_ofNat_re]
+    linarith
+  have h₁ := hasMellin_fourSquareJacobiSum (z := z) (a := 1 / 4) (by norm_num) hz
+  have h₄ := hasMellin_fourSquareJacobiSum (z := z) (a := 4) (by norm_num) hz
+  have hf : MellinConvergent f z :=
+    (hasMellin_sub h₁.1 (h₄.1.const_smul (4 : ℂ))).1
+  have hfM : mellin f z =
+      riemannZeta (2 * z) * ((((1 / 4 : ℝ) : ℂ)) ^ (-z) * Gamma z) -
+        4 * (riemannZeta (2 * z) * ((4 : ℂ) ^ (-z) * Gamma z)) := by
+    calc
+      _ = mellin (fourSquareJacobiSum (1 / 4)) z -
+            mellin (fun t ↦ (4 : ℂ) • fourSquareJacobiSum 4 t) z :=
+        (hasMellin_sub h₁.1 (h₄.1.const_smul (4 : ℂ))).2
+      _ = _ := by rw [mellin_const_smul, h₁.2, h₄.2, smul_eq_mul, Complex.ofReal_ofNat]
+  have hs' : (s + (-4 : ℂ)) / ((-4 : ℝ) : ℂ) = z := by
+    dsimp only [z]
+    push_cast
+    ring
+  have hcomp : MellinConvergent (fun t ↦ f (t ^ (-4 : ℝ))) (s + (-4 : ℂ)) := by
+    apply (MellinConvergent.comp_rpow (by norm_num : (-4 : ℝ) ≠ 0)).2
+    rwa [hs']
+  have hwrap := (MellinConvergent.cpow_smul (s := s) (a := (-4 : ℂ))).2 hcomp
+  refine ⟨?_, ?_⟩
+  · unfold fourSquareJacobiKernel
+    simpa only [f, smul_eq_mul] using hwrap.const_smul (1 / (2 * (Real.pi : ℂ)))
+  · change mellin (fun t ↦ (1 / (2 * (Real.pi : ℂ))) •
+      ((t : ℂ) ^ (-4 : ℂ) • f (t ^ (-4 : ℝ)))) s = _
+    rw [mellin_const_smul, mellin_cpow_smul, mellin_comp_rpow, hs', hfM]
+    norm_num [Complex.ofReal_div, Complex.ofReal_ofNat]
+    have harg : (4 : ℂ).arg ≠ Real.pi := by
+      rw [show (4 : ℂ) = ((4 : ℝ) : ℂ) by norm_num,
+        Complex.arg_ofReal_of_nonneg (by norm_num)]
+      exact Real.pi_ne_zero.symm
+    have hinv : (1 / 4 : ℂ) ^ (-z) = (4 : ℂ) ^ z := by
+      rw [show (1 / 4 : ℂ) = (4 : ℂ)⁻¹ by norm_num,
+        Complex.inv_cpow _ _ harg, Complex.cpow_neg, inv_inv]
+    rw [hinv, show 2 * z = 2 - s / 2 by dsimp [z]; ring,
+        show -z = s / 4 - 1 by dsimp [z]; ring]
+    dsimp only [z]
+    ring
+
+/-- The dilation difference cancels the inverse fourth-power tail. -/
+noncomputable def fourSquareJacobiLocalizer (v : ℝ) : ℂ :=
+  fourSquareJacobiKernel v - (1 / 16 : ℂ) * fourSquareJacobiKernel (v / 2)
+
+/-- The localization multiplies the Jacobi Mellin transform by the
+explicit dilation difference. -/
+theorem hasMellin_fourSquareJacobiLocalizer {s : ℂ} (hs : s.re < 2) :
+    HasMellin fourSquareJacobiLocalizer s
+      ((1 - (2 : ℂ) ^ (s - 4)) * fourSquareJacobiMellinFactor s) := by
+  let f (t : ℝ) := fourSquareJacobiKernel ((2 : ℝ)⁻¹ * t)
+  have hk := hasMellin_fourSquareJacobiKernel hs
+  have hp : (0 : ℝ) < (2 : ℝ)⁻¹ := by norm_num
+  have hf : MellinConvergent f s := (MellinConvergent.comp_mul_left hp).2 hk.1
+  have harg : (2 : ℂ).arg ≠ Real.pi := by
+    rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num,
+      Complex.arg_ofReal_of_nonneg (by norm_num)]
+    exact Real.pi_ne_zero.symm
+  have hM : mellin f s = (2 : ℂ) ^ s * fourSquareJacobiMellinFactor s := by
+    dsimp only [f]
+    rw [mellin_comp_mul_left fourSquareJacobiKernel s hp, hk.2, Complex.ofReal_inv,
+      Complex.ofReal_ofNat, Complex.inv_cpow _ _ harg, Complex.cpow_neg, inv_inv, smul_eq_mul]
+  have h := hasMellin_sub hk.1 (hf.const_smul (1 / 16 : ℂ))
+  have he : fourSquareJacobiLocalizer = fun t ↦
+      fourSquareJacobiKernel t - (1 / 16 : ℂ) • f t := by
+    funext t
+    simp only [fourSquareJacobiLocalizer, f, smul_eq_mul, div_eq_mul_inv, mul_comm t]
+  rw [← he, mellin_const_smul, hM, hk.2, smul_eq_mul] at h
+  have hpow : (2 : ℂ) ^ (s - 4) = (2 : ℂ) ^ s / 16 := by
+    rw [Complex.cpow_sub _ _ (by norm_num), Complex.cpow_ofNat]
+    norm_num
+  rw [hpow]
+  exact ⟨h.1, h.2.trans (by ring)⟩
+
+/-- The Jacobi Mellin factor removes exactly one Gamma factor from the
+four-square primitive, with the normalization from (u = π v^2). -/
+theorem fourSquareJacobiMellinFactor_mul_gamma (s : ℂ) :
+    fourSquareJacobiMellinFactor s * Gamma (s / 4) =
+      ((Real.pi : ℂ) / 16) * fourSquarePrimitiveMellinFactor (s / 2) := by
+  let r : ℂ := s / 2
+  have hp : (Real.pi : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_ne_zero
+  have h₂ : (2 : ℂ) ≠ 0 := by norm_num
+  have h4 (z : ℂ) : (4 : ℂ) ^ z = (2 : ℂ) ^ (2 * z) := by
+    convert (Complex.cpow_mul_ofReal_nonneg (x := 2) (by norm_num) (2 : ℝ) z).symm using 1;
+      norm_num [Real.rpow_two]
+  have h₁ : (4 : ℂ) ^ (1 - s / 4) = (4 : ℂ) ^ (1 - r) * (2 : ℂ) ^ r := by
+    rw [h4, h4 (1 - r), ← Complex.cpow_add _ _ h₂]
+    congr 1
+    dsimp only [r]
+    ring
+  have h₂' : 4 * (4 : ℂ) ^ (s / 4 - 1) = (2 : ℂ) ^ r := by
+    calc
+      _ = (2 : ℂ) ^ (2 : ℂ) * (2 : ℂ) ^ (2 * (s / 4 - 1)) := by
+        rw [h4, Complex.cpow_two]
+        norm_num
+      _ = _ := by
+        rw [← Complex.cpow_add _ _ h₂]
+        congr 1
+        dsimp only [r]
+        ring
+  have hsc : (2 * (Real.pi : ℂ)) ^ (r - 2) =
+      (2 : ℂ) ^ (r - 2) * (Real.pi : ℂ) ^ (r - 2) := by
+    simpa only [Complex.ofReal_ofNat] using
+      Complex.mul_cpow_ofReal_nonneg (by norm_num : (0 : ℝ) ≤ 2) Real.pi_pos.le (r - 2)
+  have hc : ((Real.pi : ℂ) / 16) * (8 * (Real.pi : ℂ) ^ (-r) *
+      (2 * (Real.pi : ℂ)) ^ (r - 2)) =
+      (1 / (8 * (Real.pi : ℂ))) * (2 : ℂ) ^ r := by
+    rw [hsc]
+    calc
+      _ = ((Real.pi : ℂ) / 2) * ((Real.pi : ℂ) ^ (-r) * (Real.pi : ℂ) ^ (r - 2)) *
+            (2 : ℂ) ^ (r - 2) := by ring
+      _ = _ := by
+        rw [← Complex.cpow_add _ _ hp, show -r + (r - 2) = -(2 : ℂ) by ring,
+          Complex.cpow_neg, Complex.cpow_two, Complex.cpow_sub _ _ h₂,
+          Complex.cpow_two]
+        field_simp [hp]
+        ring
+  unfold fourSquareJacobiMellinFactor fourSquarePrimitiveMellinFactor
+  change _ = (↑Real.pi / 16) * (8 * (Real.pi : ℂ) ^ (-r) * (4 ^ (1 - r) - 1) *
+    (2 * (Real.pi : ℂ)) ^ (r - 2) * riemannZeta (2 - r) * Gamma (r / 2) *
+    Gamma (1 - r / 2))
+  rw [h₁, h₂', show s / 4 = r / 2 by dsimp [r]; ring]
+  calc
+    _ = ((1 / (8 * (Real.pi : ℂ))) * (2 : ℂ) ^ r) *
+          ((4 : ℂ) ^ (1 - r) - 1) * riemannZeta (2 - r) * Gamma (r / 2) *
+          Gamma (1 - r / 2) := by ring
+    _ = _ := by rw [← hc]; ring
+
+/-- The localized Jacobi Mellin factor, including the exact dilation
+difference used to clear the fourth-power tail. -/
+theorem fourSquareJacobiLocalizer_mellin_mul_gamma {s : ℂ} (hs : s.re < 2) :
+    mellin fourSquareJacobiLocalizer s * Gamma (s / 4) =
+      (1 - (2 : ℂ) ^ (s - 4)) *
+        (((Real.pi : ℂ) / 16) * fourSquarePrimitiveMellinFactor (s / 2)) := by
+  rw [(hasMellin_fourSquareJacobiLocalizer hs).2, mul_assoc,
+    fourSquareJacobiMellinFactor_mul_gamma]
+
+/-- The arithmetic dilation of the Jacobi localizer factors as the
+localized Mellin transform times the corresponding Dirichlet series. -/
+theorem hasMellin_fourSquareJacobiLocalizer_dilations
+    (a : ℕ → ℂ) (ha₀ : a 0 = 0) {s : ℂ} (ha : LSeriesSummable a s) (hs : s.re < 2) :
+    HasMellin (fun t : ℝ ↦ ∑' n : ℕ, a n * fourSquareJacobiLocalizer (n * t)) s
+      (((1 - (2 : ℂ) ^ (s - 4)) * fourSquareJacobiMellinFactor s) * LSeries a s) := by
+  let d : ℕ → ℝ := fun n ↦ ((if n = 0 then 1 else n : ℕ) : ℝ)
+  have hd (n : ℕ) : 0 < d n := by
+    by_cases hn : n = 0
+    · simp [hn, d]
+    · simp only [d, ite_eq_right hn]
+      exact_mod_cast Nat.pos_of_ne_zero hn
+  have hterm (n : ℕ) :
+      a n * (d n : ℂ) ^ (-s) = LSeries.term a s n := by
+    by_cases hn : n = 0
+    · simp [hn, ha₀]
+    · simp only [d, ite_eq_right hn, Complex.ofReal_natCast, LSeries.term_def₀ ha₀]
+  have hnorm (n : ℕ) : ‖a n‖ * d n ^ (-s.re) = ‖LSeries.term a s n‖ := by
+    rw [← hterm, norm_mul, norm_cpow_eq_rpow_re_of_pos (hd n), Complex.neg_re]
+  have hsum : Summable (fun n ↦ ‖a n‖ * d n ^ (-s.re)) :=
+    ha.norm.congr (fun n ↦ (hnorm n).symm)
+  have he (t : ℝ) : (∑' n : ℕ, a n * fourSquareJacobiLocalizer (d n * t)) =
+      ∑' n : ℕ, a n * fourSquareJacobiLocalizer (n * t) := by
+    apply tsum_congr
+    intro n
+    by_cases hn : n = 0 <;> simp [d, hn, ha₀]
+  have h := hasMellin_fourSquareJacobiLocalizer hs
+  have hm := hasMellin_tsum_dilations fourSquareJacobiLocalizer h.1 a d hd hsum
+  simpa only [hterm, he, LSeries, h.2, mul_comm (∑' n : ℕ, LSeries.term a s n)] using hm
+
+noncomputable def gaussianPositive (a : ℝ) : ℝ :=
+  ∑' n : ℕ, Real.exp (-a * ((n : ℝ) + 1)^2)
+
+private theorem theta_imaginary (a : ℝ) (ha : 0 < a) :
+    jacobiTheta ((a : ℂ) * I) = ((1 + 2 * gaussianPositive (Real.pi * a) : ℝ) : ℂ) := by
+  have him : 0 < (((a : ℂ) * I).im) := by simpa [Complex.mul_im]
+  rw [jacobiTheta_eq_tsum_nat him]
+  have hsum : (∑' n : ℕ, Complex.exp (Real.pi * I * ((n : ℂ) + 1)^2 * ((a : ℂ) * I))) =
+      ((gaussianPositive (Real.pi * a) : ℝ) : ℂ) := by
+    rw [gaussianPositive, Complex.ofReal_tsum]
+    apply tsum_congr
+    intro n
+    rw [Complex.ofReal_exp]
+    push_cast
+    congr 1
+    calc
+      _ = (I * I) * ((Real.pi : ℂ) * a * ((n : ℂ) + 1)^2) := by ring
+      _ = _ := by rw [I_mul_I]; ring
+  rw [hsum]
+  push_cast
+  rfl
+
+private theorem theta_imaginary_int (a : ℝ) :
+    jacobiTheta ((a : ℂ) * I) =
+      ((∑' n : ℤ, Real.exp (-Real.pi * a * (n : ℝ)^2) : ℝ) : ℂ) := by
+  rw [jacobiTheta, Complex.ofReal_tsum]
+  apply tsum_congr
+  intro n
+  rw [Complex.ofReal_exp]
+  push_cast
+  congr 1
+  calc
+    _ = (I * I) * ((Real.pi : ℂ) * a * (n : ℂ)^2) := by ring
+    _ = _ := by rw [I_mul_I]; ring
+
+private theorem split_real_theta (a : ℝ) (ha : 0 < a) :
+    (∑' n : ℤ, Real.exp (-Real.pi * a * (n : ℝ)^2)) =
+      1 + 2 * gaussianPositive (Real.pi * a) :=
+  Complex.ofReal_injective ((theta_imaginary_int a).symm.trans (theta_imaginary a ha))
+
+theorem gaussianPositive_poisson (q : ℝ) (hq : 0 < q) :
+    gaussianPositive q =
+      (Real.sqrt (Real.pi / q) - 1) / 2 +
+        Real.sqrt (Real.pi / q) * gaussianPositive (Real.pi^2 / q) := by
+  let a := q / Real.pi
+  have ha : 0 < a := div_pos hq Real.pi_pos
+  have hqa : Real.pi * a = q := by dsimp [a]; field_simp [Real.pi_ne_zero]
+  have hqa' : Real.pi * a⁻¹ = Real.pi ^ 2 / q := by dsimp [a]; field_simp [Real.pi_ne_zero]
+  have h := Real.tsum_exp_neg_mul_int_sq ha
+  have htail : (∑' n : ℤ, Real.exp (-Real.pi / a * (n : ℝ)^2)) =
+      1 + 2 * gaussianPositive (Real.pi * a⁻¹) := by
+    simpa only [div_eq_mul_inv, neg_mul] using split_real_theta a⁻¹ (inv_pos.mpr ha)
+  rw [split_real_theta a ha, htail, hqa, hqa', ← Real.sqrt_eq_rpow] at h
+  have hroot : 1 / Real.sqrt a = Real.sqrt (Real.pi / q) := by
+    rw [one_div, ← Real.sqrt_inv, show a⁻¹ = Real.pi / q by dsimp [a]; exact inv_div _ _]
+  rw [hroot] at h
+  linarith
+
+noncomputable def jacobiLocalizedPrimitive (v : ℝ) : ℝ :=
+  (gaussianPositive (1/(4*v^4)) - 4 * gaussianPositive (4/v^4)) / (2 * Real.pi * v^4)
+
+theorem jacobiLocalizedPrimitive_poisson {v : ℝ} (hv : 0 < v) :
+    jacobiLocalizedPrimitive v =
+      3 / (4 * Real.pi * v^4) + (gaussianPositive (4*Real.pi^2*v^4) -
+        gaussianPositive (Real.pi^2*v^4/4)) / (Real.sqrt Real.pi * v^2) := by
+  have v4p : 0 < v ^ 4 := pow_pos hv _
+  have hA : 0 < 1 / (4 * v ^ 4) := by positivity
+  have hB : 0 < 4 / v ^ 4 := by positivity
+  have p := Real.pi_ne_zero
+  have hn := hv.ne'
+  have pp := Real.pi_pos
+  have hs : Real.sqrt Real.pi ^ 2 = Real.pi := Real.sq_sqrt pp.le
+  have hs' : Real.sqrt Real.pi ≠ 0 := (Real.sqrt_pos.mpr pp).ne'
+  have h1 : Real.pi / (1 / (4 * v ^ 4)) = Real.pi * (2 * v ^ 2)^2 := by
+    field_simp
+    norm_num
+  have h2 : Real.pi / (4 / v ^ 4) = Real.pi * (v ^ 2 / 2)^2 := by
+    field_simp
+    norm_num
+  have h3 : Real.pi ^ 2 / (1 / (4 * v ^ 4)) = 4 * Real.pi ^ 2 * v ^ 4 := by
+    field_simp
+  have h4 : Real.pi ^ 2 / (4 / v ^ 4) = Real.pi ^ 2 * v ^ 4 / 4 := by
+    field_simp
+  rw [jacobiLocalizedPrimitive, gaussianPositive_poisson _ hA, gaussianPositive_poisson _ hB,
+    h1, h2, h3, h4, Real.sqrt_mul pp.le, Real.sqrt_mul pp.le,
+    Real.sqrt_sq (by positivity : 0 ≤ 2 * v ^ 2),
+    Real.sqrt_sq (by positivity : 0 ≤ v ^ 2 / 2)]
+  rw [← hs, Real.sqrt_sq (Real.sqrt_nonneg _)]
+  field_simp [hn, hs']
+  ring
+
+theorem gaussianPositive_nonneg (a : ℝ) : 0 ≤ gaussianPositive a :=
+  tsum_nonneg fun _ => Real.exp_nonneg _
+
+theorem gaussianPositive_summable {a : ℝ} (ha : 0 < a) :
+    Summable (fun n : ℕ => Real.exp (-a * ((n : ℝ) + 1)^2)) := by
+  let q := Real.exp (-a)
+  have hq : q < 1 := Real.exp_lt_one_iff.mpr (neg_lt_zero.mpr ha)
+  have hs : Summable (fun n : ℕ => q ^ (n + 1)) := by
+    simpa only [pow_succ'] using
+      (summable_geometric_of_lt_one (Real.exp_nonneg _) hq).mul_left q
+  refine Summable.of_nonneg_of_le (fun _ => Real.exp_nonneg _) (fun n => ?_) hs
+  rw [show q^(n+1) = Real.exp (-a*((n:ℝ)+1)) by
+    simp [q, ← Real.exp_nat_mul, Nat.cast_add, mul_comm] ]
+  apply Real.exp_le_exp.mpr
+  have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
+  have hsq : (n : ℝ) + 1 ≤ ((n : ℝ) + 1)^2 := by nlinarith only [hn, sq_nonneg (n : ℝ)]
+  exact mul_le_mul_of_nonpos_left hsq (neg_nonpos.mpr ha.le)
+
+theorem gaussianPositive_le_exp_double {a : ℝ} (ha : 1 ≤ a) :
+    gaussianPositive a ≤ 2 * Real.exp (-a) := by
+  let q := Real.exp (-a)
+  have hq0 : 0 ≤ q := Real.exp_nonneg _
+  have hq : q ≤ 1 / 2 := (Real.exp_le_exp.mpr (neg_le_neg ha)).trans
+    Real.exp_neg_one_lt_half.le
+  have hq1 : q < 1 := hq.trans_lt (by norm_num)
+  have hs : Summable (fun n : ℕ => q ^ (n + 1)) := by
+    simpa only [pow_succ'] using (summable_geometric_of_lt_one hq0 hq1).mul_left q
+  calc
+    gaussianPositive a ≤ ∑' n : ℕ, q ^ (n+1) := by
+      apply (gaussianPositive_summable (by linarith)).tsum_le_tsum _ hs
+      intro n
+      rw [show q^(n+1) = Real.exp (-a*((n:ℝ)+1)) by
+        simp [q, ← Real.exp_nat_mul, Nat.cast_add, mul_comm] ]
+      apply Real.exp_le_exp.mpr
+      have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
+      have hsq : (n : ℝ) + 1 ≤ ((n : ℝ) + 1)^2 := by nlinarith only [hn, sq_nonneg (n : ℝ)]
+      exact mul_le_mul_of_nonpos_left hsq (by linarith)
+    _ = q / (1 - q) := by
+      simp only [pow_succ', tsum_mul_left, tsum_geometric_of_lt_one hq0 hq1, div_eq_mul_inv]
+    _ ≤ 2 * q := by
+      have hp : 0 < 1 - q := sub_pos.mpr hq1
+      apply (div_le_iff₀ hp).mpr
+      nlinarith only [mul_nonneg hq0 (sub_nonneg.mpr hq)]
+
+noncomputable def jacobiLocalizedDifference (v : ℝ) : ℝ :=
+  jacobiLocalizedPrimitive v - (1/16) * jacobiLocalizedPrimitive (v/2)
+
+
+private noncomputable def gaussianTriple (a : ℝ) : ℝ :=
+  gaussianPositive a - 5 * gaussianPositive (16*a) + 4 * gaussianPositive (256*a)
+
+private theorem jacobiLocalizedDifference_low_formula {v : ℝ} (hv : 0 < v) :
+    jacobiLocalizedDifference v =
+      gaussianTriple (1/(4*v^4)) / (2*Real.pi*v^4) := by
+  have hn := hv.ne'
+  have p := Real.pi_ne_zero
+  have h₁ : 4 / v^4 = 16 * (1/(4*v^4)) := by
+    field_simp [hn]
+    ring
+  have h₂ : 1/(4*(v/2)^4) = 16 * (1/(4*v^4)) := by
+    field_simp [hn]
+    norm_num
+  have h₃ : 4/(v/2)^4 = 256 * (1/(4*v^4)) := by
+    field_simp [hn]
+    norm_num
+  unfold jacobiLocalizedDifference jacobiLocalizedPrimitive gaussianTriple
+  rw [h₁, h₂, h₃]
+  field_simp [hn, p]
+  ring
+
+private theorem jacobiLocalizedDifference_high_formula {v : ℝ} (hv : 0 < v) :
+    jacobiLocalizedDifference v =
+      gaussianTriple (Real.pi^2*v^4/64) / (4*Real.sqrt Real.pi*v^2) := by
+  have hn := hv.ne'
+  have p := Real.pi_ne_zero
+  have hs : Real.sqrt Real.pi ≠ 0 := (Real.sqrt_pos.mpr Real.pi_pos).ne'
+  let a := Real.pi^2*v^4/64
+  change jacobiLocalizedDifference v = gaussianTriple a / (4*Real.sqrt Real.pi*v^2)
+  have h₁ : 4*Real.pi^2*v^4 = 256*a := by dsimp [a]; ring
+  have h₂ : Real.pi^2*v^4/4 = 16*a := by dsimp [a]; ring
+  have h₃ : 4*Real.pi^2*(v/2)^4 = 16*a := by dsimp [a]; ring
+  have h₄ : Real.pi^2*(v/2)^4/4 = a := by dsimp [a]; ring
+  rw [jacobiLocalizedDifference, jacobiLocalizedPrimitive_poisson hv,
+    jacobiLocalizedPrimitive_poisson (by positivity : 0 < v/2),
+    h₁, h₂, h₃, h₄, gaussianTriple]
+  field_simp [hn, p, hs]
+  ring
+
+private theorem gaussianTriple_nonneg {a : ℝ} (ha : 2/15 ≤ a) : 0 ≤ gaussianTriple a := by
+  have ha0 : 0 < a := by linarith
+  have hA := gaussianPositive_summable ha0
+  have hB := gaussianPositive_summable (show 0 < 16*a by positivity)
+  have hC := gaussianPositive_summable (show 0 < 256*a by positivity)
+  unfold gaussianTriple gaussianPositive
+  rw [← tsum_mul_left, ← tsum_mul_left, ← hA.tsum_sub (hB.mul_left _),
+    ← (hA.sub (hB.mul_left _)).tsum_add (hC.mul_left _)]
+  apply tsum_nonneg
+  intro n
+  let w := a*((n:ℝ)+1)^2
+  have hw : 2/15 ≤ w := by
+    have hh : (1 : ℝ) ≤ ((n : ℝ) + 1)^2 := by
+      nlinarith only [Nat.cast_nonneg (α := ℝ) n, sq_nonneg (n : ℝ)]
+    exact ha.trans (le_mul_of_one_le_right ha0.le hh)
+  have hexp : (5 : ℝ) ≤ Real.exp 2 := by
+    rw [show (2:ℝ) = 1+1 by norm_num, Real.exp_add, ← sq]
+    have h := Real.exp_one_gt_d9
+    calc
+      (5 : ℝ) ≤ (5/2)^2 := by norm_num
+      _ ≤ _ := pow_le_pow_left₀ (by norm_num) (by linarith) 2
+  have hb : (5 : ℝ) ≤ Real.exp (15*w) :=
+    hexp.trans (Real.exp_le_exp.mpr (by linarith))
+  have he : Real.exp (-w) = Real.exp (15*w) * Real.exp (-16*w) := by
+    rw [← Real.exp_add]; congr 1; ring
+  have hc : 5 * Real.exp (-16*w) ≤ Real.exp (-w) := by
+    rw [he]
+    exact mul_le_mul_of_nonneg_right hb (Real.exp_nonneg _)
+  have he₁ : -(16*a)*((n:ℝ)+1)^2 = -16*w := by dsimp [w]; ring
+  have he₂ : -(256*a)*((n:ℝ)+1)^2 = -256*w := by dsimp [w]; ring
+  have he₀ : -a*((n:ℝ)+1)^2 = -w := by dsimp [w]; ring
+  rw [he₀, he₁, he₂]
+  change 0 ≤ Real.exp (-w) - 5 * Real.exp (-16*w) + 4 * Real.exp (-256*w)
+  linarith only [hc, Real.exp_nonneg (-256*w)]
+
+theorem jacobiLocalizedDifference_nonneg {v : ℝ} (hv : 0 < v) :
+    0 ≤ jacobiLocalizedDifference v := by
+  by_cases hh : v ≤ 1
+  · have hv4 : v^4 ≤ 1 := pow_le_one₀ hv.le hh
+    have ha : 2/15 ≤ 1/(4*v^4) :=
+      (le_div_iff₀ (by positivity)).mpr (by nlinarith)
+    rw [jacobiLocalizedDifference_low_formula hv]
+    exact div_nonneg (gaussianTriple_nonneg ha) (by positivity)
+  · have hv4 : 1 ≤ v^4 := one_le_pow₀ (le_of_not_ge hh)
+    have hp : 3 < Real.pi := Real.pi_gt_three
+    have Ha : (9 : ℝ) ≤ Real.pi^2*v^4 := by
+      calc
+        (9 : ℝ) ≤ Real.pi^2 := by nlinarith
+        _ ≤ _ := le_mul_of_one_le_right (sq_nonneg _) hv4
+    have ha : 2/15 ≤ Real.pi^2*v^4/64 := by linarith
+    rw [jacobiLocalizedDifference_high_formula hv]
+    exact div_nonneg (gaussianTriple_nonneg ha) (by positivity)
+
+private theorem gaussianTriple_le_exp_decuple {a : ℝ} (ha : 1 ≤ a) :
+    gaussianTriple a ≤ 10 * Real.exp (-a) := by
+  have h₁ : 1 ≤ 256*a := by linarith
+  have h₂ : Real.exp (-(256*a)) ≤ Real.exp (-a) := Real.exp_le_exp.mpr (by linarith)
+  have hb₁ := gaussianPositive_le_exp_double ha
+  have hb₂ := gaussianPositive_le_exp_double h₁
+  unfold gaussianTriple
+  linarith only [gaussianPositive_nonneg (16*a), h₂, hb₁, hb₂]
+
+theorem jacobiLocalizedDifference_low {v : ℝ} (hv : 0 < v) (hv' : v ≤ 1/2) :
+    jacobiLocalizedDifference v ≤
+      10*Real.exp (-(1/(4*v^4)))/(2*Real.pi*v^4) := by
+  have hv4 : v^4 ≤ (1/2:ℝ)^4 := by gcongr
+  have ha : 1 ≤ 1/(4*v^4) := (le_div_iff₀ (by positivity)).mpr (by nlinarith)
+  rw [jacobiLocalizedDifference_low_formula hv]
+  exact div_le_div_of_nonneg_right (gaussianTriple_le_exp_decuple ha) (by positivity)
+
+theorem jacobiLocalizedDifference_high {v : ℝ} (hv : 2 ≤ v) :
+    jacobiLocalizedDifference v ≤
+      10*Real.exp (-(Real.pi^2*v^4/64))/(4*Real.sqrt Real.pi*v^2) := by
+  have hv0 : 0 < v := by linarith
+  have hv4 : (2:ℝ)^4 ≤ v^4 := by gcongr
+  have hp : 3 < Real.pi := Real.pi_gt_three
+  have H : 64 ≤ Real.pi^2*v^4 := by
+    calc
+      (64 : ℝ) ≤ Real.pi^2*(2:ℝ)^4 := by nlinarith
+      _ ≤ _ := mul_le_mul_of_nonneg_left hv4 (sq_nonneg _)
+  have ha : 1 ≤ Real.pi^2*v^4/64 := by linarith
+  rw [jacobiLocalizedDifference_high_formula hv0]
+  exact div_le_div_of_nonneg_right (gaussianTriple_le_exp_decuple ha) (by positivity)
+
+private theorem fourSquareJacobiSum_eq_ofReal {a t : ℝ} :
+    fourSquareJacobiSum a t =
+      ((gaussianPositive (a*t) : ℝ) : ℂ) := by
+  rw [fourSquareJacobiSum, gaussianPositive, Complex.ofReal_tsum]
+  apply tsum_congr
+  intro n
+  push_cast
+  congr 2
+  ring
+
+theorem fourSquareJacobiKernel_eq_ofReal {v : ℝ} (hv : 0 < v) :
+    fourSquareJacobiKernel v =
+      ((jacobiLocalizedPrimitive v : ℝ) : ℂ) := by
+  have hr : v ^ (-4 : ℝ) = (v ^ (4 : ℕ))⁻¹ := by
+    rw [Real.rpow_neg hv.le, show (4 : ℝ) = ((4 : ℕ) : ℝ) by norm_num, Real.rpow_natCast]
+  have hc : (v : ℂ) ^ (-4 : ℂ) = (((v ^ (4 : ℕ))⁻¹ : ℝ) : ℂ) := by
+    rw [← hr]
+    simpa only [Complex.ofReal_neg, Complex.ofReal_ofNat] using
+      (Complex.ofReal_cpow hv.le (-4 : ℝ)).symm
+  have h₁ : (1 / 4 : ℝ) * (v ^ (4 : ℕ))⁻¹ = 1/(4*v^4) := by ring
+  have h₄ : (4 : ℝ) * (v ^ (4 : ℕ))⁻¹ = 4/v^4 := by ring
+  rw [fourSquareJacobiKernel, hc, hr, fourSquareJacobiSum_eq_ofReal,
+    fourSquareJacobiSum_eq_ofReal, h₁, h₄,
+    jacobiLocalizedPrimitive]
+  push_cast
+  ring
+
+theorem fourSquareJacobiLocalizer_eq_ofReal {v : ℝ} (hv : 0 < v) :
+    fourSquareJacobiLocalizer v =
+      ((jacobiLocalizedDifference v : ℝ) : ℂ) := by
+  rw [fourSquareJacobiLocalizer, fourSquareJacobiKernel_eq_ofReal hv,
+    fourSquareJacobiKernel_eq_ofReal (by positivity : 0 < v/2),
+    jacobiLocalizedDifference]
+  push_cast
+  ring
+
+theorem fourSquareJacobiLocalizer_nonneg {v : ℝ} (hv : 0 < v) :
+    0 ≤ (fourSquareJacobiLocalizer v).re := by
+  rw [fourSquareJacobiLocalizer_eq_ofReal hv, Complex.ofReal_re]
+  exact jacobiLocalizedDifference_nonneg hv
+
+theorem norm_fourSquareJacobiLocalizer_low {v : ℝ} (hv : 0 < v) (hv' : v ≤ 1 / 2) :
+    ‖fourSquareJacobiLocalizer v‖ ≤
+      10*Real.exp (-(1/(4*v^4)))/(2*Real.pi*v^4) := by
+  rw [fourSquareJacobiLocalizer_eq_ofReal hv, Complex.norm_real, Real.norm_eq_abs,
+    abs_of_nonneg (jacobiLocalizedDifference_nonneg hv)]
+  exact jacobiLocalizedDifference_low hv hv'
+
+theorem norm_fourSquareJacobiLocalizer_high {v : ℝ} (hv : 2 ≤ v) :
+    ‖fourSquareJacobiLocalizer v‖ ≤
+      10*Real.exp (-(Real.pi^2*v^4/64))/(4*Real.sqrt Real.pi*v^2) := by
+  have hv0 : 0 < v := by linarith
+  rw [fourSquareJacobiLocalizer_eq_ofReal hv0, Complex.norm_real, Real.norm_eq_abs,
+    abs_of_nonneg (jacobiLocalizedDifference_nonneg hv0)]
+  exact jacobiLocalizedDifference_high hv
+
+/-- The exponentially localized Jacobi transform detects all zeros in
+the strict-right critical strip of the Hecke Dirichlet series. -/
+theorem fourSquareJacobiLocalizer_mellin_ne_zero {s : ℂ}
+    (hs₀ : (1 / 2 : ℝ) < s.re) (hs₁ : s.re < 1) :
+    mellin fourSquareJacobiLocalizer s ≠ 0 := by
+  have hh := fourSquareJacobiLocalizer_mellin_mul_gamma (s := s) (by linarith)
+  have hlo : 0 < (s / 2).re := by
+    rw [Complex.div_ofNat_re]
+    linarith
+  have hhi : (s / 2).re < 1 := by
+    rw [Complex.div_ofNat_re]
+    linarith
+  have hf := fourSquarePrimitiveMellinFactor_ne_zero hlo hhi
+  have hnorm : ‖(2 : ℂ) ^ (s - 4)‖ < 1 := by
+    rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num,
+      Complex.norm_cpow_eq_rpow_re_of_pos (by norm_num)]
+    apply Real.rpow_lt_one_of_one_lt_of_neg (by norm_num)
+    norm_num [Complex.sub_re]
+    linarith
+  have hdiff : 1 - (2 : ℂ) ^ (s - 4) ≠ 0 := by
+    intro hz
+    rw [← sub_eq_zero.mp hz, norm_one] at hnorm
+    exact (lt_irrefl _ hnorm)
+  have hp : (Real.pi : ℂ) / 16 ≠ 0 :=
+    div_ne_zero (Complex.ofReal_ne_zero.mpr Real.pi_ne_zero) (by norm_num)
+  exact (mul_ne_zero_iff.mp
+    (hh.symm ▸ mul_ne_zero hdiff (mul_ne_zero hp hf))).1
+
+/-- On the absolute strip, the localized prime-norm Hecke profile
+has the Jacobi Mellin factor times the prime Dirichlet series. -/
+theorem hasMellin_fourSquareJacobiPrimeProfile (χ : U𝔽) {s : ℂ}
+    (hs₀ : 1 < s.re) (hs₁ : s.re < 2) :
+    HasMellin (fun t : ℝ ↦ ∑' n : ℕ, fourSquarePrimeNormHeckeCoefficient χ n *
+      fourSquareJacobiLocalizer (n * t)) s
+      (((1 - (2 : ℂ) ^ (s - 4)) * fourSquareJacobiMellinFactor s) *
+        LSeries (fourSquarePrimeNormHeckeCoefficient χ) s) :=
+  hasMellin_fourSquareJacobiLocalizer_dilations (fourSquarePrimeNormHeckeCoefficient χ)
+    (by simp [fourSquarePrimeNormHeckeCoefficient, Nat.not_prime_zero])
+    (fourSquarePrimeNormHeckeCoefficient_summable χ hs₀) hs₁
+
+private theorem scaled_mul_exp_neg_le {x a : ℝ} (ha : 0 < a) :
+    x * Real.exp (-(a * x)) ≤ a⁻¹ := by
+  have h := (Real.mul_exp_neg_le_exp_neg_one (a * x)).trans
+    (Real.exp_le_one_iff.mpr (by norm_num : (-1 : ℝ) ≤ 0))
+  rw [← one_div, le_div_iff₀ ha]
+  simpa only [mul_assoc, mul_comm, mul_left_comm] using h
+
+theorem norm_fourSquareJacobiLocalizer_below_window {v V : ℝ} (hv : 0 ≤ v)
+    (hV : 2 ≤ V) (hvV : v ≤ 1 / V) :
+    ‖fourSquareJacobiLocalizer v‖ ≤ 40 * Real.exp (-(V ^ 4 / 16)) := by
+  rcases hv.eq_or_lt with rfl | hv
+  · have hkernel : fourSquareJacobiKernel 0 = 0 := by
+      simp [fourSquareJacobiKernel, Complex.zero_cpow (by norm_num : (-4 : ℂ) ≠ 0)]
+    simp [fourSquareJacobiLocalizer, hkernel, Real.exp_nonneg]
+  have hV0 : 0 < V := by linarith
+  have hvhalf : v ≤ 1 / 2 := hvV.trans
+    (div_le_div_of_nonneg_left zero_le_one (by norm_num) hV)
+  let t : ℝ := (v ^ 4)⁻¹
+  have ht : 0 < t := by dsimp [t]; positivity
+  have hVt : V ^ 4 ≤ t := by
+    have hVv : V ≤ v⁻¹ := by
+      rw [← one_div, le_div_iff₀ hv, mul_comm]
+      exact (le_div_iff₀ hV0).mp hvV
+    simpa [t, inv_pow] using pow_le_pow_left₀ hV0.le hVv 4
+  have hscale : t * Real.exp (-(t / 8)) ≤ 8 := by
+    convert scaled_mul_exp_neg_le (x := t) (a := 1 / 8) (by norm_num) using 1
+    · congr 2
+      ring
+    · norm_num
+  have hdecay : Real.exp (-(t / 8)) ≤ Real.exp (-(V ^ 4 / 16)) := by
+    apply Real.exp_le_exp.mpr
+    linarith [sq_nonneg (V ^ 2)]
+  have hrearrange :
+      10 * Real.exp (-(1 / (4 * v ^ 4))) / (2 * Real.pi * v ^ 4) =
+        (5 / Real.pi) * (t * Real.exp (-(t / 8))) * Real.exp (-(t / 8)) := by
+    rw [mul_assoc ((5 : ℝ) / Real.pi), mul_assoc t, ← Real.exp_add]
+    have he : -(t / 8) + -(t / 8) = -(1 / (4 * v ^ 4)) := by
+      dsimp [t]
+      field_simp [hv.ne']
+      ring
+    rw [he]
+    dsimp [t]
+    field_simp [Real.pi_ne_zero, hv.ne']
+    ring
+  calc
+    ‖fourSquareJacobiLocalizer v‖ ≤
+        10 * Real.exp (-(1 / (4 * v ^ 4))) / (2 * Real.pi * v ^ 4) :=
+      norm_fourSquareJacobiLocalizer_low hv hvhalf
+    _ = _ := hrearrange
+    _ ≤ ((5 / Real.pi) * 8) * Real.exp (-(V ^ 4 / 16)) := by
+      apply mul_le_mul
+      · exact mul_le_mul_of_nonneg_left hscale (by positivity)
+      · exact hdecay
+      · positivity
+      · positivity
+    _ ≤ _ := mul_le_mul_of_nonneg_right (by
+      have hp := Real.pi_gt_three
+      rw [div_mul_eq_mul_div, div_le_iff₀ Real.pi_pos]
+      linarith) (Real.exp_nonneg _)
+
+theorem norm_fourSquareJacobiLocalizer_above_window {v V : ℝ} (hV : 2 ≤ V) (hvV : V ≤ v) :
+    ‖fourSquareJacobiLocalizer v‖ ≤
+      (40 * Real.exp (-(V ^ 4 / 16))) / v ^ 4 := by
+  have hv : 0 < v := by linarith
+  have hv₂ : 1 ≤ v ^ 2 := by nlinarith
+  have hv₂₄ : v ^ 2 ≤ v ^ 4 := by nlinarith [sq_nonneg (v ^ 2 - 1)]
+  have hVv : V ^ 4 ≤ v ^ 4 := pow_le_pow_left₀ (by linarith) hvV 4
+  let c : ℝ := Real.pi ^ 2 / 128
+  have hc : 0 < c := by dsimp [c]; positivity
+  have hc₁₆ : 1 / 16 ≤ c := by
+    dsimp [c]
+    nlinarith [Real.pi_gt_three, sq_nonneg (Real.pi - 3)]
+  have hsqrt : 1 ≤ Real.sqrt Real.pi := by
+    rw [← Real.sqrt_one]
+    exact Real.sqrt_le_sqrt (by linarith [Real.pi_gt_three])
+  have hdecay : Real.exp (-(c * v ^ 4)) ≤ Real.exp (-(V ^ 4 / 16)) := by
+    apply Real.exp_le_exp.mpr
+    have hh := mul_le_mul hc₁₆ hVv (by positivity) hc.le
+    linarith
+  have hconst : (10 / (4 * Real.sqrt Real.pi)) * c⁻¹ ≤ 40 := by
+    have hdiv : 10 / (4 * Real.sqrt Real.pi) ≤ 5 / 2 := by
+      rw [div_le_iff₀ (by positivity : 0 < 4 * Real.sqrt Real.pi)]
+      linarith
+    have hinv : c⁻¹ ≤ 16 := by
+      rw [← one_div, div_le_iff₀ hc]
+      linarith
+    calc
+      _ ≤ (5 / 2) * 16 := mul_le_mul hdiv hinv (by positivity) (by norm_num)
+      _ = _ := by norm_num
+  have hsplit : -(Real.pi ^ 2 * v ^ 4 / 64) = -(c * v ^ 4) + -(c * v ^ 4) := by
+    dsimp [c]
+    ring
+  apply (le_div_iff₀ (pow_pos hv 4)).mpr
+  calc
+    ‖fourSquareJacobiLocalizer v‖ * v ^ 4 ≤
+        (10 * Real.exp (-(Real.pi ^ 2 * v ^ 4 / 64)) /
+          (4 * Real.sqrt Real.pi * v ^ 2)) * v ^ 4 :=
+      mul_le_mul_of_nonneg_right (norm_fourSquareJacobiLocalizer_high (hV.trans hvV)) (by positivity)
+    _ = (10 / (4 * Real.sqrt Real.pi)) * (v ^ 2 * Real.exp (-(c * v ^ 4))) *
+          Real.exp (-(c * v ^ 4)) := by
+      rw [hsplit, Real.exp_add]
+      field_simp [hv.ne', (Real.sqrt_pos.mpr Real.pi_pos).ne']
+    _ ≤ (10 / (4 * Real.sqrt Real.pi)) * c⁻¹ * Real.exp (-(V ^ 4 / 16)) := by
+      apply mul_le_mul
+      · apply mul_le_mul_of_nonneg_left _ (by positivity)
+        exact (mul_le_mul_of_nonneg_right hv₂₄ (Real.exp_nonneg _)).trans
+          (scaled_mul_exp_neg_le hc)
+      · exact hdecay
+      · positivity
+      · positivity
+    _ ≤ _ := mul_le_mul_of_nonneg_right hconst (Real.exp_nonneg _)
+
+/-- A finite norm grid with absolute error controlled by its two complement bounds. -/
+private theorem norm_tsum_sub_grid_le_of_linear_prefix {g : ℕ → ℂ} {a : ℕ → ℝ}
+    (hsum : Summable (fun n ↦ ‖g n‖)) (ha : ∀ n, 0 ≤ a n)
+    (hs : Summable (fun n ↦ a n / (n : ℝ) ^ (4 : ℕ)))
+    {A : ℝ} (hprefix : ∀ X ≥ 1, (∑ n ∈ Finset.Icc 0 ⌊X⌋₊, a n) ≤ A * X)
+    {L H Cₗ Cₕ : ℝ} (hCₗ : 0 ≤ Cₗ) (hCₕ : 0 ≤ Cₕ) (hL : 1 ≤ L) (hLH : L ≤ H)
+    (hsmall : ∀ n : ℕ, (n : ℝ) < L → ‖g n‖ ≤ a n * Cₗ)
+    (hlarge : ∀ n : ℕ, H < (n : ℝ) → ‖g n‖ ≤ Cₕ * (a n / (n : ℝ) ^ (4 : ℕ)))
+    (hfourth : (∑' n : ℕ, if H < (n : ℝ) then a n / (n : ℝ) ^ 4 else 0) ≤
+      3 * A / H ^ 3) :
+    ‖(∑' n, g n) - ∑ n ∈ Finset.Icc 0 ⌊H⌋₊, if L ≤ (n : ℝ) then g n else 0‖ ≤
+      A * L * Cₗ + Cₕ * (3 * A / H ^ 3) := by
+  let S : Finset ℕ := (Finset.Icc 0 ⌊H⌋₊).filter (fun n ↦ L ≤ (n : ℝ))
+  have hH : 1 ≤ H := hL.trans hLH
+  have hLo (N : ℕ) :
+      (∑ n ∈ Finset.range N, if (n : ℝ) < L then a n * Cₗ else 0) ≤ A * L * Cₗ := by
+    rw [← Finset.sum_filter, ← Finset.sum_mul]
+    apply mul_le_mul_of_nonneg_right _ hCₗ
+    refine (Finset.sum_le_sum_of_subset_of_nonneg ?_ (fun _ _ _ ↦ ha _)).trans (hprefix L hL)
+    intro n hn
+    exact Finset.mem_Icc.mpr ⟨Nat.zero_le _, (Nat.le_floor_iff (zero_le_one.trans hL)).mpr
+      (Finset.mem_filter.mp hn).2.le⟩
+  let b (n : ℕ) := if H < (n : ℝ) then a n / (n : ℝ) ^ (4 : ℕ) else 0
+  have hb₀ (n : ℕ) : 0 ≤ b n := by
+    unfold b
+    split
+    · exact div_nonneg (ha n) (by positivity)
+    · exact le_rfl
+  have hb : Summable b := hs.of_nonneg_of_le hb₀ fun n ↦ by
+    unfold b
+    split
+    · exact le_rfl
+    · exact div_nonneg (ha n) (by positivity)
+  have hHi (N : ℕ) : (∑ n ∈ Finset.range N, Cₕ * b n) ≤ Cₕ * (3 * A / H ^ 3) := by
+    rw [← Finset.mul_sum]
+    apply mul_le_mul_of_nonneg_left _ hCₕ
+    exact (hb.sum_le_tsum (Finset.range N) fun n _ ↦ hb₀ n).trans hfourth
+  have hpoint (n : ℕ) : (if n ∈ S then 0 else ‖g n‖) ≤
+      (if (n : ℝ) < L then a n * Cₗ else 0) + Cₕ * b n := by
+    by_cases hn : n ∈ S
+    · rw [ite_eq_left hn]
+      have hnonneg : 0 ≤ (if (n : ℝ) < L then a n * Cₗ else 0) := by
+        split
+        · exact mul_nonneg (ha n) hCₗ
+        · exact le_rfl
+      exact add_nonneg hnonneg (mul_nonneg hCₕ (hb₀ n))
+    · rw [ite_eq_right hn]
+      by_cases hl : (n : ℝ) < L
+      · rw [ite_eq_left hl]
+        exact (hsmall n hl).trans (le_add_of_nonneg_right (mul_nonneg hCₕ (hb₀ n)))
+      · have hh : H < (n : ℝ) := by
+          by_contra! hhh
+          apply hn
+          refine Finset.mem_filter.mpr ⟨?_, le_of_not_gt hl⟩
+          exact Finset.mem_Icc.mpr ⟨Nat.zero_le _, (Nat.le_floor_iff (zero_le_one.trans hH)).mpr hhh⟩
+        rw [ite_eq_right hl, zero_add]
+        dsimp only [b]
+        rw [ite_eq_left hh]
+        exact hlarge n hh
+  have hTail :
+      (∑' n : ℕ, if n ∈ S then 0 else ‖g n‖) ≤ A * L * Cₗ + Cₕ * (3 * A / H ^ 3) := by
+    apply Real.tsum_le_of_sum_range_le
+    · intro n
+      split <;> positivity
+    · intro N
+      refine (Finset.sum_le_sum (fun n _ ↦ hpoint n)).trans ?_
+      rw [Finset.sum_add_distrib]
+      exact add_le_add (hLo N) (hHi N)
+  rw [← Finset.sum_filter]
+  change ‖(∑' n, g n) - ∑ n ∈ S, g n‖ ≤ _
+  rw [← hsum.of_norm.sum_add_tsum_compl (s := S), add_sub_cancel_left]
+  refine (norm_tsum_le_tsum_norm (hsum.subtype _)).trans ?_
+  rw [_root_.tsum_subtype ((S : Set ℕ)ᶜ) (fun n ↦ ‖g n‖)]
+  refine le_trans (le_of_eq (tsum_congr fun n ↦ ?_)) hTail
+  by_cases hn : n ∈ S <;> simp [hn]
+
+/-- Cutting the localizer to its multiplicative window has exponentially small absolute error. -/
+theorem norm_fourSquareJacobiLocalizer_sub_grid_le {c : ℕ → ℂ}
+    (hs : Summable (fun n ↦ ‖c n‖ / (n : ℝ) ^ (4 : ℕ)))
+    {A : ℝ} (hA : 0 ≤ A)
+    (hprefix : ∀ X ≥ 1, (∑ n ∈ Finset.Icc 0 ⌊X⌋₊, ‖c n‖) ≤ A * X)
+    {P V : ℝ} (hV : 2 ≤ V) (hVP : V ≤ P) :
+    ‖(∑' n : ℕ, c n * fourSquareJacobiLocalizer ((n : ℝ) / P)) -
+      ∑ n ∈ Finset.Icc 0 ⌊P * V⌋₊, if P / V ≤ (n : ℝ) then
+        c n * fourSquareJacobiLocalizer ((n : ℝ) / P) else 0‖ ≤
+      160 * A * P * Real.exp (-(V ^ 4 / 16)) := by
+  let E : ℝ := 40 * Real.exp (-(V ^ 4 / 16))
+  let g (n : ℕ) := c n * fourSquareJacobiLocalizer ((n : ℝ) / P)
+  have hV0 : 0 < V := by linarith
+  have hP0 : 0 < P := hV0.trans_le hVP
+  have hV1 : 1 ≤ V := by linarith
+  have hE : 0 ≤ E := by dsimp [E]; positivity
+  have hLo : 1 ≤ P / V := (le_div_iff₀ hV0).mpr (by simpa using hVP)
+  have hHi : P / V ≤ P * V :=
+    (div_le_self hP0.le hV1).trans (le_mul_of_one_le_right hP0.le hV1)
+  have hglo (n : ℕ) (hn : (n : ℝ) < P / V) : ‖g n‖ ≤ ‖c n‖ * E := by
+    have huv : (n : ℝ) / P ≤ 1 / V := by
+      apply (div_le_iff₀ hP0).mpr
+      simpa only [one_div, div_eq_mul_inv, mul_comm, mul_one] using hn.le
+    dsimp only [g]
+    rw [norm_mul]
+    exact mul_le_mul_of_nonneg_left (norm_fourSquareJacobiLocalizer_below_window
+      (by positivity) hV huv) (norm_nonneg _)
+  have hghi (n : ℕ) (hn : P * V < (n : ℝ)) :
+      ‖g n‖ ≤ (E * P ^ 4) * (‖c n‖ / (n : ℝ) ^ (4 : ℕ)) := by
+    have huv : V ≤ (n : ℝ) / P := (le_div_iff₀ hP0).mpr (by linarith [mul_comm P V])
+    have hn0 : 0 < (n : ℝ) := (mul_pos hP0 hV0).trans hn
+    dsimp only [g]
+    rw [norm_mul]
+    calc
+      _ ≤ ‖c n‖ * (E / ((n : ℝ) / P) ^ 4) := mul_le_mul_of_nonneg_left
+        (norm_fourSquareJacobiLocalizer_above_window hV huv) (norm_nonneg _)
+      _ = _ := by
+        field_simp [hP0.ne', hn0.ne']
+  have hg : Summable (fun n ↦ ‖g n‖) := by
+    apply (hs.mul_left (E * P ^ 4)).of_norm_bounded_eventually_nat
+    filter_upwards [eventually_ge_atTop (⌊P * V⌋₊ + 1)] with n hn
+    rw [Real.norm_eq_abs, abs_of_nonneg (norm_nonneg _)]
+    exact hghi n ((Nat.floor_lt (mul_nonneg hP0.le hV0.le)).mp (Nat.succ_le_iff.mp hn))
+  have hPV : 1 ≤ P * V :=
+    (hV1.trans hVP).trans (le_mul_of_one_le_right hP0.le hV1)
+  have hfourth := tsum_div_pow_four_tail_le_of_linear_prefix
+    (fun n ↦ norm_nonneg (c n)) hA hprefix hPV
+  refine (norm_tsum_sub_grid_le_of_linear_prefix hg (fun _ ↦ norm_nonneg _) hs
+    hprefix hE (by positivity) hLo hHi hglo hghi hfourth).trans ?_
+  have h₁ : A * (P / V) * E ≤ A * P * E :=
+    mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (div_le_self hP0.le hV1) hA) hE
+  have h₂ : (E * P ^ 4) * (3 * A / (P * V) ^ 3) ≤ 3 * A * P * E := by
+    have hrew : (E * P ^ 4) * (3 * A / (P * V) ^ 3) = 3 * A * (P / V ^ 3) * E := by
+      field_simp [hP0.ne', hV0.ne']
+    rw [hrew]
+    exact mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left (div_le_self hP0.le (one_le_pow₀ hV1)) (by positivity)) hE
+  calc
+    _ ≤ A * P * E + 3 * A * P * E := add_le_add h₁ h₂
+    _ = _ := by dsimp [E]; ring
+
+theorem abs_jacobiLocalizedPrimitive_low {v : ℝ} (hv : 0 < v) (hv' : v ≤ 1 / 2) :
+    |jacobiLocalizedPrimitive v| ≤
+      10 * Real.exp (-(1 / (4 * v ^ 4))) / (2 * Real.pi * v ^ 4) := by
+  have hq0 : 0 < v ^ 4 := pow_pos hv _
+  have hv4 : v ^ 4 ≤ (1 / 2 : ℝ)^4 := by gcongr
+  have hA : 1 ≤ 1 / (4 * v^4) := (le_div_iff₀ (by positivity)).mpr (by nlinarith)
+  have hab : 1 / (4 * v^4) ≤ 4 / v^4 := by
+    rw [← div_div]
+    exact div_le_div_of_nonneg_right (by norm_num) hq0.le
+  have hB := hA.trans hab
+  have hmono : Real.exp (-(4/v^4)) ≤ Real.exp (-(1/(4*v^4))) :=
+    Real.exp_le_exp.mpr (neg_le_neg hab)
+  rw [jacobiLocalizedPrimitive, abs_div, abs_of_nonneg (by positivity : 0 ≤ 2 * Real.pi * v^4)]
+  apply div_le_div_of_nonneg_right _ (by positivity)
+  have hb₁ := gaussianPositive_le_exp_double hA
+  have hb₂ := gaussianPositive_le_exp_double hB
+  have hsub := abs_sub (gaussianPositive (1/(4*v^4))) (4 * gaussianPositive (4/v^4))
+  rw [abs_of_nonneg (gaussianPositive_nonneg _),
+      abs_of_nonneg (mul_nonneg (by norm_num) (gaussianPositive_nonneg _))] at hsub
+  linarith
+
+open Filter Topology
+
+/-- The nonnegative dyadic differences sum to the original Jacobi kernel. -/
+theorem hasSum_jacobiLocalizedDifference_dyadic {v : ℝ} (hv : 0 < v) :
+    HasSum (fun j : ℕ ↦ (1 / 16 : ℝ) ^ j *
+      jacobiLocalizedDifference (v / (2 : ℝ) ^ j)) (jacobiLocalizedPrimitive v) := by
+  let x (j : ℕ) := v / (2 : ℝ) ^ j
+  let r (j : ℕ) := (1 / 16 : ℝ) ^ j * jacobiLocalizedPrimitive (x j)
+  have hxpos (j : ℕ) : 0 < x j := by dsimp [x]; positivity
+  have hxstep (j : ℕ) : x j / 2 = x (j + 1) := by
+    dsimp only [x]
+    rw [pow_succ, div_div]
+  have htel (j : ℕ) : (1 / 16 : ℝ) ^ j * jacobiLocalizedDifference (x j) =
+      r j - r (j + 1) := by
+    dsimp only [r]
+    rw [jacobiLocalizedDifference, hxstep, pow_succ, mul_sub]
+    ring
+  have hxlim : Tendsto x atTop (𝓝 0) := by
+    have hp := tendsto_pow_atTop_nhds_zero_of_lt_one
+      (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num : (1 / 2 : ℝ) < 1)
+    simpa only [x, div_eq_mul_inv, inv_pow, one_mul, mul_zero] using hp.const_mul v
+  have hbound {u : ℝ} (hu : 0 < u) (hu' : u ≤ 1 / 2) :
+      |jacobiLocalizedPrimitive u| ≤ 20 / Real.pi := by
+    let y : ℝ := 1 / (4 * u ^ 4)
+    have hprod := (Real.mul_exp_neg_le_exp_neg_one y).trans
+      (Real.exp_le_one_iff.mpr (by norm_num : (-1 : ℝ) ≤ 0))
+    calc
+      _ ≤ 10 * Real.exp (-(1 / (4 * u ^ 4))) / (2 * Real.pi * u ^ 4) :=
+        abs_jacobiLocalizedPrimitive_low hu hu'
+      _ = (20 / Real.pi) * (y * Real.exp (-y)) := by
+        dsimp [y]
+        field_simp [Real.pi_ne_zero, hu.ne']
+        ring
+      _ ≤ _ := by
+        simpa only [mul_one] using mul_le_mul_of_nonneg_left hprod
+          (by positivity : 0 ≤ (20 : ℝ) / Real.pi)
+  have hrlim : Tendsto r atTop (𝓝 0) := by
+    apply squeeze_zero_norm' (a := fun j : ℕ ↦ (20 / Real.pi) * (1 / 16 : ℝ) ^ j)
+    · filter_upwards [(tendsto_order.1 hxlim).2 (1/2) (by norm_num)] with j hj
+      dsimp only [r]
+      rw [norm_mul, Real.norm_eq_abs, Real.norm_eq_abs,
+        abs_of_nonneg (by positivity : 0 ≤ (1 / 16 : ℝ) ^ j), mul_comm (20 / Real.pi)]
+      exact mul_le_mul_of_nonneg_left (hbound (hxpos j) hj.le) (by positivity)
+    · simpa only [mul_zero] using
+        (tendsto_pow_atTop_nhds_zero_of_lt_one
+          (by norm_num : (0 : ℝ) ≤ 1 / 16) (by norm_num : (1 / 16 : ℝ) < 1)).const_mul
+          (20 / Real.pi)
+  have hp (n : ℕ) :
+      (∑ j ∈ Finset.range n, (1 / 16 : ℝ) ^ j * jacobiLocalizedDifference (x j)) =
+        jacobiLocalizedPrimitive v - r n := by
+    simp_rw [htel]
+    induction n with
+    | zero => simp [r, x]
+    | succ n ih =>
+      rw [Finset.sum_range_succ, ih]
+      ring
+  apply (hasSum_iff_tendsto_nat_of_nonneg (fun j ↦
+    mul_nonneg (by positivity) (jacobiLocalizedDifference_nonneg (hxpos j))) _).mpr
+  change Tendsto (fun n : ℕ ↦ ∑ j ∈ Finset.range n, (1 / 16 : ℝ) ^ j *
+      jacobiLocalizedDifference (x j)) atTop (𝓝 (jacobiLocalizedPrimitive v))
+  simp_rw [hp]
+  simpa only [sub_zero] using tendsto_const_nhds.sub hrlim
+
+/-- The nonnegative dyadic decomposition also gives positivity of the original Jacobi kernel. -/
+theorem jacobiLocalizedPrimitive_nonneg {v : ℝ} (hv : 0 < v) :
+    0 ≤ jacobiLocalizedPrimitive v := by
+  rw [← (hasSum_jacobiLocalizedDifference_dyadic hv).tsum_eq]
+  exact tsum_nonneg fun j ↦ mul_nonneg (by positivity)
+    (jacobiLocalizedDifference_nonneg (by positivity))
+
+private theorem jacobiLocalizedPrimitive_zero : jacobiLocalizedPrimitive 0 = 0 := by
+  simp [jacobiLocalizedPrimitive]
+
+private theorem jacobiLocalizedDifference_zero : jacobiLocalizedDifference 0 = 0 := by
+  simp [jacobiLocalizedDifference, jacobiLocalizedPrimitive_zero]
+
+private theorem jacobiLocalizedPrimitive_le_volume {v : ℝ} (hv : 0 ≤ v) :
+    jacobiLocalizedPrimitive v ≤ 3 / (4 * Real.pi * v ^ 4) := by
+  rcases hv.eq_or_lt with rfl | hv
+  · simp [jacobiLocalizedPrimitive_zero]
+  rw [jacobiLocalizedPrimitive_poisson hv]
+  apply add_le_of_nonpos_right
+  apply div_nonpos_of_nonpos_of_nonneg _ (by positivity)
+  apply sub_nonpos.mpr
+  have ha : 0 < Real.pi ^ 2 * v ^ 4 / 4 := by positivity
+  have hb : Real.pi ^ 2 * v ^ 4 / 4 ≤ 4 * Real.pi ^ 2 * v ^ 4 := by
+    nlinarith only [mul_nonneg (sq_nonneg Real.pi) (pow_nonneg hv.le 4)]
+  exact (gaussianPositive_summable (ha.trans_le hb)).tsum_le_tsum (fun n ↦
+    Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_right (neg_le_neg hb) (sq_nonneg _)))
+    (gaussianPositive_summable ha)
+
+/-- Summation against signed coefficients commutes with the positive dyadic decomposition. -/
+theorem jacobiLocalizedPrimitive_tsum_eq_dyadic {a : ℕ → ℝ}
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ))) {P : ℝ} (hP : 0 < P) :
+    (Summable (fun j : ℕ ↦ (1 / 16 : ℝ) ^ j *
+      ∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / (P * (2 : ℝ) ^ j)))) ∧
+    (∑' n : ℕ, a n * jacobiLocalizedPrimitive ((n : ℝ) / P)) =
+      ∑' j : ℕ, (1 / 16 : ℝ) ^ j *
+        ∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / (P * (2 : ℝ) ^ j)) := by
+  let v (n : ℕ) := (n : ℝ) / P
+  let b (n j : ℕ) := (1 / 16 : ℝ) ^ j * jacobiLocalizedDifference (v n / (2 : ℝ) ^ j)
+  let f (p : ℕ × ℕ) := a p.1 * b p.1 p.2
+  have hv (n : ℕ) : 0 ≤ v n := by dsimp [v]; positivity
+  have hb (n j : ℕ) : 0 ≤ b n j := by
+    rcases (hv n).eq_or_lt with hzero | hpos
+    · simp [b, ← hzero, jacobiLocalizedDifference_zero]
+    · dsimp [b]
+      exact mul_nonneg (by positivity) (jacobiLocalizedDifference_nonneg (by positivity))
+  have hbs (n : ℕ) : HasSum (b n) (jacobiLocalizedPrimitive (v n)) := by
+    rcases (hv n).eq_or_lt with hzero | hpos
+    · simp [b, ← hzero, jacobiLocalizedDifference_zero, jacobiLocalizedPrimitive_zero]
+    · exact hasSum_jacobiLocalizedDifference_dyadic hpos
+  have hK (n : ℕ) : 0 ≤ jacobiLocalizedPrimitive (v n) := by
+    rw [← (hbs n).tsum_eq]
+    exact tsum_nonneg (hb n)
+  have hrow (n j : ℕ) : |f (n, j)| = |a n| * b n j := by
+    dsimp [f]
+    rw [abs_mul, abs_of_nonneg (hb n j)]
+  have hdom (n : ℕ) :
+      |a n| * jacobiLocalizedPrimitive (v n) ≤
+        (3 * P ^ 4 / (4 * Real.pi)) * (|a n| / (n : ℝ) ^ 4) := by
+    rcases eq_or_ne n 0 with rfl | hn
+    · simp [v, jacobiLocalizedPrimitive_zero]
+    · have hp : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn
+      calc
+        _ ≤ |a n| * (3 / (4 * Real.pi * (v n) ^ 4)) :=
+          mul_le_mul_of_nonneg_left (jacobiLocalizedPrimitive_le_volume (hv n)) (abs_nonneg _)
+        _ = _ := by
+          dsimp [v]
+          field_simp [Real.pi_ne_zero, hP.ne', hp]
+  have hbase : Summable (fun n ↦ |a n| * jacobiLocalizedPrimitive (v n)) :=
+    (hs.mul_left (3 * P ^ 4 / (4 * Real.pi))).of_nonneg_of_le
+      (fun n ↦ mul_nonneg (abs_nonneg _) (hK n)) hdom
+  have hproduct : Summable (fun p : ℕ × ℕ ↦ |f p|) := by
+    apply (summable_prod_of_nonneg (fun _ ↦ abs_nonneg _)).mpr
+    constructor
+    · intro n
+      simp_rw [hrow]
+      exact ((hbs n).mul_left |a n|).summable
+    · simp_rw [hrow, fun n ↦ ((hbs n).mul_left |a n|).tsum_eq]
+      exact hbase
+  have hprod : Summable f := by
+    exact (by simpa only [Real.norm_eq_abs] using hproduct :
+      Summable (fun p ↦ ‖f p‖)).of_norm
+  have hresult (j : ℕ) :
+      (∑' n : ℕ, f (n, j)) = (1 / 16 : ℝ) ^ j *
+        ∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / (P * (2 : ℝ) ^ j)) := by
+    rw [← tsum_mul_left]
+    apply tsum_congr
+    intro n
+    dsimp only [f, b, v]
+    rw [div_div]
+    ring
+  constructor
+  · simp_rw [← hresult]
+    exact (hprod.prod_symm.hasSum.prod_fiberwise
+      (fun j ↦ (hprod.prod_symm.prod_factor j).hasSum)).summable
+  · change (∑' n : ℕ, a n * jacobiLocalizedPrimitive (v n)) = _
+    calc
+      _ = ∑' n : ℕ, ∑' j : ℕ, f (n, j) :=
+        tsum_congr fun n ↦ ((hbs n).mul_left (a n)).tsum_eq.symm
+      _ = ∑' j : ℕ, ∑' n : ℕ, f (n, j) :=
+        (Summable.tsum_comm (f := fun n j : ℕ ↦ f (n, j)) hprod).symm
+      _ = _ := tsum_congr hresult
+
+private theorem integral_four_mul_cube_exp_neg_four {b : ℝ} (hb : 0 < b) :
+    (∫ u in Ioi (0 : ℝ), 4 * u ^ 3 * Real.exp (-(b * u ^ 4))) = 1 / b := by
+  calc
+    _ = 4 * (∫ u in Ioi (0 : ℝ), u ^ (3 : ℝ) * Real.exp (-b * u ^ (4 : ℝ))) := by
+      rw [← integral_const_mul]
+      simp only [Real.rpow_ofNat, neg_mul, mul_assoc]
+    _ = _ := by
+      rw [_root_.integral_rpow_mul_exp_neg_mul_rpow (p := 4) (q := 3) (by norm_num) (by norm_num) hb]
+      norm_num [Real.rpow_neg_one, Real.Gamma_one, one_div, mul_assoc]
+      ring
+
+private def gaussianLaplaceTerm (a u : ℝ) : ℝ :=
+  4 * u ^ 3 * Real.exp (-(u ^ 4)) * gaussianPositive (a * u ^ 4)
+
+private theorem gaussianLaplaceTerm_integral {a : ℝ} (ha : 0 < a) :
+    IntegrableOn (gaussianLaplaceTerm a) (Ioi 0) ∧
+      (∫ u in Ioi 0, gaussianLaplaceTerm a u) = ∑' n : ℕ, 1 / (1 + a * ((n : ℝ) + 1) ^ 2) := by
+  let b (n : ℕ) : ℝ := 1 + a * ((n : ℝ) + 1) ^ 2
+  let f (n : ℕ) (u : ℝ) : ℝ := 4 * u ^ 3 * Real.exp (-(b n * u ^ 4))
+  have hb (n : ℕ) : 0 < b n := by dsimp [b]; positivity
+  have hint (n : ℕ) : (∫ u in Ioi (0 : ℝ), f n u) = 1 / b n :=
+    integral_four_mul_cube_exp_neg_four (hb n)
+  have hFi (n : ℕ) : IntegrableOn (f n) (Ioi 0) := by
+    by_contra hn
+    have he := hint n
+    rw [integral_undef hn] at he
+    exact (one_div_pos.mpr (hb n)).ne' he.symm
+  have hnorm (n : ℕ) : (∫ u in Ioi (0 : ℝ), ‖f n u‖) = 1 / b n := by
+    rw [← hint n]
+    apply setIntegral_congr_fun measurableSet_Ioi
+    intro u hu
+    exact Real.norm_of_nonneg (by dsimp [f]; have hu' : 0 < u := hu; positivity)
+  have hs₀ : Summable (fun n : ℕ ↦ a⁻¹ * (1 / ((n : ℝ) + 1) ^ (2 : ℕ))) := by
+    have hs : Summable (fun n : ℕ ↦ 1 / (n : ℝ) ^ (2 : ℕ)) :=
+      Real.summable_one_div_nat_pow.mpr (by decide)
+    simpa only [Function.comp_apply, Nat.cast_succ] using
+      (hs.comp_injective Nat.succ_injective).mul_left a⁻¹
+  have hbs : Summable (fun n ↦ 1 / b n) := by
+    refine Summable.of_nonneg_of_le (fun n ↦ (one_div_pos.mpr (hb n)).le) (fun n ↦ ?_) hs₀
+    have hn : 0 < (n : ℝ) + 1 := by positivity
+    calc
+      1 / b n ≤ 1 / (a * ((n : ℝ) + 1) ^ 2) :=
+        one_div_le_one_div_of_le (by positivity) (by dsimp [b]; linarith)
+      _ = _ := by simp [one_div, mul_comm]
+  have hin : (∫ u in Ioi (0 : ℝ), gaussianLaplaceTerm a u) = ∑' n, 1 / b n := by
+    calc
+      _ = ∫ u in Ioi (0 : ℝ), ∑' n, f n u := by
+        apply setIntegral_congr_fun measurableSet_Ioi
+        intro u hu
+        unfold gaussianLaplaceTerm gaussianPositive
+        rw [← tsum_mul_left]
+        apply tsum_congr
+        intro n
+        dsimp [f, b]
+        rw [mul_assoc, ← Real.exp_add]
+        congr 2
+        ring
+      _ = _ := by
+        rw [← integral_tsum_of_summable_integral_norm hFi (hbs.congr (fun n ↦ (hnorm n).symm))]
+        exact tsum_congr hint
+  refine ⟨?_, hin⟩
+  by_contra hn
+  rw [integral_undef hn] at hin
+  have hpos : 0 < ∑' n, 1 / b n :=
+    lt_of_lt_of_le (one_div_pos.mpr (hb 0))
+      (hbs.le_tsum 0 fun n _ ↦ (one_div_pos.mpr (hb n)).le)
+  exact hpos.ne' hin.symm
+
+/-- The four-square kernel is the positive continuous scale mixture of the
+Jacobi kernel. This follows by termwise Gamma integration of its two
+Gaussian sums and the existing cotangent partial fractions. -/
+theorem integral_jacobiLocalizedPrimitive_scale {v : ℝ} (hv : 0 < v) :
+    IntegrableOn (fun u ↦ 4 * Real.exp (-(u ^ 4)) * jacobiLocalizedPrimitive (v / u) / u) (Ioi 0) ∧
+      (∫ u in Ioi (0 : ℝ), 4 * Real.exp (-(u ^ 4)) * jacobiLocalizedPrimitive (v / u) / u) =
+      fourSquareVolumePrimitive (Real.pi * v ^ 2) / v ^ 2 := by
+  let a₀ := 1 / (4 * v ^ 4)
+  let a₄ := 4 / v ^ 4
+  obtain ⟨hi₀, h₀⟩ := gaussianLaplaceTerm_integral (a := a₀) (by positivity)
+  obtain ⟨hi₄, h₄⟩ := gaussianLaplaceTerm_integral (a := a₄) (by positivity)
+  let c := 1 / (2 * Real.pi * v ^ 4)
+  have hA : (fun n : ℕ ↦ 1 / (1 + a₀ * ((n : ℝ) + 1) ^ 2)) =
+      fun n ↦ (16 * Real.pi ^ 2 * v ^ 4) *
+        fourSquarePrimitivePartialFraction (4 * (Real.pi * v ^ 2)) n := by
+    funext n
+    dsimp [a₀, fourSquarePrimitivePartialFraction]
+    field_simp [hv.ne', Real.pi_ne_zero]
+    ring
+  have hB : (fun n : ℕ ↦ 1 / (1 + a₄ * ((n : ℝ) + 1) ^ 2)) =
+      fun n ↦ (Real.pi ^ 2 * v ^ 4) *
+        fourSquarePrimitivePartialFraction (Real.pi * v ^ 2) n := by
+    funext n
+    dsimp [a₄, fourSquarePrimitivePartialFraction]
+    field_simp [hv.ne', Real.pi_ne_zero]
+    ring
+  have hpoint : EqOn
+      (fun u ↦ 4 * Real.exp (-(u ^ 4)) * jacobiLocalizedPrimitive (v / u) / u)
+      (fun u ↦ c * (gaussianLaplaceTerm a₀ u - 4 * gaussianLaplaceTerm a₄ u)) (Ioi 0) := by
+    intro u hu
+    have hu' : 0 < u := hu
+    have e₀ : 1 / (4 * (v / u)^4) = a₀ * u^4 := by
+      dsimp [a₀]; field_simp [div_pow, hv.ne', hu'.ne']
+    have e₄ : 4 / (v / u)^4 = a₄ * u^4 := by
+      dsimp [a₄]; field_simp [div_pow, hv.ne', hu'.ne']
+    change 4 * Real.exp (-(u ^ 4)) * jacobiLocalizedPrimitive (v / u) / u = _
+    rw [jacobiLocalizedPrimitive, e₀, e₄]
+    dsimp [c, gaussianLaplaceTerm]
+    field_simp [div_pow, hv.ne', hu'.ne', Real.pi_ne_zero]
+  refine ⟨(integrableOn_congr_fun hpoint measurableSet_Ioi).2
+    ((hi₀.sub (hi₄.const_mul 4)).const_mul c), ?_⟩
+  calc
+    _ = ∫ u in Ioi (0 : ℝ), c * (gaussianLaplaceTerm a₀ u - 4 * gaussianLaplaceTerm a₄ u) :=
+      setIntegral_congr_fun measurableSet_Ioi hpoint
+    _ = _ := by
+      rw [integral_const_mul, integral_sub hi₀ (hi₄.const_mul 4), integral_const_mul,
+        h₀, h₄, hA, hB, tsum_mul_left, tsum_mul_left,
+        fourSquareVolumePrimitive_eq_tsum (by positivity)]
+      dsimp [c]
+      field_simp [hv.ne', Real.pi_ne_zero]
+      ring
+
+/-- A nonnegative family of scale weights permits signed summation inside the
+integral when the absolute weights times the moments are summable. -/
+theorem integral_Ioi_tsum_signed_of_nonneg {f : ℕ → ℝ → ℝ} {a : ℕ → ℝ}
+    (hf : ∀ n, IntegrableOn (f n) (Ioi 0))
+    (hpos : ∀ n u, 0 < u → 0 ≤ f n u)
+    (hs : Summable (fun n ↦ |a n| * (∫ u in Ioi 0, f n u))) :
+    IntegrableOn (fun u ↦ ∑' n, a n * f n u) (Ioi 0) ∧
+      (∫ u in Ioi 0, ∑' n, a n * f n u) = ∑' n, a n * (∫ u in Ioi 0, f n u) := by
+  let μ : Measure ℝ := volume.restrict (Ioi 0)
+  let g (n : ℕ) (u : ℝ) : ℝ := a n * f n u
+  have hgi (n : ℕ) : Integrable (g n) μ := (hf n).const_mul (a n)
+  have he (n : ℕ) : ∫ u, ‖g n u‖ ∂μ = |a n| * (∫ u, f n u ∂μ) := by
+    change (∫ u in Ioi 0, ‖a n * f n u‖) = _
+    rw [← integral_const_mul]
+    apply setIntegral_congr_fun measurableSet_Ioi
+    intro u hu
+    simp only [norm_mul, Real.norm_eq_abs, abs_of_nonneg (hpos n u hu)]
+  have hs' : Summable (fun n ↦ ∫ u, ‖g n u‖ ∂μ) := hs.congr (fun n ↦ (he n).symm)
+  have hL : (∑' n, ∫⁻ u, ‖g n u‖ₑ ∂μ) ≠ ⊤ := by
+    simp_rw [← ofReal_integral_norm_eq_lintegral_eNorm (hgi _)]
+    rw [← ENNReal.ofReal_tsum_of_nonneg (fun _ ↦ integral_nonneg (fun _ ↦ norm_nonneg _)) hs']
+    exact ENNReal.ofReal_ne_top
+  constructor
+  · change Integrable (fun u ↦ ∑' n, g n u) μ
+    refine ⟨AEStronglyMeasurable.tsum (fun n ↦ (hgi n).aestronglyMeasurable), ?_⟩
+    change (∫⁻ u, ‖∑' n, g n u‖ₑ ∂μ) < ⊤
+    calc
+      _ ≤ ∫⁻ u, ∑' n, ‖g n u‖ₑ ∂μ := lintegral_mono fun _ ↦ eNorm_tsum_le_tsum_eNorm
+      _ < ⊤ := by
+        rw [lintegral_tsum (fun n ↦ (hgi n).aestronglyMeasurable.eNorm)]
+        exact hL.lt_top
+  · change (∫ u, ∑' n, g n u ∂μ) = ∑' n, a n * (∫ u, f n u ∂μ)
+    rw [← integral_tsum_of_summable_integral_norm hgi hs']
+    simp only [g, integral_const_mul]
+
+/-- The positive scale mixture passes through the signed arithmetic coefficients. -/
+theorem integral_jacobiLocalizedPrimitive_prime_scale {a : ℕ → ℝ}
+    (ha : Summable (fun n ↦ |a n| / (n : ℝ) ^ 4)) {P : ℝ} (hP : 0 < P) :
+    IntegrableOn (fun u ↦ 4 * Real.exp (-(u ^ 4)) *
+      (∑' n : ℕ, a n * jacobiLocalizedPrimitive ((n : ℝ) / (P * u))) / u) (Ioi 0) ∧
+      (∫ u in Ioi (0 : ℝ), 4 * Real.exp (-(u ^ 4)) *
+        (∑' n : ℕ, a n * jacobiLocalizedPrimitive ((n : ℝ) / (P * u))) / u) =
+        ∑' n : ℕ, a n * (fourSquareVolumePrimitive
+          (Real.pi * ((n : ℝ) / P) ^ 2) / ((n : ℝ) / P) ^ 2) := by
+  let f (n : ℕ) (u : ℝ) :=
+    4 * Real.exp (-(u ^ 4)) * jacobiLocalizedPrimitive ((n : ℝ) / (P * u)) / u
+  let W (v : ℝ) := fourSquareVolumePrimitive (Real.pi * v ^ 2) / v ^ 2
+  have hf (n : ℕ) : IntegrableOn (f n) (Ioi 0) ∧
+      (∫ u in Ioi 0, f n u) = W ((n : ℝ) / P) := by
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · simp [f, W, jacobiLocalizedPrimitive]
+    · simpa only [f, W, div_div] using
+        (integral_jacobiLocalizedPrimitive_scale (v := (n : ℝ) / P) (by positivity))
+  have hfpos (n : ℕ) (u : ℝ) (hu : 0 < u) : 0 ≤ f n u := by
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · simp [f, jacobiLocalizedPrimitive]
+    · have hp := jacobiLocalizedPrimitive_nonneg
+        (show 0 < (n : ℝ) / (P * u) by positivity)
+      dsimp [f]
+      positivity
+  have hWabs {v : ℝ} (hv : 0 < v) : |W v| ≤ (3 / (4 * Real.pi)) / v ^ 4 := by
+    rw [show |W v| = |fourSquareVolumePrimitive (Real.pi * v ^ 2)| / v ^ 2 by
+      simp [W, abs_div] ]
+    calc
+      _ ≤ (3 / (4 * (Real.pi * v ^ 2))) / v ^ 2 :=
+        div_le_div_of_nonneg_right
+          (abs_fourSquareVolumePrimitive_le_three_div (by positivity)) (by positivity)
+      _ = _ := by ring
+  have hweights : Summable (fun n : ℕ ↦ |a n| * (∫ u in Ioi 0, f n u)) := by
+    simp_rw [(hf _).2]
+    refine Summable.of_abs ?_
+    refine Summable.of_nonneg_of_le (fun _ ↦ abs_nonneg _) (fun n ↦ ?_)
+      (ha.mul_left ((3 / (4 * Real.pi)) * P ^ 4))
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · simp [W]
+    · rw [abs_mul, abs_abs]
+      calc
+        _ ≤ |a n| * ((3 / (4 * Real.pi)) / (((n : ℝ) / P) ^ 4)) :=
+          mul_le_mul_of_nonneg_left (hWabs (by positivity)) (abs_nonneg _)
+        _ = _ := by rw [div_pow, div_div_eq_mul_div]; ring
+  have h := integral_Ioi_tsum_signed_of_nonneg (fun n ↦ (hf n).1) hfpos hweights
+  have hpoint (u : ℝ) :
+      4 * Real.exp (-(u ^ 4)) * (∑' n : ℕ, a n *
+        jacobiLocalizedPrimitive ((n : ℝ) / (P * u))) / u = ∑' n, a n * f n u := by
+    rw [div_eq_mul_inv, ← tsum_mul_left, ← tsum_mul_right]
+    exact tsum_congr fun n ↦ by dsimp [f]; ring
+  simpa only [hpoint, (hf _).2, W] using h
+
+/-- A nonnegative scale mixture preserves a global one-sided power bound. -/
+theorem integral_Ioi_scaleMixture_lower {φ F : ℝ → ℝ} {β C P : ℝ}
+    (hφ : ∀ u > 0, 0 ≤ φ u) (hF : ∀ y > 0, -C * y ^ β ≤ F y)
+    (hP : 0 < P) (hM : IntegrableOn (fun u ↦ φ u * u ^ (β - 1)) (Ioi 0))
+    (hI : IntegrableOn (fun u ↦ φ u * F (P * u) / u) (Ioi 0)) :
+    -(C * P ^ β) * (∫ u in Ioi 0, φ u * u ^ (β - 1)) ≤
+      ∫ u in Ioi 0, φ u * F (P * u) / u := by
+  rw [← integral_const_mul]
+  refine setIntegral_mono_on (hM.const_mul _) hI measurableSet_Ioi ?_
+  intro u hu
+  have hu' : 0 < u := hu
+  have hs : u ^ (β - 1) = u ^ β / u := by
+    rw [Real.rpow_sub hu', Real.rpow_one]
+  calc
+    -(C * P ^ β) * (φ u * u ^ (β - 1)) = φ u * (-C * (P * u) ^ β) / u := by
+      rw [hs, Real.mul_rpow hP.le hu'.le]
+      ring
+    _ ≤ φ u * F (P * u) / u := by
+      exact div_le_div_of_nonneg_right
+        (mul_le_mul_of_nonneg_left (hF _ (mul_pos hP hu')) (hφ _ hu')) hu'.le
+
+/-- Centering by a linear main term commutes with the scale integral,
+with the main term multiplied by the first moment of its scale weight. -/
+theorem integral_Ioi_scaleMixture_centered {φ F : ℝ → ℝ} {A P : ℝ}
+    (hφ : IntegrableOn φ (Ioi 0))
+    (hI : IntegrableOn (fun u ↦ φ u * F (P * u) / u) (Ioi 0)) :
+    (∫ u in Ioi 0, φ u * (F (P * u) - A * (P * u)) / u) =
+      (∫ u in Ioi 0, φ u * F (P * u) / u) - A * P * (∫ u in Ioi 0, φ u) := by
+  calc
+    _ = ∫ u in Ioi 0, φ u * F (P * u) / u - (A * P) * φ u := by
+      apply setIntegral_congr_fun measurableSet_Ioi
+      intro u hu
+      have hu' : 0 < u := hu
+      field_simp [hu'.ne']
+    _ = _ := by
+      rw [integral_sub hI (hφ.const_mul (A * P)), integral_const_mul]
+
+/-- The continuous Jacobi scale weight has the Gamma power moment. -/
+theorem jacobiScaleWeight_moment {β : ℝ} (hβ : 0 < β) :
+    IntegrableOn (fun u : ℝ ↦ (4 * Real.exp (-(u ^ (4 : ℕ)))) * u ^ (β - 1)) (Ioi 0) ∧
+      (∫ u in Ioi (0 : ℝ), (4 * Real.exp (-(u ^ (4 : ℕ)))) * u ^ (β - 1)) =
+        Real.Gamma (β / 4) := by
+  have heq : (∫ u in Ioi (0 : ℝ), (4 * Real.exp (-(u ^ (4 : ℕ)))) * u ^ (β - 1)) =
+      Real.Gamma (β / 4) := by
+    calc
+      _ = 4 * (∫ u in Ioi (0 : ℝ), u ^ (β - 1) * Real.exp (-(u ^ (4 : ℝ)))) := by
+        rw [← integral_const_mul]
+        apply setIntegral_congr_fun measurableSet_Ioi
+        intro u hu
+        simp only [Real.rpow_ofNat]
+        ring
+      _ = _ := by
+        rw [_root_.integral_rpow_mul_exp_neg_rpow (p := 4) (q := β - 1) (by norm_num) (by linarith),
+          show β - 1 + 1 = β by ring]
+        ring
+  refine ⟨?_, heq⟩
+  by_contra hn
+  rw [integral_undef hn] at heq
+  exact (Real.Gamma_pos_of_pos (by linarith : 0 < β / 4)).ne' heq.symm
+
+/-- A one-sided bound on the centered Jacobi arithmetic profile propagates
+through its positive scale kernel to the centered four-square profile. -/
+theorem lower_fourSquarePrimitive_of_jacobiLocalizedPrimitive {a : ℕ → ℝ}
+    (ha : Summable (fun n ↦ |a n| / (n : ℝ) ^ 4))
+    {β C A P : ℝ}
+    (hβ : 0 < β) (hP : 0 < P)
+    (hF : ∀ Y > 0, -C * Y ^ β ≤
+      (∑' n : ℕ, a n * jacobiLocalizedPrimitive ((n : ℝ) / Y)) - A * Y) :
+    -(C * P ^ β) * Real.Gamma (β / 4) ≤
+      (∑' n : ℕ, a n * (fourSquareVolumePrimitive
+        (Real.pi * ((n : ℝ) / P) ^ 2) / ((n : ℝ) / P) ^ 2)) -
+      A * P * Real.Gamma (1 / 4) := by
+  let φ (u : ℝ) : ℝ := 4 * Real.exp (-(u ^ 4))
+  let F (Y : ℝ) : ℝ := ∑' n : ℕ, a n * jacobiLocalizedPrimitive ((n : ℝ) / Y)
+  obtain ⟨hI, he⟩ := integral_jacobiLocalizedPrimitive_prime_scale ha hP
+  change IntegrableOn (fun u ↦ φ u * F (P * u) / u) (Ioi 0) at hI
+  change (∫ u in Ioi (0 : ℝ), φ u * F (P * u) / u) = _ at he
+  have hm₁ : IntegrableOn φ (Ioi 0) ∧ (∫ u in Ioi 0, φ u) = Real.Gamma (1 / 4) := by
+    simpa [φ] using jacobiScaleWeight_moment (β := 1) zero_lt_one
+  have hIcenter : IntegrableOn (fun u ↦ φ u * (F (P * u) - A * (P * u)) / u) (Ioi 0) := by
+    refine (integrableOn_congr_fun ?_ measurableSet_Ioi).2 (hI.sub (hm₁.1.const_mul (A * P)))
+    intro u hu
+    have hu' : 0 < u := hu
+    change φ u * (F (P * u) - A * (P * u)) / u = φ u * F (P * u) / u - (A * P) * φ u
+    field_simp [hu'.ne']
+  have hmβ := jacobiScaleWeight_moment hβ
+  have hb := integral_Ioi_scaleMixture_lower (φ := φ) (F := fun Y ↦ F Y - A * Y)
+    (fun _ _ ↦ by dsimp [φ]; positivity) hF hP hmβ.1 hIcenter
+  change IntegrableOn (fun u ↦ φ u * u ^ (β - 1)) (Ioi 0) ∧
+    (∫ u in Ioi (0 : ℝ), φ u * u ^ (β - 1)) = Real.Gamma (β / 4) at hmβ
+  rw [hmβ.2, integral_Ioi_scaleMixture_centered hm₁.1 hI, he, hm₁.2] at hb
+  exact hb
+
+/-- The arithmetic scale mixture has the normalization and principal term of
+  the existing compensated four-square prime primitive. -/
+theorem fourSquarePrimeScale_centering (χ : U𝔽) {P : ℝ} (hP : 0 < P) :
+    (∑' n : ℕ, (fourSquarePrimeNormHeckeCoefficient χ n).re *
+      (fourSquareVolumePrimitive (Real.pi * ((n : ℝ) / P) ^ 2) / ((n : ℝ) / P) ^ 2)) -
+      (Real.pi / 8 * fourSquarePrimitivePoleConstant χ) * P =
+      Real.pi * P ^ 2 / 8 * fourSquareCompensatedPrimePrimitive χ (1 / P ^ 2) := by
+  rw [fourSquareCompensatedPrimePrimitive_eq_centeredDilation χ (by positivity),
+    Real.sqrt_div (by positivity), Real.sqrt_one, Real.sqrt_sq_eq_abs, abs_of_pos hP]
+  let a (n : ℕ) := (fourSquarePrimeNormHeckeCoefficient χ n).re
+  change (∑' n : ℕ, a n *
+    (fourSquareVolumePrimitive (Real.pi * ((n : ℝ) / P) ^ 2) / ((n : ℝ) / P) ^ 2)) - _ =
+    Real.pi * P ^ 2 / 8 * (8 * fourSquareDilationPrimitive a (1 / P ^ 2) - _)
+  have hsum : (∑' n : ℕ, a n *
+      (fourSquareVolumePrimitive (Real.pi * ((n : ℝ) / P) ^ 2) / ((n : ℝ) / P) ^ 2)) =
+      Real.pi * P ^ 2 * fourSquareDilationPrimitive a (1 / P ^ 2) := by
+    rw [fourSquareDilationPrimitive, ← tsum_mul_left]
+    refine tsum_congr fun n ↦ ?_
+    have harg : Real.pi * ((n : ℝ) / P) ^ 2 = fourSquareDilationScale n * (1 / P ^ 2) := by
+      simp only [fourSquareDilationScale, div_pow]
+      ring
+    rw [harg]
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · simp [fourSquareDilationScale]
+    · have hnr : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+      rw [div_pow, fourSquareDilationScale]
+      field_simp [hP.ne', hnr, Real.pi_ne_zero]
+  rw [hsum]
+  field_simp [hP.ne']
+
+/-- The continuous first moment and the geometric dilation first moment
+carry the localized principal coefficient to the four-square one. -/
+theorem fourSquareJacobiLocalizer_pole_moment (χ : U𝔽) :
+    (8 / 7) * ((heckePoissonPoleMultiplicity χ : ℝ) * (mellin fourSquareJacobiLocalizer 1).re) *
+      Real.Gamma (1 / 4) = Real.pi / 8 * fourSquarePrimitivePoleConstant χ := by
+  have h8 : (2 : ℂ) ^ ((1 : ℂ) - 4) = ((1 / 8 : ℝ) : ℂ) := by
+    rw [show (1 : ℂ) - 4 = -(3 : ℂ) by norm_num, Complex.cpow_neg, Complex.cpow_ofNat]
+    norm_num
+  have h := congrArg Complex.re
+    (fourSquareJacobiLocalizer_mellin_mul_gamma (s := 1) (by norm_num))
+  rw [h8, show (1 / 4 : ℂ) = ((1 / 4 : ℝ) : ℂ) by norm_num,
+    Complex.Gamma_ofReal,
+    show (1 : ℂ) - ((1 / 8 : ℝ) : ℂ) = ((7 / 8 : ℝ) : ℂ) by norm_num,
+    show (Real.pi : ℂ) / 16 = ((Real.pi / 16 : ℝ) : ℂ) by norm_num] at h
+  simp only [Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul, mul_zero, sub_zero] at h
+  unfold fourSquarePrimitivePoleConstant
+  calc
+    _ = (8 / 7) * (heckePoissonPoleMultiplicity χ : ℝ) *
+        ((mellin fourSquareJacobiLocalizer 1).re * Real.Gamma (1 / 4)) := by ring
+    _ = _ := by rw [h]; ring
+
+/-- A lower bound for the centered difference transfers through the positive dyadic weights. -/
+theorem lower_jacobiLocalizedPrimitive_of_difference {a : ℕ → ℝ}
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ)))
+    {c B θ : ℝ} (hθ : θ < 4)
+    (hL : ∀ X > 0, -B * X ^ θ ≤
+      (∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / X)) - c * X)
+    {P : ℝ} (hP : 0 < P) :
+    -B * P ^ θ / (1 - (2 : ℝ) ^ θ / 16) ≤
+      (∑' n : ℕ, a n * jacobiLocalizedPrimitive ((n : ℝ) / P)) - (8 / 7) * c * P := by
+  let w (j : ℕ) := (1 / 16 : ℝ) ^ j
+  let X (j : ℕ) := P * (2 : ℝ) ^ j
+  let g (j : ℕ) := ∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / X j)
+  let q : ℝ := (2 : ℝ) ^ θ / 16
+  have hq : 0 ≤ q := by dsimp [q]; positivity
+  have hq1 : q < 1 := by
+    dsimp [q]
+    apply (div_lt_one (by norm_num : (0 : ℝ) < 16)).mpr
+    have hh := Real.rpow_lt_rpow_of_exponent_lt (by norm_num : (1 : ℝ) < 2) hθ
+    have h16 : (2 : ℝ) ^ (4 : ℝ) = 16 := by rw [Real.rpow_ofNat]; norm_num
+    rwa [h16] at hh
+  have hu : HasSum (fun j ↦ w j * g j)
+      (∑' n : ℕ, a n * jacobiLocalizedPrimitive ((n : ℝ) / P)) := by
+    have h := jacobiLocalizedPrimitive_tsum_eq_dyadic hs hP
+    rw [h.2]
+    exact h.1.hasSum
+  have hc : HasSum (fun j ↦ w j * (c * X j)) ((8 / 7) * c * P) := by
+    have he (j : ℕ) : w j * (c * X j) = (c * P) * (1 / 8 : ℝ) ^ j := by
+      dsimp [w, X]
+      rw [show (1 / 8 : ℝ) = (1 / 16 : ℝ) * 2 by norm_num, mul_pow]
+      ring
+    simp_rw [he]
+    convert (hasSum_geometric_of_lt_one
+      (by norm_num : (0 : ℝ) ≤ 1 / 8) (by norm_num : (1 / 8 : ℝ) < 1)).mul_left (c * P) using 1
+    ring
+  have hmid : HasSum (fun j ↦ w j * (g j - c * X j))
+      ((∑' n : ℕ, a n * jacobiLocalizedPrimitive ((n : ℝ) / P)) - (8 / 7) * c * P) := by
+    simpa only [mul_sub] using hu.sub hc
+  have hlo : HasSum (fun j : ℕ ↦ (-B * P ^ θ) * q ^ j)
+      (-B * P ^ θ / (1 - q)) := by
+    simpa only [div_eq_mul_inv] using (hasSum_geometric_of_lt_one hq hq1).mul_left (-B * P ^ θ)
+  have he (j : ℕ) : (-B * P ^ θ) * q ^ j = w j * (-B * (X j) ^ θ) := by
+    have hp : ((2 : ℝ) ^ j) ^ θ = ((2 : ℝ) ^ θ) ^ j := by
+      rw [← Real.rpow_natCast (2 : ℝ) j, ← Real.rpow_mul (by norm_num : (0 : ℝ) ≤ 2),
+        mul_comm (j : ℝ) θ, Real.rpow_mul (by norm_num : (0 : ℝ) ≤ 2),
+        Real.rpow_natCast]
+    dsimp [q, w, X]
+    rw [Real.mul_rpow hP.le (by positivity), hp, div_pow, one_div, inv_pow, div_eq_mul_inv]
+    ring
+  have hcomparison : ∀ j : ℕ, (-B * P ^ θ) * q ^ j ≤ w j * (g j - c * X j) := by
+    intro j
+    rw [he]
+    exact mul_le_mul_of_nonneg_left (hL (X j) (by dsimp [X]; positivity))
+      (by dsimp [w]; positivity)
+  have h := hlo.summable.tsum_le_tsum hcomparison hmid.summable
+  rwa [hlo.tsum_eq, hmid.tsum_eq] at h
+
+/-- The arithmetic localizer has a fourth-power bound at small scales. -/
+theorem abs_tsum_mul_jacobiLocalizedDifference_le {a : ℕ → ℝ}
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ)))
+    {P : ℝ} (hP : 0 < P) :
+    |∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / P)| ≤
+      (3 * P ^ 4 / (4 * Real.pi)) * ∑' n : ℕ, |a n| / (n : ℝ) ^ 4 := by
+  let f (n : ℕ) := a n * jacobiLocalizedDifference ((n : ℝ) / P)
+  let C : ℝ := 3 * P ^ 4 / (4 * Real.pi)
+  have hc : 0 ≤ C := by dsimp [C]; positivity
+  have hdom (n : ℕ) : |f n| ≤ C * (|a n| / (n : ℝ) ^ 4) := by
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · simp [f, jacobiLocalizedDifference_zero]
+    · have hp : (0 : ℝ) < ↑n := Nat.cast_pos.mpr hn
+      let v : ℝ := (n : ℝ) / P
+      have hv : 0 < v := div_pos hp hP
+      have hnonneg : 0 ≤ jacobiLocalizedPrimitive (v / 2) := by
+        rw [← (hasSum_jacobiLocalizedDifference_dyadic (by positivity : 0 < v / 2)).tsum_eq]
+        exact tsum_nonneg fun j ↦ mul_nonneg (by positivity)
+          (jacobiLocalizedDifference_nonneg (by positivity))
+      have hle : jacobiLocalizedDifference v ≤ 3 / (4 * Real.pi * v ^ 4) :=
+        (sub_le_self _ (mul_nonneg (by norm_num) hnonneg)).trans
+          (jacobiLocalizedPrimitive_le_volume hv.le)
+      change |a n * jacobiLocalizedDifference v| ≤ _
+      rw [abs_mul, abs_of_nonneg (jacobiLocalizedDifference_nonneg hv)]
+      calc
+        _ ≤ |a n| * (3 / (4 * Real.pi * v ^ 4)) :=
+          mul_le_mul_of_nonneg_left hle (abs_nonneg _)
+        _ = _ := by
+          dsimp [C, v]
+          field_simp [Real.pi_ne_zero, hP.ne', hp.ne']
+  have hff : Summable (fun n ↦ |f n|) :=
+    (hs.mul_left C).of_nonneg_of_le (fun _ ↦ abs_nonneg _) hdom
+  change |∑' n : ℕ, f n| ≤ C * ∑' n : ℕ, |a n| / (n : ℝ) ^ 4
+  calc
+    _ ≤ ∑' n, |f n| := by
+      simpa only [Real.norm_eq_abs] using norm_tsum_le_tsum_norm
+        (by simpa only [Real.norm_eq_abs] using hff : Summable (fun n ↦ ‖f n‖))
+    _ ≤ ∑' n, C * (|a n| / (n : ℝ) ^ 4) := hff.tsum_le_tsum hdom (hs.mul_left C)
+    _ = _ := tsum_mul_left
+
+/-- An eventual centered lower bound extends to every positive scale. -/
+theorem exists_lower_jacobiLocalizedDifference_of_eventual {a : ℕ → ℝ}
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ)))
+    {c B θ R : ℝ} (hθ : θ ≤ 1) (hR : 0 < R)
+    (hL : ∀ X ≥ R, -B * X ^ θ ≤
+      (∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / X)) - c * X) :
+    ∃ B' ≥ (0 : ℝ), ∀ X > 0, -B' * X ^ θ ≤
+      (∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / X)) - c * X := by
+  let Q : ℝ := (3 / (4 * Real.pi)) * ∑' n : ℕ, |a n| / (n : ℝ) ^ 4
+  have hQ : 0 ≤ Q := mul_nonneg (by positivity) (tsum_nonneg fun _ ↦ by positivity)
+  let M := Q * R ^ (4 - θ) + |c| * R ^ (1 - θ)
+  have hM : 0 ≤ M := by dsimp [M]; positivity
+  refine ⟨max B M, hM.trans (le_max_right _ _), fun X hX ↦ ?_⟩
+  rcases le_or_gt R X with hXR | hXR
+  · exact (mul_le_mul_of_nonneg_right (neg_le_neg (le_max_left _ _))
+      (Real.rpow_nonneg hX.le _)).trans (hL X hXR)
+  have hpow (z : ℝ) (hz : θ ≤ z) : X ^ z ≤ R ^ (z - θ) * X ^ θ := by
+    calc
+      _ = X ^ (z - θ) * X ^ θ := by rw [← Real.rpow_add hX, sub_add_cancel]
+      _ ≤ _ := mul_le_mul_of_nonneg_right
+        (Real.rpow_le_rpow hX.le hXR.le (sub_nonneg.mpr hz)) (Real.rpow_nonneg hX.le _)
+  have hprof := abs_tsum_mul_jacobiLocalizedDifference_le hs hX
+  have hbound :
+      (3 * X ^ 4 / (4 * Real.pi)) * (∑' n : ℕ, |a n| / (n : ℝ) ^ 4) = Q * X ^ 4 := by
+    dsimp [Q]
+    ring
+  rw [hbound] at hprof
+  have hb₄ : Q * X ^ 4 ≤ Q * (R ^ (4 - θ) * X ^ θ) := by
+    rw [← Real.rpow_natCast X 4]
+    exact mul_le_mul_of_nonneg_left (hpow 4 (by linarith)) hQ
+  have hb₁ : c * X ≤ |c| * (R ^ (1 - θ) * X ^ θ) := by
+    calc
+      _ ≤ |c| * X := mul_le_mul_of_nonneg_right (le_abs_self _) hX.le
+      _ ≤ _ := by
+        simpa only [Real.rpow_one] using
+          mul_le_mul_of_nonneg_left (hpow 1 hθ) (abs_nonneg _)
+  have hneg := (neg_abs_le (∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / X)))
+  have hb := add_le_add (neg_le_neg (hprof.trans hb₄)) (neg_le_neg hb₁)
+  calc
+    _ ≤ -M * X ^ θ := mul_le_mul_of_nonneg_right (neg_le_neg (le_max_right _ _))
+      (Real.rpow_nonneg hX.le _)
+    _ = -(Q * (R ^ (4 - θ) * X ^ θ)) + -(|c| * (R ^ (1 - θ) * X ^ θ)) := by
+      dsimp [M]
+      ring
+    _ ≤ _ := hb.trans (by linarith)
+
+/-- A one-sided bound on the real prime scale gives the needed endpoint bound
+for the primitive at its reciprocal square. -/
+private theorem eventually_lower_of_reciprocalSquare_scale {F : ℝ → ℝ}
+    (h : ∀ β ∈ Ioo (1 / 2 : ℝ) 1, ∃ A ≥ (0 : ℝ), ∀ P > 0,
+      -A * P ^ β ≤ (Real.pi * P ^ 2 / 8) * F (1 / P ^ 2)) :
+    ∀ ε > (0 : ℝ), ∃ K ≥ (0 : ℝ), ∀ᶠ t in 𝓝[>] (0 : ℝ),
+      -K * t ^ (3 / 4 - ε) ≤ F t := by
+  intro ε hε
+  let β := 1 / 2 + min ε (1 / 4)
+  have hβ : β ∈ Ioo (1 / 2 : ℝ) 1 := by
+    constructor
+    · dsimp [β]; linarith [lt_min hε (by norm_num : (0 : ℝ) < 1 / 4)]
+    · dsimp [β]; linarith [min_le_right ε (1 / 4 : ℝ)]
+  obtain ⟨A, hA, hAP⟩ := h β hβ
+  let K := 8 * A / Real.pi
+  have hK : 0 ≤ K := by positivity
+  refine ⟨K, hK, ?_⟩
+  filter_upwards [self_mem_nhdsWithin, nhdsWithin_le_nhds (Iio_mem_nhds (by norm_num : (0 : ℝ) < 1))] with t ht ht₁
+  have ht₀ : 0 < t := ht
+  have ht' : t ≤ 1 := le_of_lt (show t < 1 from ht₁)
+  let P := (Real.sqrt t)⁻¹
+  have hP : 0 < P := by dsimp [P]; positivity
+  have htP : 1 / P ^ 2 = t := by simp [P, inv_pow, Real.sq_sqrt ht₀.le]
+  have hPfactor : 0 < Real.pi * P ^ 2 / 8 := by positivity
+  have hA' := hAP P hP
+  rw [htP] at hA'
+  have hB := (div_le_iff₀ hPfactor).2 (by simpa only [mul_comm] using hA')
+  have hpPow : P ^ (β - 2) = t ^ (1 - β / 2) := calc
+    _ = (t ^ (-(1 / 2) : ℝ)) ^ (β - 2) := by
+      dsimp [P]
+      rw [Real.sqrt_eq_rpow, Real.rpow_neg ht₀.le]
+    _ = _ := by
+      rw [← Real.rpow_mul ht₀.le, show -((1 : ℝ) / 2) * (β - 2) = 1 - β / 2 by ring]
+  have hExp : 3 / 4 - ε ≤ 1 - β / 2 := by
+    dsimp [β]
+    linarith [min_le_left ε (1 / 4 : ℝ)]
+  have htPow := Real.rpow_le_rpow_of_exponent_ge ht₀ ht' hExp
+  calc
+    _ ≤ -K * t ^ (1 - β / 2) := mul_le_mul_of_nonpos_left htPow (neg_nonpos.mpr hK)
+    _ = -K * P ^ (β - 2) := by rw [hpPow]
+    _ = (-A * P ^ β) / (Real.pi * P ^ 2 / 8) := by
+      rw [Real.rpow_sub hP, Real.rpow_ofNat]
+      dsimp [K]
+      ring
+    _ ≤ F t := hB
+
+/-- Lower bounds on the centered four-square profile at real prime scales
+supply the existing negative-part hypothesis. -/
+theorem hasFourSquarePrimeNegativePartBound_of_scale_lower (χ : U𝔽)
+    (h : ∀ β ∈ Ioo (1 / 2 : ℝ) 1, ∃ A ≥ (0 : ℝ), ∀ P > 0,
+      -A * P ^ β ≤ (∑' n : ℕ, (fourSquarePrimeNormHeckeCoefficient χ n).re *
+        (fourSquareVolumePrimitive (Real.pi * ((n : ℝ) / P) ^ 2) / ((n : ℝ) / P) ^ 2)) -
+          (Real.pi / 8 * fourSquarePrimitivePoleConstant χ) * P) :
+    HasFourSquarePrimeNegativePartBound χ := by
+  apply hasFourSquarePrimeNegativePartBound_of_eventually_lower χ
+  apply eventually_lower_of_reciprocalSquare_scale
+  intro β hβ
+  obtain ⟨A, hA, hAP⟩ := h β hβ
+  refine ⟨A, hA, fun P hP ↦ ?_⟩
+  rw [← fourSquarePrimeScale_centering χ hP]
+  exact hAP P hP
+
+/-- The window radius giving cubic decay of the absolute cut-off error. -/
+noncomputable def fourSquareJacobiLogWindow (P : ℝ) : ℝ := (64 * Real.log P) ^ (1 / 4 : ℝ)
+
+theorem fourSquareJacobiLogWindow_bounds {P : ℝ} (hP : 4 ≤ P) :
+    2 ≤ fourSquareJacobiLogWindow P ∧ fourSquareJacobiLogWindow P ≤ P ∧
+      P * Real.exp (-(fourSquareJacobiLogWindow P ^ 4 / 16)) = 1 / P ^ 3 := by
+  let V := fourSquareJacobiLogWindow P
+  have hp0 : 0 < P := by linarith
+  have hlog : 1 ≤ Real.log P :=
+    (Real.le_log_iff_exp_le hp0).mpr (Real.exp_one_lt_three.le.trans (by linarith))
+  have hB : 0 ≤ 64 * Real.log P := by positivity
+  have hv0 : 0 ≤ V := Real.rpow_nonneg hB _
+  have hv4 : V ^ 4 = 64 * Real.log P := by
+    change ((64 * Real.log P) ^ (1 / 4 : ℝ)) ^ (4 : ℕ) = _
+    rw [← Real.rpow_natCast, ← Real.rpow_mul hB]
+    norm_num
+  have hL : 2 ≤ V :=
+    (pow_le_pow_iff_left₀ (by norm_num) hv0 (by norm_num : (4 : ℕ) ≠ 0)).mp (by
+      rw [hv4]
+      linarith)
+  have hP3 : 64 ≤ P ^ 3 := by
+    simpa only [show (4 : ℝ) ^ (3 : ℕ) = 64 by norm_num] using
+      pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 4) hP 3
+  have hR : V ≤ P :=
+    (pow_le_pow_iff_left₀ hv0 hp0.le (by norm_num : (4 : ℕ) ≠ 0)).mp (by
+      rw [hv4]
+      calc
+        _ ≤ 64 * P := by linarith [Real.log_le_sub_one_of_pos hp0]
+        _ ≤ P ^ 3 * P := mul_le_mul_of_nonneg_right hP3 hp0.le
+        _ = _ := by ring)
+  refine ⟨hL, hR, ?_⟩
+  change P * Real.exp (-(V ^ 4 / 16)) = 1 / P ^ 3
+  rw [hv4, show -(64 * Real.log P / 16) = -(↑(4 : ℕ) * Real.log P) by push_cast; ring,
+    Real.exp_neg, Real.exp_nat_mul, Real.exp_log hp0]
+  field_simp [hp0.ne']
+
+/-- Cutting the real Jacobi profile to the logarithmic window loses at most a cubic error. -/
+theorem abs_jacobiLocalizedDifference_sub_logGrid_le {a : ℕ → ℝ}
+    (hs : Summable (fun n ↦ |a n| / (n : ℝ) ^ (4 : ℕ)))
+    {A : ℝ} (hA : 0 ≤ A)
+    (hprefix : ∀ X ≥ 1, (∑ n ∈ Finset.Icc 0 ⌊X⌋₊, |a n|) ≤ A * X)
+    {P : ℝ} (hP : 4 ≤ P) :
+    |(∑' n : ℕ, a n * jacobiLocalizedDifference ((n : ℝ) / P)) -
+      ∑ n ∈ Finset.Icc 0 ⌊P * fourSquareJacobiLogWindow P⌋₊,
+        if P / fourSquareJacobiLogWindow P ≤ (n : ℝ) then
+          a n * jacobiLocalizedDifference ((n : ℝ) / P) else 0| ≤
+      160 * A / P ^ 3 := by
+  let V := fourSquareJacobiLogWindow P
+  let g (n : ℕ) := a n * jacobiLocalizedDifference ((n : ℝ) / P)
+  let c (n : ℕ) := (a n : ℂ)
+  have hc (n : ℕ) : ‖c n‖ = |a n| := by
+    dsimp only [c]
+    rw [Complex.norm_real, Real.norm_eq_abs]
+  have hval (n : ℕ) : c n * fourSquareJacobiLocalizer ((n : ℝ) / P) = (g n : ℂ) := by
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · have hkernel : fourSquareJacobiKernel 0 = 0 := by
+        simp [fourSquareJacobiKernel, Complex.zero_cpow (by norm_num : (-4 : ℂ) ≠ 0)]
+      simp [c, g, fourSquareJacobiLocalizer, hkernel, jacobiLocalizedDifference_zero]
+    · have hnP : 0 < (n : ℝ) / P := by positivity
+      rw [fourSquareJacobiLocalizer_eq_ofReal hnP, ← Complex.ofReal_mul]
+  have hsum : (∑ n ∈ Finset.Icc 0 ⌊P * V⌋₊, if P / V ≤ (n : ℝ) then
+        c n * fourSquareJacobiLocalizer ((n : ℝ) / P) else 0) =
+      ((∑ n ∈ Finset.Icc 0 ⌊P * V⌋₊, if P / V ≤ (n : ℝ) then g n else 0 : ℝ) : ℂ) := by
+    rw [Complex.ofReal_sum]
+    apply Finset.sum_congr rfl
+    intro n _
+    by_cases hn : P / V ≤ (n : ℝ)
+    · simp [hn, hval]
+    · simp [hn]
+  have htsum : (∑' n : ℕ, c n * fourSquareJacobiLocalizer ((n : ℝ) / P)) =
+      ((∑' n : ℕ, g n : ℝ) : ℂ) := by
+    rw [Complex.ofReal_tsum]
+    exact tsum_congr hval
+  obtain ⟨hVL, hVR, hE⟩ := fourSquareJacobiLogWindow_bounds hP
+  have hb := norm_fourSquareJacobiLocalizer_sub_grid_le (c := c)
+    (by simpa only [hc] using hs) hA (by simpa only [hc] using hprefix) hVL hVR
+  rw [htsum, hsum, ← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs, mul_assoc, hE] at hb
+  change |(∑' n : ℕ, g n) - ∑ n ∈ Finset.Icc 0 ⌊P * V⌋₊,
+    if P / V ≤ (n : ℝ) then g n else 0| ≤ _
+  simpa only [one_div, div_eq_mul_inv, one_mul] using hb
+
+/-- The principal linear term of the localized rational-prime profile. -/
+noncomputable def fourSquareJacobiPrimePole (χ : U𝔽) : ℝ :=
+  (heckePoissonPoleMultiplicity χ : ℝ) * (mellin fourSquareJacobiLocalizer 1).re
+
+/-- The centered signed prime sum between `P / V` and `P * V`, where `V`
+is the fourth root of `64 * log P`. The coefficient vanishes at composite norms. -/
+noncomputable def fourSquareJacobiPrimeWindow (χ : U𝔽) (P : ℝ) : ℝ :=
+  let V := fourSquareJacobiLogWindow P
+  (∑ n ∈ Finset.Icc 0 ⌊P * V⌋₊, if P / V ≤ (n : ℝ) then
+    (fourSquarePrimeNormHeckeCoefficient χ n).re * jacobiLocalizedDifference ((n : ℝ) / P)
+    else 0) - fourSquareJacobiPrimePole χ * P
+
+/-- The outstanding arithmetic estimate at the square-root exponent with
+an arbitrary positive loss, stated entirely in terms of finite prime sums. -/
+def HasFourSquareJacobiPrimeWindowLower (χ : U𝔽) : Prop :=
+  ∀ β ∈ Ioo (1 / 2 : ℝ) 1, ∃ C ≥ (0 : ℝ), ∀ᶠ P : ℝ in atTop,
+    -C * P ^ β ≤ fourSquareJacobiPrimeWindow χ P
+
+/-- At the logarithmic window width, the discarded primes contribute at
+most a constant times `P⁻³` to the centered sum. -/
+theorem fourSquareJacobiPrimeWindow_cutoff_error (χ : U𝔽) :
+    ∃ B ≥ (0 : ℝ), ∀ P ≥ 4,
+      |((∑' n : ℕ, (fourSquarePrimeNormHeckeCoefficient χ n).re *
+        jacobiLocalizedDifference ((n : ℝ) / P)) - fourSquareJacobiPrimePole χ * P) -
+          fourSquareJacobiPrimeWindow χ P| ≤ B / P ^ (3 : ℕ) := by
+  let A : ℝ := 2 * (Module.finrank ℚ F : ℝ) * (Real.log 4 + 4)
+  have hA : 0 ≤ A := by dsimp [A]; positivity
+  let a (n : ℕ) := (fourSquarePrimeNormHeckeCoefficient χ n).re
+  have hprefix (X : ℝ) (hX : 1 ≤ X) : (∑ n ∈ Finset.Icc 0 ⌊X⌋₊, |a n|) ≤ A * X :=
+    sum_Icc_floor_le_of_vonMangoldt_bound (by positivity)
+      (abs_fourSquarePrimeNormHeckeCoefficient_re_le χ) hX
+  refine ⟨160 * A, by positivity, fun P hP ↦ ?_⟩
+  unfold fourSquareJacobiPrimeWindow
+  dsimp only
+  rw [sub_sub_sub_cancel_right]
+  exact abs_jacobiLocalizedDifference_sub_logGrid_le
+    (summable_fourSquarePrimeNormHeckeCoefficient_abs_div_pow_four χ) hA hprefix hP
+
+private theorem exists_eventually_lower_jacobiLocalizedDifference (χ : U𝔽)
+    (h : HasFourSquareJacobiPrimeWindowLower χ) {β : ℝ} (hβ : β ∈ Ioo (1 / 2 : ℝ) 1) :
+    ∃ D ≥ 0, ∀ᶠ P : ℝ in atTop, -D * P ^ β ≤
+      (∑' n : ℕ, (fourSquarePrimeNormHeckeCoefficient χ n).re *
+        jacobiLocalizedDifference ((n : ℝ) / P)) - fourSquareJacobiPrimePole χ * P := by
+  obtain ⟨B, hB, hcut⟩ := fourSquareJacobiPrimeWindow_cutoff_error χ
+  obtain ⟨C, hC, hC'⟩ := h β hβ
+  refine ⟨B + C, add_nonneg hB hC, ?_⟩
+  filter_upwards [eventually_ge_atTop (4 : ℝ), hC'] with P hP hlow
+  have hP1 : 1 ≤ P := by linarith
+  have hB' : B / P ^ (3 : ℕ) ≤ B * P ^ β :=
+    (div_le_self hB (one_le_pow₀ hP1)).trans
+      (le_mul_of_one_le_right hB (Real.one_le_rpow hP1 (by linarith [hβ.1])))
+  have hl := (abs_le.mp (hcut P hP)).1
+  linarith
+
+/-- The signed Jacobi difference bound transfers to the negative-part
+hypothesis through the positive dyadic and continuous mixtures. -/
+theorem hasFourSquarePrimeNegativePartBound_of_jacobiDifference_lower (χ : U𝔽)
+    (h : ∀ β ∈ Ioo (1 / 2 : ℝ) 1, ∃ B ≥ (0 : ℝ), ∀ P > 0,
+      -B * P ^ β ≤ (∑' n : ℕ, (fourSquarePrimeNormHeckeCoefficient χ n).re *
+        jacobiLocalizedDifference ((n : ℝ) / P)) -
+          fourSquareJacobiPrimePole χ * P) :
+    HasFourSquarePrimeNegativePartBound χ := by
+  apply hasFourSquarePrimeNegativePartBound_of_scale_lower χ
+  intro β hβ
+  have hβ₀ : 0 < β := (by norm_num : (0 : ℝ) < 1 / 2).trans hβ.1
+  have hβ₄ : β < 4 := hβ.2.trans (by norm_num)
+  obtain ⟨B, hB, hL⟩ := h β hβ
+  let c := fourSquareJacobiPrimePole χ
+  let q := (2 : ℝ) ^ β / 16
+  let C := B / (1 - q)
+  have hq : q < 1 := by
+    apply (div_lt_one (by norm_num : (0 : ℝ) < 16)).2
+    calc
+      (2 : ℝ) ^ β < (2 : ℝ) ^ (4 : ℝ) :=
+        Real.rpow_lt_rpow_of_exponent_lt (by norm_num) hβ₄
+      _ = 16 := by rw [Real.rpow_ofNat]; norm_num
+  have hC : 0 ≤ C := div_nonneg hB (sub_nonneg.mpr hq.le)
+  have hs := summable_fourSquarePrimeNormHeckeCoefficient_abs_div_pow_four χ
+  have hK (P : ℝ) (hP : 0 < P) : -C * P ^ β ≤
+      (∑' n : ℕ, (fourSquarePrimeNormHeckeCoefficient χ n).re *
+        jacobiLocalizedPrimitive ((n : ℝ) / P)) - (8 / 7) * c * P := by
+    calc
+      _ = -B * P ^ β / (1 - q) := by dsimp [C]; ring
+      _ ≤ _ := lower_jacobiLocalizedPrimitive_of_difference hs hβ₄ hL hP
+  refine ⟨C * Real.Gamma (β / 4),
+    mul_nonneg hC (Real.Gamma_pos_of_pos (by linarith)).le, fun P hP ↦ ?_⟩
+  have hW := lower_fourSquarePrimitive_of_jacobiLocalizedPrimitive hs hβ₀ hP hK
+  have hcenter : (8 / 7) * c * P * Real.Gamma (1 / 4) =
+      (Real.pi / 8 * fourSquarePrimitivePoleConstant χ) * P := by
+    rw [mul_right_comm ((8 / 7) * c) P]
+    unfold c fourSquareJacobiPrimePole
+    rw [fourSquareJacobiLocalizer_pole_moment χ]
+  rw [hcenter] at hW
+  calc
+    _ = -(C * P ^ β) * Real.Gamma (β / 4) := by ring
+    _ ≤ _ := hW
+
+/-- The finite signed window yields the weighted negative-part hypothesis. -/
+theorem hasFourSquarePrimeNegativePartBound_of_jacobiPrimeWindowLower (χ : U𝔽)
+    (h : HasFourSquareJacobiPrimeWindowLower χ) : HasFourSquarePrimeNegativePartBound χ := by
+  apply hasFourSquarePrimeNegativePartBound_of_jacobiDifference_lower χ
+  intro β hβ
+  obtain ⟨D, _, hD⟩ := exists_eventually_lower_jacobiLocalizedDifference χ h hβ
+  obtain ⟨R, hR⟩ := eventually_atTop.mp hD
+  exact exists_lower_jacobiLocalizedDifference_of_eventual
+    (summable_fourSquarePrimeNormHeckeCoefficient_abs_div_pow_four χ) hβ.2.le
+    (show 0 < max (1 : ℝ) R from zero_lt_one.trans_le (le_max_left _ _))
+    (fun P hP ↦ hR P ((le_max_right _ _).trans hP))
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520. The finite signed Jacobi
+prime-window bound implies cancellation of the exterior zeros. -/
+theorem traceFormula_exteriorZeros_of_fourSquareJacobiPrimeWindow
+    (τ : ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F) (hτ : RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport (IdeleClassGroup (𝓞 F) F))
+    (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0) {α : ℝ} (hα : 0 < α)
+    (hbound : ∀ χ : U𝔽, (∀ t, χ (τ t) = 1) → HasFourSquareJacobiPrimeWindowLower χ) :
+    let Z := {z : {χ : U𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.1.val) univ z.2 ∧
+        α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.val.1.val) univ z.val.2 : ℂ) *
+        modulatedFourierMellin (continuousIdeleClassNorm F) univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩
+          (ideleClassTamagawaMeasure F) φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 :=
+  traceFormula_exteriorZeros_of_fourSquarePrimeNegativePart τ hτ φ hφ hα
+    (fun χ hχ ↦ hasFourSquarePrimeNegativePartBound_of_jacobiPrimeWindowLower χ (hbound χ hχ))
+
+end PositiveJacobiPrimeWindow
 
 end FourSquarePrimeZeroExclusion
 
