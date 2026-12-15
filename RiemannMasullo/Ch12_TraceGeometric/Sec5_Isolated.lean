@@ -32728,6 +32728,210 @@ theorem traceFormula_exteriorZeros_of_supportedInteriorProbe_order
   by_contra! hright
   exact hEmpty.false ⟨z, hz, hwtarget.trans_le hright⟩
 
+open FormalMultilinearSeries
+open scoped ENNReal
+
+private theorem eqOn_of_supportedTaylor_coeff_bound
+    {N D : ℂ → ℂ}
+    (hN : AnalyticOnNhd ℂ N (Metric.ball 0 1))
+    (hD : AnalyticOnNhd ℂ D (Metric.ball 0 1))
+    (a : ℕ → ℂ)
+    (hbound : ∀ (r : ℝ), 0 < r → r < 1 → ∃ C : ℝ, ∀ n, ‖a n‖ * r ^ n ≤ C)
+    (hnear : ∀ᶠ z in 𝓝 (0 : ℂ), N z = D z * ∑' n, a n * z ^ n) :
+    EqOn N (fun z => D z * ∑' n, a n * z ^ n) (Metric.ball 0 1) := by
+  let p : FormalMultilinearSeries ℂ ℂ ℂ := ofScalars ℂ a
+  have hradius : 1 ≤ p.radius := by
+    by_contra! h
+    obtain ⟨r, hr, hr1⟩ := exists_between h
+    have hr_pos : 0 < r := lt_of_le_of_lt (by positivity) hr
+    have hr_ne_top : r ≠ ⊤ := ne_of_lt (hr1.trans ENNReal.one_lt_top)
+    lift r to ℝ≥0 using hr_ne_top
+    obtain ⟨C, hC⟩ := hbound r (by exact_mod_cast hr_pos) (by exact_mod_cast hr1)
+    have hrad : (r : ℝ≥0∞) ≤ p.radius := by
+      apply p.le_radius_of_bound C
+      intro n
+      simpa only [p, ofScalars_norm] using hC n
+    exact (not_lt_of_ge hrad) hr
+  have hsum : AnalyticOnNhd ℂ (fun z : ℂ => ∑' n, a n * z ^ n) (Metric.ball 0 1) := by
+    have hp := p.analyticOnNhd.mono (show Metric.ball (0 : ℂ) 1 ⊆ Metric.eball 0 p.radius from
+      fun z hz => by
+        have hnorm : ‖z‖ < 1 := by simpa [Metric.mem_ball, dist_zero_right] using hz
+        apply Metric.mem_eball.mpr
+        refine lt_of_lt_of_le ?_ hradius
+        rw [edist_dist, dist_zero_right, ← ENNReal.ofReal_one]
+        exact (ENNReal.ofReal_lt_ofReal_iff (by norm_num)).mpr hnorm)
+    change AnalyticOnNhd ℂ (ofScalarsSum a) (Metric.ball 0 1) at hp
+    simpa only [ofScalarsSum_eq_tsum, smul_eq_mul] using hp
+  exact hN.eqOn_of_preconnected_of_eventuallyEq (hD.mul hsum)
+    (convex_ball (0 : ℂ) 1).isPreconnected (by simp) hnear
+
+/-- The Cayley map from the unit disk to the right half-plane,
+centered at the absolute-side receiver one. -/
+def supportedEulerCayley (z : ℂ) : ℂ := (1 + z) / (1 - z)
+
+private theorem supportedEulerCayley_preimage {w : ℂ} (hw : 0 < w.re) :
+    ∃ z ∈ Metric.ball (0 : ℂ) 1, supportedEulerCayley z = w := by
+  let z := (w - 1) / (w + 1)
+  have hw1 : w + 1 ≠ 0 := by
+    intro h
+    have := congrArg Complex.re h
+    simp only [Complex.add_re, Complex.one_re, Complex.zero_re] at this
+    linarith
+  have hsq : ‖w - 1‖ ^ 2 < ‖w + 1‖ ^ 2 := by
+    rw [Complex.sq_norm, Complex.sq_norm]
+    simp only [Complex.normSq_apply, Complex.sub_re, Complex.sub_im, Complex.add_re,
+      Complex.add_im, Complex.one_re, Complex.one_im, add_zero, sub_zero]
+    nlinarith
+  have hnorm : ‖w - 1‖ < ‖w + 1‖ := by
+    exact (sq_lt_sq₀ (norm_nonneg _) (norm_nonneg _)).mp hsq
+  have hz : z ∈ Metric.ball (0 : ℂ) 1 := by
+    rw [Metric.mem_ball, dist_zero_right]
+    change ‖(w - 1) / (w + 1)‖ < 1
+    rw [norm_div]
+    exact (div_lt_one (norm_pos_iff.mpr hw1)).mpr hnorm
+  have hz1 : z ≠ 1 := by
+    intro h
+    simp [h, Metric.mem_ball] at hz
+  refine ⟨z, hz, ?_⟩
+  apply (div_eq_iff (sub_ne_zero.mpr (Ne.symm hz1))).mpr
+  change 1 + (w - 1) / (w + 1) = w * (1 - (w - 1) / (w + 1))
+  field_simp [hw1]
+  ring
+
+/-- At arbitrarily small positive shifts, the local quotient of the two centered
+values has Taylor coefficients of at most subexponential growth at the receiver. -/
+def HasSupportedCayleyTaylorBound (L : ℂ → ℂ) : Prop :=
+  ∀ δ : ℝ, 0 < δ →
+    ∃ α : ℝ, 0 < α ∧ α < δ ∧ ∃ a : ℕ → ℂ,
+      (∀ r : ℝ, 0 < r → r < 1 → ∃ C : ℝ, ∀ n, ‖a n‖ * r ^ n ≤ C) ∧
+      ∀ᶠ z in 𝓝 (0 : ℂ),
+        L (supportedEulerCayley z + ((1 / 2 - α : ℝ) : ℂ)) =
+          L (supportedEulerCayley z + ((1 / 2 + α : ℝ) : ℂ)) * ∑' n, a n * z ^ n
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: A unit radius for the local Euler Taylor quotients along
+arbitrarily small positive shifts excludes zeros right of the center line. -/
+theorem re_le_half_of_supportedCayleyTaylor_bound
+    {L : ℂ → ℂ} (hL : AnalyticOnNhd ℂ L univ) (hne : ∃ t, L t ≠ 0)
+    (hTaylor : HasSupportedCayleyTaylorBound L)
+    {ρ : ℂ} (hρ : L ρ = 0) : ρ.re ≤ 1 / 2 := by
+  by_contra! hright
+  have hnear : ∀ᶠ z : ℂ in 𝓝[≠] ρ, L z ≠ 0 := by
+    rcases (hL ρ (mem_univ _)).eventually_eq_zero_or_eventually_ne_zero with hz | hz
+    · obtain ⟨t, ht⟩ := hne
+      exact False.elim (ht (hL.eqOn_zero_of_preconnected_of_eventuallyEq_zero
+        isPreconnected_univ (mem_univ ρ) hz (mem_univ t)))
+    · exact hz
+  obtain ⟨ε, hε, hcut⟩ := Metric.mem_nhdsWithin_iff.mp hnear
+  let δ : ℝ := min ((ρ.re - 1 / 2) / 2) (ε / 4)
+  have hδ : 0 < δ := lt_min (by linarith) (by linarith)
+  obtain ⟨α, hα, hαδ, a, ha, hid⟩ := hTaylor δ hδ
+  have hs : α < ρ.re - 1 / 2 := by
+    exact (hαδ.trans_le (min_le_left _ _)).trans (by linarith)
+  have hε' : 2 * α < ε := by
+    linarith [hαδ.trans_le (min_le_right _ _ : δ ≤ ε / 4)]
+  let w := ρ - ((1 / 2 + α : ℝ) : ℂ)
+  have hw : 0 < w.re := by
+    change 0 < (ρ - ((1 / 2 + α : ℝ) : ℂ)).re
+    simp only [Complex.sub_re, Complex.ofReal_re]
+    linarith
+  obtain ⟨z, hz, hzval⟩ := supportedEulerCayley_preimage hw
+  have hn : L (ρ - (2 * α : ℝ)) ≠ 0 := by
+    apply hcut
+    constructor
+    · rw [Metric.mem_ball, dist_eq_norm]
+      have heq : ρ - ((2 * α : ℝ) : ℂ) - ρ = -((2 * α : ℝ) : ℂ) := by ring
+      rw [heq, norm_neg, Complex.norm_real, Real.norm_of_nonneg (by positivity)]
+      exact hε'
+    · simpa only [mem_compl_iff, mem_singleton_iff, sub_eq_self, Complex.ofReal_eq_zero]
+        using mul_ne_zero (show (2 : ℝ) ≠ 0 from by norm_num) hα.ne'
+  have hCayley : AnalyticOnNhd ℂ supportedEulerCayley (Metric.ball 0 1) := by
+    intro q hq
+    unfold supportedEulerCayley
+    have hq1 : q ≠ 1 := by
+      intro heq
+      simp [heq, Metric.mem_ball] at hq
+    exact (analyticAt_const.add analyticAt_id).div
+      (analyticAt_const.sub analyticAt_id) (sub_ne_zero.mpr (Ne.symm hq1))
+  have hana (d : ℝ) :
+      AnalyticOnNhd ℂ (fun q => L (supportedEulerCayley q + (d : ℂ))) (Metric.ball 0 1) := by
+    intro q hq
+    let shift : ℂ → ℂ := fun z => supportedEulerCayley z + (d : ℂ)
+    have hshift : AnalyticAt ℂ shift q := (hCayley q hq).add analyticAt_const
+    change AnalyticAt ℂ (L ∘ shift) q
+    exact (hL (shift q) (mem_univ _)).comp hshift
+  have heq := eqOn_of_supportedTaylor_coeff_bound
+    (hana (1 / 2 - α)) (hana (1 / 2 + α)) a ha hid hz
+  change L (supportedEulerCayley z + ((1 / 2 - α : ℝ) : ℂ)) =
+    L (supportedEulerCayley z + ((1 / 2 + α : ℝ) : ℂ)) * _ at heq
+  rw [hzval, show w + ((1 / 2 + α : ℝ) : ℂ) = ρ by dsimp [w]; ring, hρ, zero_mul] at heq
+  apply hn
+  convert heq using 2
+  dsimp [w]
+  push_cast
+  ring
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: Unit Taylor radius for an entire representative of each normalized
+completed Hecke function gives exterior cancellation at every positive half-width. -/
+theorem traceFormula_exteriorZeros_of_supportedCayleyTaylor_bound
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : Function.RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport C𝔽) (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0)
+    {α : ℝ} (hα : 0 < α)
+    (hcoeff : ∀ χ : PontryaginDual C𝔽, (∀ t, χ (τ t) = 1) →
+      ∃ L : ℂ → ℂ, AnalyticOnNhd ℂ L univ ∧ (∃ t, L t ≠ 0) ∧
+        (∀ z : ℂ, 0 < poissonDivisor(χ, z) → L z = 0) ∧
+        HasSupportedCayleyTaylorBound L) :
+    let Z := {z : {χ : PontryaginDual C𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < poissonDivisor(z.1.val, z.2) ∧ α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (poissonDivisor(z.val.1.val, z.val.2) : ℂ) *
+        modulatedFourierMellin m𝔽 univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩ μ𝔽 φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_normalized_right_bound τ hτ φ hφ
+  intro χ hχ z hz
+  obtain ⟨L, hL, hne, hzeros, hTaylor⟩ := hcoeff χ hχ
+  linarith [re_le_half_of_supportedCayleyTaylor_bound hL hne hTaylor (hzeros z hz)]
+
+/-- The entire pole-cleared rational completion, equal to twice Riemann's xi function. -/
+def supportedCompletedRiemannXi (s : ℂ) : ℂ :=
+  s * (s - 1) * completedRiemannZeta₀ s + 1
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: The Taylor bound for the actual rational shifted completed ratios
+excludes Riemann zeta zeros strictly to the right of the critical line. -/
+theorem riemannZeta_re_le_half_of_supportedCayleyTaylor_bound
+    (hTaylor : HasSupportedCayleyTaylorBound supportedCompletedRiemannXi)
+    {ρ : ℂ} (hρ : riemannZeta ρ = 0) : ρ.re ≤ 1 / 2 := by
+  by_contra! hright
+  have hre : 0 < ρ.re := by linarith
+  have hρ0 : ρ ≠ 0 := by
+    intro heq
+    simp [heq] at hre
+  have hρ1 : ρ ≠ 1 := by
+    intro heq
+    have hr : 1 ≤ ρ.re := by simp [heq]
+    exact riemannZeta_ne_zero_of_one_le_re hr hρ
+  have hcomp : completedRiemannZeta ρ = 0 := by
+    rw [riemannZeta_def_of_ne_zero hρ0] at hρ
+    exact (div_eq_zero_iff.mp hρ).resolve_right (Complex.Gammaℝ_ne_zero_of_re_pos hre)
+  have heq : supportedCompletedRiemannXi ρ = ρ * (ρ - 1) * completedRiemannZeta ρ := by
+    rw [supportedCompletedRiemannXi, completedRiemannZeta_eq]
+    field_simp [hρ0, sub_ne_zero.mpr hρ1, sub_ne_zero.mpr (Ne.symm hρ1)]
+    <;> ring
+  have hz : supportedCompletedRiemannXi ρ = 0 := by rw [heq, hcomp, mul_zero]
+  have hXi : AnalyticOnNhd ℂ supportedCompletedRiemannXi univ := by
+    apply Complex.analyticOnNhd_univ_iff_differentiable.mpr
+    unfold supportedCompletedRiemannXi
+    have hid : Differentiable ℂ (fun s : ℂ => s) := differentiable_id
+    have hsub : Differentiable ℂ (fun s : ℂ => s - 1) :=
+      hid.sub (differentiable_const (1 : ℂ))
+    exact ((hid.mul hsub).mul differentiable_completedZeta₀).add
+      (differentiable_const (1 : ℂ))
+  exact (not_lt_of_ge (re_le_half_of_supportedCayleyTaylor_bound hXi
+    ⟨1, by simp [supportedCompletedRiemannXi]⟩ hTaylor hz)) hright
+
 end SupportedPoissonProbe
 
 section CausalUpperWall
