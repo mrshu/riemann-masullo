@@ -14,6 +14,7 @@ import Mathlib.Analysis.Calculus.BumpFunction.Convolution
 import Mathlib.Analysis.Calculus.BumpFunction.Normed
 import Mathlib.Analysis.Calculus.ContDiff.Convolution
 import Mathlib.Analysis.Calculus.ContDiff.Deriv
+import Mathlib.Analysis.Calculus.Deriv.Abs
 import Mathlib.Analysis.Calculus.Deriv.Slope
 import Mathlib.Analysis.Calculus.Deriv.Support
 import Mathlib.Analysis.Calculus.DSlope
@@ -15654,6 +15655,513 @@ theorem norm_spectralWidthKernelLaplace_apply_le (a : ℝ) {α : ℝ}
   exact norm_strongLaplace_le _ (continuous_spectralWidthRadialTranslation a hb hs τ) 2
     (norm_spectralWidthRadialTranslation_orderThree_le a hb hs τ hτ) c hc
 
+
+section NativeOrderThreeWeight
+
+open MeasureTheory
+open scoped ENNReal InnerProductSpace
+
+private def signedSlope (t : ℝ) : ℝ :=
+  if 0 < t then 1 else if t < 0 then -1 else 0
+
+/-- The bounded logarithmic weight potential at half-width one half and order three. -/
+@[no_expose] def orderThreePhysicalWeightProfile (t : ℝ) : ℝ :=
+  signedSlope t / 2 + (3 / 2) * (t / (1 + t ^ 2))
+
+theorem orderThreePhysicalWeightProfile_measurable : Measurable orderThreePhysicalWeightProfile := by
+  have hs : Measurable signedSlope := by
+    unfold signedSlope
+    exact Measurable.ite (measurableSet_lt measurable_const measurable_id) measurable_const
+      (Measurable.ite (measurableSet_lt measurable_id measurable_const) measurable_const measurable_const)
+  unfold orderThreePhysicalWeightProfile
+  fun_prop
+
+theorem orderThreePhysicalWeightProfile_abs_le (t : ℝ) :
+    |orderThreePhysicalWeightProfile t| ≤ (5 / 4 : ℝ) := by
+  have hs : |signedSlope t| ≤ (1 : ℝ) := by
+    unfold signedSlope
+    split_ifs <;> norm_num
+  have hden : 0 < 1 + t ^ 2 := by positivity
+  have ht : |t / (1 + t ^ 2)| ≤ (1 / 2 : ℝ) := by
+    rw [abs_div, abs_of_pos hden]
+    apply (div_le_iff₀ hden).2
+    nlinarith [sq_nonneg (|t| - 1), sq_abs t]
+  unfold orderThreePhysicalWeightProfile
+  calc
+    _ ≤ |signedSlope t / 2| + |3 / 2 * (t / (1 + t ^ 2))| := abs_add_le _ _
+    _ ≤ 5 / 4 := by
+      rw [abs_div, abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2),
+        abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 3 / 2)]
+      linarith
+
+theorem orderThreePhysicalWeightProfile_neg (t : ℝ) :
+    orderThreePhysicalWeightProfile (-t) = -orderThreePhysicalWeightProfile t := by
+  have hsign : signedSlope (-t) = -signedSlope t := by
+    unfold signedSlope
+    rcases lt_trichotomy t 0 with ht | ht | ht
+    · simp [ht, not_lt.mpr ht.le, neg_pos.mpr ht]
+    · simp [ht]
+    · simp [ht, neg_lt_zero.mpr ht, not_lt.mpr (neg_nonpos.mpr ht.le)]
+  simp only [orderThreePhysicalWeightProfile, hsign, neg_sq, neg_div, mul_neg]
+  abel
+
+
+/-- The symmetric weighted Haar density at half-width one half and order three. -/
+def orderThreeWeight (t : ℝ) : ℝ := Real.exp |t| * (1 + t ^ 2) ^ (3 / 2 : ℝ)
+
+theorem orderThreeWeight_continuous : Continuous orderThreeWeight := by
+  unfold orderThreeWeight
+  fun_prop
+
+theorem orderThreeWeight_pos (t : ℝ) : 0 < orderThreeWeight t := by
+  unfold orderThreeWeight
+  exact mul_pos (Real.exp_pos _) (Real.rpow_pos_of_pos (by positivity) _)
+
+theorem hasDerivAt_orderThreeWeight (t : ℝ) (ht : t ≠ 0) :
+    HasDerivAt orderThreeWeight
+      (2 * orderThreePhysicalWeightProfile t * orderThreeWeight t) t := by
+  have ha : HasDerivAt (fun x : ℝ ↦ |x|) (signedSlope t) t := by
+    rcases lt_or_gt_of_ne ht with hh | hh
+    · simpa [signedSlope, hh, not_lt.mpr hh.le] using hasDerivAt_abs_neg hh
+    · simpa [signedSlope, hh] using hasDerivAt_abs_pos hh
+  have hp : HasDerivAt (fun x : ℝ ↦ 1 + x ^ 2) (2 * t) t := by
+    simpa using ((hasDerivAt_id t).pow 2).const_add 1
+  have hd : 0 < 1 + t ^ 2 := by positivity
+  have hpow := hp.rpow_const (p := (3 / 2 : ℝ)) (Or.inl hd.ne')
+  have hD : HasDerivAt orderThreeWeight
+      (Real.exp |t| * signedSlope t * (1 + t ^ 2) ^ (3 / 2 : ℝ) +
+        Real.exp |t| * ((2 * t) * (3 / 2) * (1 + t ^ 2) ^ (3 / 2 - 1 : ℝ))) t :=
+    ha.exp.mul hpow
+  convert hD using 1
+  unfold orderThreePhysicalWeightProfile orderThreeWeight
+  rw [Real.rpow_sub_one hd.ne']
+  ring
+
+private theorem orderThreeWeight_deriv_integrable (a b : ℝ) :
+    IntervalIntegrable (fun t ↦ 2 * orderThreePhysicalWeightProfile t * orderThreeWeight t)
+      volume a b := by
+  have hc : Continuous (fun t ↦ (5/2 : ℝ) * orderThreeWeight t) :=
+    continuous_const.mul orderThreeWeight_continuous
+  refine (hc.intervalIntegrable a b).mono_fun
+    (((measurable_const.mul orderThreePhysicalWeightProfile_measurable).mul
+      orderThreeWeight_continuous.measurable).aestronglyMeasurable) ?_
+  apply ae_of_all
+  intro t
+  change ‖2 * orderThreePhysicalWeightProfile t * orderThreeWeight t‖
+    ≤ ‖(5/2 : ℝ) * orderThreeWeight t‖
+  simp only [Real.norm_eq_abs, abs_mul,
+    abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2),
+    abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 5/2),
+    abs_of_nonneg (orderThreeWeight_pos t).le]
+  exact mul_le_mul_of_nonneg_right
+    (by linarith [orderThreePhysicalWeightProfile_abs_le t]) (orderThreeWeight_pos t).le
+
+/-- Scalar physical energy identity, including translations across t=0. -/
+theorem integral_orderThreeWeight_deriv (a b : ℝ) :
+    (∫ t in a..b, 2 * orderThreePhysicalWeightProfile t * orderThreeWeight t) =
+       orderThreeWeight b - orderThreeWeight a := by
+  have hs (l r : ℝ) (hlr : l ≤ r) (h0 : 0 ∉ Set.Ioo l r) :
+      (∫ t in l..r, 2 * orderThreePhysicalWeightProfile t * orderThreeWeight t) =
+        orderThreeWeight r - orderThreeWeight l :=
+    intervalIntegral.integral_eq_sub_of_hasDerivAt_of_le hlr
+      orderThreeWeight_continuous.continuousOn
+      (fun t ht ↦ hasDerivAt_orderThreeWeight t (fun h ↦ h0 (h ▸ ht)))
+      (orderThreeWeight_deriv_integrable l r)
+  have hor (l r : ℝ) (hlr : l ≤ r) :
+      (∫ t in l..r, 2 * orderThreePhysicalWeightProfile t * orderThreeWeight t) =
+        orderThreeWeight r - orderThreeWeight l := by
+    by_cases h0 : 0 ∈ Set.Ioo l r
+    · rw [← intervalIntegral.integral_add_adjacent_intervals
+        (orderThreeWeight_deriv_integrable l 0) (orderThreeWeight_deriv_integrable 0 r),
+        hs l 0 h0.1.le (fun h ↦ lt_irrefl _ h.2),
+        hs 0 r h0.2.le (fun h ↦ lt_irrefl _ h.1)]
+      ring
+    · exact hs l r hlr h0
+  rcases le_total a b with hab | hba
+  · exact hor a b hab
+  · rw [intervalIntegral.integral_symm, hor b a hba]
+    ring
+
+/-- The factor dictated by the exact norm ratio of the translated
+weighted Haar measure has its claimed scalar evolution at all points. -/
+theorem orderThreeWeight_ratio (u h : ℝ) :
+    orderThreeWeight (u+h) / orderThreeWeight u - 1 =
+      ∫ r in 0..h, 2 * orderThreePhysicalWeightProfile (u+r) *
+        (orderThreeWeight (u+r) / orderThreeWeight u) := by
+  let f (t : ℝ) : ℝ := 2 * orderThreePhysicalWeightProfile t * orderThreeWeight t
+  simp_rw [← mul_div_assoc]
+  change orderThreeWeight (u+h) / orderThreeWeight u - 1 =
+    ∫ r in 0..h, f (u+r) / orderThreeWeight u
+  rw [intervalIntegral.integral_div, intervalIntegral.integral_comp_add_left f u,
+    add_zero, integral_orderThreeWeight_deriv, sub_div,
+    div_self (orderThreeWeight_pos u).ne']
+
+/-- Uniform local bound for the weight ratio over the entire physical log axis. -/
+theorem orderThreeWeight_ratio_le (u h H : ℝ) (hh : |h| ≤ H) :
+    orderThreeWeight (u+h) / orderThreeWeight u ≤
+      Real.exp H * (2 * (1 + H ^ 2)) ^ (3 / 2 : ℝ) := by
+  have hH : 0 ≤ H := (abs_nonneg h).trans hh
+  have hsq : h ^ 2 ≤ H ^ 2 := by
+    nlinarith [sq_abs h, mul_nonneg (sub_nonneg.mpr hh) (add_nonneg hH (abs_nonneg h))]
+  have he : Real.exp |u+h| ≤ Real.exp |u| * Real.exp H := by
+    rw [← Real.exp_add]
+    exact Real.exp_le_exp.mpr ((abs_add_le u h).trans (add_le_add_right hh _))
+  have hb : 1 + (u+h)^2 ≤ (1 + u^2) * (2 * (1 + H^2)) := by
+    nlinarith [sq_nonneg (u-h), mul_nonneg (sq_nonneg u) (sq_nonneg H)]
+  have hp := Real.rpow_le_rpow (by positivity) hb (by norm_num : (0:ℝ) ≤ 3 / 2)
+  rw [Real.mul_rpow (by positivity) (by positivity)] at hp
+  apply (div_le_iff₀ (orderThreeWeight_pos u)).2
+  unfold orderThreeWeight
+  exact (mul_le_mul he hp (by positivity) (by positivity)).trans_eq (by ring)
+
+
+section PhysicalMultiplier
+
+variable {X : Type*} [CommGroup X] [TopologicalSpace X] [IsTopologicalGroup X]
+    [T2Space X] [LocallyCompactSpace X] [MeasurableSpace X] [BorelSpace X]
+    [SecondCountableTopology X]
+
+/-- At the native wide half-width one half and order three, the physical
+weight potential is a bounded self-adjoint multiplier in the unflattened
+weighted Haar L² space. The statement allows its actual weighted measure. -/
+theorem exists_orderThreePhysicalWeightMultiplier
+    (ν : Measure X) (logNorm : X → ℝ) (hm : Measurable logNorm) :
+    ∃ V : Lp ℂ 2 ν →L[ℂ] Lp ℂ 2 ν, ‖V‖ ≤ (5 / 4 : ℝ) ∧ V.adjoint = V ∧
+      ∀ f, (V f : X → ℂ) =ᵐ[ν]
+        fun x ↦ (orderThreePhysicalWeightProfile (logNorm x) : ℂ) * f x := by
+  let ρ := fun x ↦ orderThreePhysicalWeightProfile (logNorm x) / (5 / 4)
+  have hmeas : Measurable ρ :=
+    (orderThreePhysicalWeightProfile_measurable.comp hm).div_const _
+  have hbound (x : X) : |ρ x| ≤ 1 := by
+    dsimp [ρ]
+    rw [abs_div, abs_of_pos (by norm_num : (0 : ℝ) < 5 / 4)]
+    exact (div_le_one (by norm_num : (0 : ℝ) < 5 / 4)).2
+      (orderThreePhysicalWeightProfile_abs_le (logNorm x))
+  obtain ⟨M, hM, hrep⟩ := exists_lpCutoffMultiplier ν ρ hmeas hbound
+  let c : ℂ := ((5 / 4 : ℝ) : ℂ)
+  let V := c • M
+  have hVnorm : ‖V‖ ≤ (5 / 4 : ℝ) := by
+    rw [show V = c • M by rfl, norm_smul]
+    have hc : ‖c‖ = (5 / 4 : ℝ) := by
+      dsimp [c]
+      rw [Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg (by norm_num : (0:ℝ) ≤ 5/4)]
+    rw [hc]
+    linarith
+  have hVrep (f : Lp ℂ 2 ν) : (V f : X → ℂ) =ᵐ[ν]
+      fun x ↦ (orderThreePhysicalWeightProfile (logNorm x) : ℂ) * f x := by
+    change ⇑(c • M f) =ᵐ[ν] _
+    filter_upwards [Lp.coeFn_smul c (M f), hrep f] with x h₁ h₂
+    rw [h₁, Pi.smul_apply, smul_eq_mul, h₂]
+    change ((5 / 4 : ℝ) : ℂ) *
+        (((orderThreePhysicalWeightProfile (logNorm x) / (5 / 4 : ℝ) : ℝ) : ℂ) * f x)
+      = (orderThreePhysicalWeightProfile (logNorm x) : ℂ) * f x
+    rw [← mul_assoc, ← Complex.ofReal_mul]
+    have hm : (5 / 4 : ℝ) * (orderThreePhysicalWeightProfile (logNorm x) / (5 / 4)) =
+        orderThreePhysicalWeightProfile (logNorm x) := by ring
+    rw [hm]
+  refine ⟨V, hVnorm, ?_, hVrep⟩
+  symm
+  apply (ContinuousLinearMap.eq_adjoint_iff V V).2
+  intro f g
+  rw [L2.inner_def, L2.inner_def]
+  apply integral_congr_ae
+  filter_upwards [hVrep f, hVrep g] with x hf hg
+  rw [hf, hg, RCLike.inner_apply, RCLike.inner_apply]
+  simp [mul_comm, mul_assoc]
+
+end PhysicalMultiplier
+
+section WeightedTranslation
+
+variable {X : Type*} [MeasurableSpace X] [Group X] [MeasurableMul X]
+
+/-- Real multiplication inside the native translated Haar inner form. -/
+theorem weightedTranslation_weightedInner_eq_shifted_ratio
+    (μ : Measure X) [μ.IsMulLeftInvariant]
+    (weight : X → ℝ) (hweight : Measurable weight) (hpos : ∀ x, 0 < weight x)
+    (g : X)
+    (T : Lp ℂ 2 (μ.withDensity fun x ↦ ENNReal.ofReal (weight x)) →L[ℂ]
+         Lp ℂ 2 (μ.withDensity fun x ↦ ENNReal.ofReal (weight x)))
+    (hT : ∀ f, (T f : X → ℂ) =ᵐ[μ] fun x ↦ f (g⁻¹ * x))
+    (p : X → ℝ)
+    (f f' : Lp ℂ 2 (μ.withDensity fun x ↦ ENNReal.ofReal (weight x))) :
+    (∫ x, p x • ⟪T f x, T f' x⟫_ℂ ∂μ.withDensity (fun x ↦ ENNReal.ofReal (weight x))) =
+      ∫ x, (p (g * x) * (weight (g * x) / weight x)) • ⟪f x, f' x⟫_ℂ
+        ∂μ.withDensity (fun x ↦ ENNReal.ofReal (weight x)) := by
+  let d : X → ℝ≥0∞ := fun x ↦ ENNReal.ofReal (weight x)
+  let ν := μ.withDensity d
+  have hd : Measurable d := hweight.ennreal_ofReal
+  have ht : ∀ᵐ x ∂μ, d x < ∞ := ae_of_all _ fun _ ↦ ENNReal.ofReal_lt_top
+  have hνμ : ν ≪ μ := withDensity_absolutelyContinuous μ d
+  change (∫ x, p x • ⟪T f x, T f' x⟫_ℂ ∂ν) =
+    ∫ x, (p (g * x) * (weight (g * x) / weight x)) • ⟪f x, f' x⟫_ℂ ∂ν
+  calc
+    _ = ∫ x, p x • ⟪f (g⁻¹ * x), f' (g⁻¹ * x)⟫_ℂ ∂ν := by
+      apply integral_congr_ae
+      filter_upwards [hνμ.ae_eq (hT f), hνμ.ae_eq (hT f')] with x h₁ h₂
+      rw [h₁, h₂]
+    _ = ∫ x, (weight x * p x) • ⟪f (g⁻¹ * x), f' (g⁻¹ * x)⟫_ℂ ∂μ := by
+      rw [show ν = μ.withDensity d by rfl, integral_withDensity_eq_integral_toReal_smul hd ht]
+      simp only [d, ENNReal.toReal_ofReal (hpos _).le, smul_smul]
+    _ = ∫ x, (weight (g * x) * p (g * x)) • ⟪f x, f' x⟫_ℂ ∂μ := by
+      rw [← integral_mul_left_eq_self
+        (fun x ↦ (weight x * p x) • ⟪f (g⁻¹ * x), f' (g⁻¹ * x)⟫_ℂ) g]
+      simp only [inv_mul_cancel_left]
+    _ = _ := by
+      rw [show ν = μ.withDensity d by rfl, integral_withDensity_eq_integral_toReal_smul hd ht]
+      apply integral_congr_ae
+      filter_upwards [] with x
+      rw [show (d x).toReal = weight x from ENNReal.toReal_ofReal (hpos x).le, smul_smul]
+      congr 1
+      field_simp [(hpos x).ne']
+
+/-- On the exact weighted Haar measure, the quadratic form of an actual
+translation has the translated weight ratio in native coordinates. -/
+theorem weightedTranslation_inner_eq_ratio
+    (μ : Measure X) [μ.IsMulLeftInvariant]
+    (weight : X → ℝ) (hweight : Measurable weight) (hpos : ∀ x, 0 < weight x)
+    (g : X)
+    (T : Lp ℂ 2 (μ.withDensity fun x ↦ ENNReal.ofReal (weight x)) →L[ℂ]
+         Lp ℂ 2 (μ.withDensity fun x ↦ ENNReal.ofReal (weight x)))
+    (hT : ∀ f, (T f : X → ℂ) =ᵐ[μ] fun x ↦ f (g⁻¹ * x))
+    (f f' : Lp ℂ 2 (μ.withDensity fun x ↦ ENNReal.ofReal (weight x))) :
+    ⟪T f, T f'⟫_ℂ =
+      ∫ x, (weight (g * x) / weight x) • ⟪f x, f' x⟫_ℂ
+        ∂μ.withDensity (fun x ↦ ENNReal.ofReal (weight x)) := by
+  simpa only [one_mul, one_smul, L2.inner_def] using
+    weightedTranslation_weightedInner_eq_shifted_ratio μ weight hweight hpos g T hT
+      (fun _ ↦ (1 : ℝ)) f f'
+
+omit [Group X] [MeasurableMul X] in
+/-- A pointwise real weight-ratio energy formula passes to the native
+complex inner form by bounded scalar Fubini. -/
+theorem integral_weighted_inner_energy
+    (ν : Measure X) [SFinite ν] (h : ℝ)
+    (r : X → ℝ) (q : ℝ × X → ℝ) (hqm : Measurable q)
+    (f : X → ℂ) (hf : Integrable f ν)
+    (hrf : Integrable (fun x ↦ r x • f x) ν)
+    (hpoint : ∀ x, r x - 1 = ∫ u in 0..h, q (u,x))
+    (C : ℝ)
+    (hbound : ∀ᵐ p ∂(volume.restrict (Set.uIoc 0 h)).prod ν, |q p| ≤ C) :
+    (∫ x, r x • f x ∂ν) - (∫ x, f x ∂ν) =
+      ∫ u in 0..h, ∫ x, q (u,x) • f x ∂ν := by
+  let μ := volume.restrict (Set.uIoc 0 h)
+  let : IsFiniteMeasure μ := isFiniteMeasure_restrict.2
+    ((measure_mono Set.uIoc_subset_uIcc).trans_lt isCompact_uIcc.measure_lt_top).ne
+  let Q : ℝ × X → ℂ := fun p ↦ q p • f p.2
+  have hm : Integrable (fun p : ℝ × X ↦ C * ‖f p.2‖) (μ.prod ν) :=
+    (hf.norm.const_mul C).comp_snd μ
+  have hQ : Integrable Q (μ.prod ν) := by
+    refine hm.mono' (hqm.aestronglyMeasurable.smul hf.aestronglyMeasurable.comp_snd) ?_
+    filter_upwards [hbound] with p hp
+    change ‖q p • f p.2‖ ≤ C * ‖f p.2‖
+    rw [norm_smul, Real.norm_eq_abs]
+    exact mul_le_mul_of_nonneg_right hp (norm_nonneg _)
+  rw [← integral_sub hrf hf, intervalIntegral_integral_swap hQ]
+  apply integral_congr_ae
+  filter_upwards [] with x
+  rw [intervalIntegral.integral_smul_const, ← hpoint, sub_smul, one_smul]
+
+/-- The order-three physical energy formula on the original weighted Haar space,
+with the multiplier characterized by its almost-everywhere action. -/
+theorem orderThreeHaar_translation_energy
+    (μ : Measure X) [μ.IsMulLeftInvariant]
+    (L : X → ℝ) (hL : Measurable L) (g : ℝ → X)
+    (hLg : ∀ t x, L (g t * x) = t + L x)
+    {ν : Measure X} (hν : ν = μ.withDensity fun x ↦ ENNReal.ofReal (orderThreeWeight (L x)))
+    [SFinite ν]
+    (T : ℝ → Lp ℂ 2 ν →L[ℂ] Lp ℂ 2 ν)
+    (hT : ∀ t (f : Lp ℂ 2 ν), (T t f : X → ℂ) =ᵐ[μ] fun x ↦ f ((g t)⁻¹ * x))
+    (V : Lp ℂ 2 ν →L[ℂ] Lp ℂ 2 ν)
+    (hV : ∀ f, (V f : X → ℂ) =ᵐ[ν] fun x ↦ orderThreePhysicalWeightProfile (L x) • f x)
+    (f f' : Lp ℂ 2 ν) (h : ℝ) :
+    ⟪T h f, T h f'⟫_ℂ - ⟪f, f'⟫_ℂ =
+      ∫ t in 0..h, (2 : ℝ) • ⟪T t f, V (T t f')⟫_ℂ := by
+  subst ν
+  let ν := μ.withDensity fun x ↦ ENNReal.ofReal (orderThreeWeight (L x))
+  let W := orderThreeWeight
+  let p := orderThreePhysicalWeightProfile
+  let r (x : X) := W (L x+h) / W (L x)
+  let q (z : ℝ × X) := 2 * p (L z.2+z.1) * (W (L z.2+z.1) / W (L z.2))
+  let ip (x : X) := ⟪f x, f' x⟫_ℂ
+  let B := Real.exp |h| * (2 * (1 + |h| ^ 2)) ^ (3 / 2 : ℝ)
+  have hip : Integrable ip ν := L2.integrable_inner f f'
+  have hrm : Measurable r := (orderThreeWeight_continuous.measurable.comp (hL.add_const _)).div
+    (orderThreeWeight_continuous.measurable.comp hL)
+  have hrb (x : X) : |r x| ≤ B := by
+    rw [abs_of_pos (div_pos (orderThreeWeight_pos _) (orderThreeWeight_pos _))]
+    exact orderThreeWeight_ratio_le _ _ _ le_rfl
+  have hrf : Integrable (fun x ↦ r x • ip x) ν := by
+    refine (hip.norm.const_mul B).mono' (hrm.aestronglyMeasurable.smul hip.aestronglyMeasurable) ?_
+    apply ae_of_all
+    intro x
+    rw [norm_smul, Real.norm_eq_abs]
+    exact mul_le_mul_of_nonneg_right (hrb x) (norm_nonneg _)
+  have hqm : Measurable q := by
+    have hl : Measurable (fun z : ℝ × X ↦ L z.2 + z.1) := hL.comp measurable_snd |>.add measurable_fst
+    exact ((measurable_const.mul (orderThreePhysicalWeightProfile_measurable.comp hl)).mul
+      ((orderThreeWeight_continuous.measurable.comp hl).div
+        (orderThreeWeight_continuous.measurable.comp (hL.comp measurable_snd))))
+  have hqb : ∀ᵐ z ∂(volume.restrict (Set.uIoc 0 h)).prod ν, |q z| ≤ (5 / 2 : ℝ) * B := by
+    apply (Measure.ae_prod_iff_ae_ae (measurableSet_le (continuous_abs.measurable.comp hqm) measurable_const)).2
+    filter_upwards [ae_restrict_mem (μ := volume) (measurableSet_uIoc (a := 0) (b := h))] with t ht
+    apply ae_of_all
+    intro x
+    have hth : |t| ≤ |h| := by
+      rcases Set.mem_uIcc.mp (Set.uIoc_subset_uIcc ht) with hh | hh
+      · rw [abs_of_nonneg hh.1, abs_of_nonneg (hh.1.trans hh.2)]
+        exact hh.2
+      · rw [abs_of_nonpos hh.2, abs_of_nonpos (hh.1.trans hh.2)]
+        exact neg_le_neg hh.1
+    dsimp only [q, Function.comp_apply]
+    rw [abs_mul, abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2),
+      abs_of_pos (div_pos (orderThreeWeight_pos _) (orderThreeWeight_pos _))]
+    exact mul_le_mul (by linarith [orderThreePhysicalWeightProfile_abs_le (L x + t)])
+      (orderThreeWeight_ratio_le _ _ _ hth)
+      (div_pos (orderThreeWeight_pos _) (orderThreeWeight_pos _)).le (by norm_num)
+  have hR (t : ℝ) : ⟪T t f, T t f'⟫_ℂ = ∫ x, (W (L x+t) / W (L x)) • ip x ∂ν := by
+    refine (weightedTranslation_inner_eq_ratio μ (W ∘ L)
+      (orderThreeWeight_continuous.measurable.comp hL) (fun _ ↦ orderThreeWeight_pos _)
+      (g t) (T t) (hT t) f f').trans (integral_congr_ae (ae_of_all _ fun x ↦ ?_))
+    simp only [Function.comp_apply, hLg, add_comm, ip]
+  rw [hR, L2.inner_def f f']
+  refine (integral_weighted_inner_energy ν h r q hqm ip hip hrf
+    (fun x ↦ orderThreeWeight_ratio (L x) h) ((5/2 : ℝ) * B) hqb).trans ?_
+  apply intervalIntegral.integral_congr
+  intro t _
+  symm
+  change (2 : ℝ) • ⟪T t f, V (T t f')⟫_ℂ = ∫ x, q (t,x) • ip x ∂ν
+  rw [L2.inner_def, ← integral_smul]
+  calc
+    _ = ∫ x, (2 * p (L x)) • ⟪T t f x, T t f' x⟫_ℂ ∂ν := by
+      apply integral_congr_ae
+      filter_upwards [hV (T t f')] with x hx
+      rw [hx, inner_smul_right_eq_smul, smul_smul]
+    _ = _ := by
+      refine (weightedTranslation_weightedInner_eq_shifted_ratio μ (W ∘ L)
+        (orderThreeWeight_continuous.measurable.comp hL) (fun _ ↦ orderThreeWeight_pos _)
+        (g t) (T t) (hT t) (fun x ↦ 2 * p (L x)) f f').trans
+          (integral_congr_ae (ae_of_all _ fun x ↦ ?_))
+      simp only [Function.comp_apply, hLg, add_comm t, q, ip]
+
+end WeightedTranslation
+
+private theorem orderThreeDensity_eq (u : ℝ) :
+    intervalSobolevDensity (-(1 / 2)) (1 / 2) 3 u = orderThreeWeight u := by
+  unfold intervalSobolevDensity orderThreeWeight
+  norm_num
+  rcases le_total 0 u with hu | hu
+  · rw [abs_of_nonneg hu, max_eq_right (Real.exp_le_exp.mpr (by linarith))]
+    simp
+  · rw [abs_of_nonpos hu, max_eq_left (Real.exp_le_exp.mpr (by linarith))]
+    simp
+
+private theorem orderThreeLog_continuous : Continuous (logIdeleClassNorm F) := by
+  exact ((NNReal.continuous_coe.comp (Units.continuous_val.comp
+    (isProperMap_ideleClassNorm F).continuous))).log fun g ↦
+      ne_of_gt (NNReal.coe_pos.mpr (Units.zero_lt _))
+
+private theorem orderThreeLog_mul (g x : C[F]) :
+    logIdeleClassNorm F (g * x) = logIdeleClassNorm F g + logIdeleClassNorm F x := by
+  dsimp only [logIdeleClassNorm]
+  rw [map_mul, Units.val_mul, NNReal.coe_mul,
+    Real.log_mul (NNReal.coe_ne_zero.2 (ideleClassNorm F g).ne_zero)
+      (NNReal.coe_ne_zero.2 (ideleClassNorm F x).ne_zero)]
+
+/-- The native wide order-three inner product of two radial translates
+has the physical weight ratio in the logarithmic norm coordinate. -/
+theorem hardySobolevTranslation_orderThree_inner_eq_ratio
+    (hb : 0 ≤ (1 / 2 : ℝ)) (hs : 0 ≤ (3 : ℝ))
+    (g : C[F]) (f f' : W[F; (1 / 2 : ℝ), 3]) :
+    let T := T[F; hb, hs, g]
+    ⟪T f, T f'⟫_ℂ =
+      ∫ x, (orderThreeWeight (logIdeleClassNorm F g + logIdeleClassNorm F x) /
+        orderThreeWeight (logIdeleClassNorm F x)) • ⟪f x, f' x⟫_ℂ ∂ν[F; (1 / 2 : ℝ), 3] := by
+  intro T
+  have hPositive (x : C[F]) :
+      0 < intervalSobolevDensity (-(1 / 2)) (1 / 2) 3 (logIdeleClassNorm F x) := by
+    rw [orderThreeDensity_eq]
+    exact orderThreeWeight_pos _
+  have hRatio := weightedTranslation_inner_eq_ratio μ[F]
+    (fun x ↦ intervalSobolevDensity (-(1 / 2)) (1 / 2) 3 (logIdeleClassNorm F x))
+    (continuous_widthDensity (F := F) (1 / 2) 3).measurable hPositive g T
+    (hardySobolevTranslation_apply μ[F] m[F] _ _ _ (neg_le_self hb) hs g) f f'
+  refine hRatio.trans (integral_congr_ae (ae_of_all _ fun x ↦ ?_))
+  simp only [orderThreeDensity_eq, orderThreeLog_mul]
+
+set_option maxHeartbeats 1200000 in
+/-- The order-three radial translation energy on the native weighted Hilbert space. -/
+theorem hardySobolevTranslation_orderThree_energy
+    (hb : 0 ≤ (1 / 2 : ℝ)) (hs : 0 ≤ (3 : ℝ))
+    (τ : ℝ≥0ˣ →ₜ* C[F]) (hτ : RightInverse τ (ideleClassNorm F))
+    (V : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; (1 / 2 : ℝ), 3])
+    (hV : ∀ f, (V f : C[F] → ℂ) =ᵐ[ν[F; (1 / 2 : ℝ), 3]]
+      fun x ↦ (orderThreePhysicalWeightProfile (logIdeleClassNorm F x) : ℂ) * f x)
+    (f f' : W[F; (1 / 2 : ℝ), 3]) (h : ℝ) :
+    let T (t : ℝ) := T[F; hb, hs, τ (positiveRealLogEquiv.symm (Multiplicative.ofAdd t))]
+    ⟪T h f, T h f'⟫_ℂ - ⟪f, f'⟫_ℂ =
+      ∫ t in 0..h, (2 : ℝ) • ⟪T t f, V (T t f')⟫_ℂ := by
+  intro T
+  let ν := ν[F; (1 / 2 : ℝ), 3]
+  let : IsLocallyFiniteMeasure ν := sobolevKernelWeight_locallyFinite (F := F) (1 / 2) 3
+  have hν : ν = μ[F].withDensity fun x ↦ ENNReal.ofReal (orderThreeWeight (logIdeleClassNorm F x)) := by
+    unfold ν intervalSobolevMeasure
+    simp only [Bool.false_eq_true, if_false, orderThreeDensity_eq]
+  refine orderThreeHaar_translation_energy μ[F] (logIdeleClassNorm F) orderThreeLog_continuous.measurable
+    (widthRadialClass τ) (fun t x ↦ ?_) hν T (fun t f ↦ ?_) V (fun f ↦ ?_) f f' h
+  · rw [orderThreeLog_mul]
+    exact congrArg (· + logIdeleClassNorm F x) (log_module_widthRadialClass τ hτ t)
+  · exact hardySobolevTranslation_apply μ[F] m[F] _ _ _ (neg_le_self hb) hs (widthRadialClass τ t) f
+  · exact (hV f).trans (ae_of_all _ fun x ↦
+      (RCLike.real_smul_eq_coe_mul (K := ℂ) _ _).symm)
+
+/-- An invariant block can receive a translated vector from its orthogonal
+complement only through the ambient norm defect. -/
+theorem orthogonalProjectionOnto_translation_offBlock
+    {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    (Θ : Submodule ℂ E) [Θ.HasOrthogonalProjection]
+    (T S : E →L[ℂ] E) (hTS : T.comp S = 1)
+    (hS : ∀ y ∈ Θ, S y ∈ Θ) {x : E} (hx : x ∈ Θᗮ) :
+    Θ.orthogonalProjectionOnto (T x) =
+      Θ.orthogonalProjectionOnto (S.adjoint (T.adjoint (T x) - x)) := by
+  apply ext_inner_left ℂ
+  intro y
+  simp only [Θ.inner_orthogonalProjectionOnto_eq_of_mem_left,
+    ContinuousLinearMap.adjoint_inner_right, inner_sub_right]
+  rw [(Θ.mem_orthogonal x).mp hx _ (hS y y.property), sub_zero]
+  have hy : T (S (y : E)) = (y : E) :=
+    DFunLike.congr_fun hTS (y : E)
+  rw [hy]
+
+/-- The off-block component is controlled by the ambient energy defect. -/
+theorem norm_orthogonalProjectionOnto_translation_offBlock_le
+    {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E] [CompleteSpace E]
+    (Θ : Submodule ℂ E) [Θ.HasOrthogonalProjection]
+    (T S : E →L[ℂ] E) (hTS : T.comp S = 1)
+    (hS : ∀ y ∈ Θ, S y ∈ Θ) {x : E} (hx : x ∈ Θᗮ) :
+    ‖Θ.orthogonalProjectionOnto (T x)‖ ≤ ‖S‖ * ‖T.adjoint (T x) - x‖ := by
+  rw [orthogonalProjectionOnto_translation_offBlock Θ T S hTS hS hx]
+  exact (Θ.norm_orthogonalProjectionOnto_apply_le _).trans
+    (by simpa only [ContinuousLinearMap.adjoint.norm_map] using
+      S.adjoint.le_opNorm (T.adjoint (T x) - x))
+
+/-- The complement's translated pairing subtracts one product of theta components. -/
+theorem inner_orthogonalProjectionOnto_orthogonal
+    {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℂ E]
+    (Θ : Submodule ℂ E) [Θ.HasOrthogonalProjection] (x y : E) :
+    ⟪Θᗮ.orthogonalProjectionOnto x, Θᗮ.orthogonalProjectionOnto y⟫_ℂ =
+      ⟪x, y⟫_ℂ - ⟪Θ.orthogonalProjectionOnto x, Θ.orthogonalProjectionOnto y⟫_ℂ := by
+  have hy : Θᗮ.starProjection y = y - Θ.starProjection y := by
+    calc
+      Θᗮ.starProjection y =
+          Θ.starProjection y + Θᗮ.starProjection y - Θ.starProjection y := by abel
+      _ = y - Θ.starProjection y := by rw [Θ.starProjection_add_starProjection_orthogonal]
+  rw [Θᗮ.inner_orthogonalProjectionOnto_eq_of_mem_right,
+    Θ.inner_orthogonalProjectionOnto_eq_of_mem_right]
+  change ⟪x, Θᗮ.starProjection y⟫_ℂ = ⟪x, y⟫_ℂ - ⟪x, Θ.starProjection y⟫_ℂ
+  rw [hy, inner_sub_right]
+
+end NativeOrderThreeWeight
 
 section FixedTypeLaplace
 
@@ -32682,6 +33190,199 @@ theorem norm_hilbertTrace_real_resolvent_sub_le_of_reflectionBalance
     exact nuclear_hilbertSchmidt_comp ⟨G, hGHS⟩ ⟨V * G, hVGHS⟩
   exact ⟨hProduct,
     norm_hilbertTrace_resolvent_sub_free_le_of_reflectionOdd G V R hV J hJ hG hOdd hProduct hDiff⟩
+
+open Filter in
+open scoped Topology in
+/-- Paper: (12.5.1.4), p. 520. The high-real, pointwise limit of a scaled
+resolvent difference determines the bounded balance at the base point.
+The normalized transport on the right varies in the span of two fixed
+vectors, so pointwise convergence suffices. -/
+theorem resolvent_sub_eq_of_tendsto_scaled_sub
+    {H : Type*} [NormedAddCommGroup H] [NormedSpace ℂ H]
+    (A B : ℝ → H →L[ℂ] H) (C : H →L[ℂ] H) (c : ℝ)
+    (hA : ∀ᶠ w : ℝ in atTop, ((w : ℂ) - c) • (A c * A w) = A c - A w)
+    (hB : ∀ᶠ w : ℝ in atTop, ((w : ℂ) - c) • (B w * B c) = B c - B w)
+    (hLim : ∀ x, Tendsto (fun w : ℝ ↦ ((w : ℂ) ^ 2 • (A w - B w)) x) atTop (𝓝 (C x))) :
+    A c - B c = A c * C * B c := by
+  let D (w : ℝ) := (w : ℂ) ^ 2 • (A w - B w)
+  let q (w : ℝ) : ℂ := (w : ℂ)⁻¹
+  have hq : Tendsto q atTop (𝓝 0) := by
+    simpa only [q, Function.comp_def, Complex.ofReal_inv, Complex.ofReal_zero] using
+      (Complex.continuous_ofReal.tendsto (0 : ℝ)).comp tendsto_inv_atTop_zero
+  apply ContinuousLinearMap.ext
+  intro x
+  let v (w : ℝ) := D w (B c x) + q w • D w (x - (c : ℂ) • B c x)
+  let f (w : ℝ) := A c (v w) + q w • (v w - (c : ℂ) • A c (v w))
+  have hv : Tendsto v atTop (𝓝 (C (B c x))) := by
+    simpa only [v, zero_smul, add_zero] using
+      (hLim (B c x)).add (hq.smul (hLim (x - (c : ℂ) • B c x)))
+  have hAv := ((A c).continuous.tendsto _).comp hv
+  have hf : Tendsto f atTop (𝓝 (A c (C (B c x)))) := by
+    simpa only [f, Function.comp_apply, zero_smul, add_zero] using hAv.add
+      (hq.smul (hv.sub (tendsto_const_nhds.smul hAv)))
+  have hEq : ∀ᶠ w in atTop, f w = (A c - B c) x := by
+    filter_upwards [hA, hB, eventually_gt_atTop (0 : ℝ)] with w hwA hwB hw
+    let d : ℂ := (w : ℂ) - c
+    let L : H →L[ℂ] H := 1 + d • A c
+    let R : H →L[ℂ] H := 1 + d • B c
+    have hLA : L * A w = A c := by
+      change (1 + d • A c) * A w = A c
+      rw [add_mul, one_mul, smul_mul_assoc, hwA]
+      abel
+    have hBR : B w * R = B c := by
+      change B w * (1 + d • B c) = B c
+      rw [mul_add, mul_one, mul_smul_comm, hwB]
+      abel
+    have hTransport : L * (A w - B w) * R = A c - B c := by
+      rw [mul_sub, sub_mul, hLA, mul_assoc L (B w) R, hBR]
+      change A c * (1 + d • B c) - (1 + d • A c) * B c = _
+      rw [mul_add, add_mul, mul_one, one_mul, mul_smul_comm, smul_mul_assoc]
+      abel
+    have hw₀ : (w : ℂ) ≠ 0 := by exact_mod_cast hw.ne'
+    have hnorm (M : H →L[ℂ] H) :
+        M + q w • (1 - (c : ℂ) • M) = q w • (1 + d • M) := by
+      have hs : q w * d = 1 - q w * (c : ℂ) := by
+        dsimp only [q, d]
+        rw [mul_sub, inv_mul_cancel₀ hw₀]
+      rw [smul_sub, smul_smul, smul_add, smul_smul, hs, sub_smul, one_smul]
+      abel
+    have hvEq : v w = (D w * (q w • R)) x := by
+      change D w (B c x) + q w • D w (x - (c : ℂ) • B c x) = _
+      rw [← map_smul, ← map_add]
+      exact congrArg (D w) (congrArg (fun M : H →L[ℂ] H ↦ M x) (hnorm (B c)))
+    have hfEq : f w = ((q w • L) * D w * (q w • R)) x := by
+      change (A c + q w • (1 - (c : ℂ) • A c)) (v w) = _
+      rw [hnorm (A c), hvEq, mul_assoc]
+      rfl
+    rw [hfEq]
+    have hScale : (q w * (w : ℂ) ^ 2) * q w = 1 := by
+      dsimp only [q]
+      field_simp
+    have heq : (q w • L) * D w * (q w • R) = L * (A w - B w) * R := by
+      calc
+        _ = (q w * ((w : ℂ) ^ 2 * q w)) • (L * (A w - B w) * R) := by
+          simp only [D, smul_mul_assoc, mul_smul_comm, smul_smul]
+        _ = _ := by rw [← mul_assoc, hScale, one_smul]
+    rw [heq, hTransport]
+  exact tendsto_nhds_unique (tendsto_nhds_of_eventually_eq hEq) hf
+
+open Filter MeasureTheory Set in
+open scoped Topology in
+/-- The first variation at zero of a positive-real Laplace orbit is
+the limit of its Laplace integral multiplied by the square of the
+real parameter. The function tested here is the slope of the orbit. -/
+theorem tendsto_realLaplace_linear_weight_atTop
+    {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [CompleteSpace E]
+    (f : ℝ → E) (hf : StronglyMeasurable f) (z : E)
+    (hz : Tendsto f (𝓝[>] (0 : ℝ)) (𝓝 z))
+    {a C : ℝ} (hC : 0 ≤ C)
+    (hBound : ∀ t > 0, ‖f t‖ ≤ C * Real.exp (a * t)) :
+    Tendsto (fun w : ℝ ↦ w ^ 2 • ∫ t in Ioi (0 : ℝ),
+      (t * Real.exp (-(w * t))) • f t) atTop (𝓝 z) := by
+  let g (w y : ℝ) := (y * Real.exp (-y)) • f (w⁻¹ * y)
+  have hDom : IntegrableOn (fun y : ℝ ↦ C * (y * Real.exp (-y / 2))) (Ioi 0) := by
+    have h := integrableOn_rpow_mul_exp_neg_mul_rpow
+      (p := 1) (s := 1) (b := 1 / 2) (by norm_num) (by norm_num) (by norm_num)
+    apply (h.const_mul C).congr
+    exact ae_of_all _ fun y ↦ by
+      change C * (y ^ (1 : ℝ) * Real.exp (-(1 / 2) * y ^ (1 : ℝ))) =
+        C * (y * Real.exp (-y / 2))
+      rw [Real.rpow_one, show (-(1 / 2) : ℝ) * y = -y / 2 by ring]
+  have hg : Tendsto (fun w ↦ ∫ y in Ioi (0 : ℝ), g w y) atTop
+      (𝓝 (∫ y in Ioi (0 : ℝ), (y * Real.exp (-y)) • z)) := by
+    apply tendsto_integral_filter_of_dominated_convergence
+      (fun y ↦ C * (y * Real.exp (-y / 2)))
+    · refine Eventually.of_forall fun w ↦ ?_
+      have hm : StronglyMeasurable (fun y : ℝ ↦ y * Real.exp (-y)) := by
+        exact (continuous_id.mul (Real.continuous_exp.comp continuous_neg)).stronglyMeasurable
+      exact (hm.smul (hf.comp_measurable (measurable_const.mul measurable_id))).aestronglyMeasurable
+    · filter_upwards [eventually_gt_atTop (max 1 (2 * a))] with w hw
+      filter_upwards [self_mem_ae_restrict measurableSet_Ioi] with y hy
+      have hw₀ : 0 < w := lt_trans (zero_lt_one.trans_le (le_max_left _ _)) hw
+      have hy₀ : 0 < y := hy
+      have harg : 0 < w⁻¹ * y := mul_pos (inv_pos.mpr hw₀) hy₀
+      have hRate : a * (w⁻¹ * y) ≤ y / 2 := by
+        have hwa : 2 * a ≤ w := (le_max_right _ _).trans hw.le
+        calc
+          a * (w⁻¹ * y) = (a / w) * y := by rw [div_eq_mul_inv, mul_assoc]
+          _ ≤ (1 / 2) * y := mul_le_mul_of_nonneg_right
+            ((div_le_iff₀ hw₀).mpr (by linarith)) hy₀.le
+          _ = y / 2 := by ring
+      change ‖(y * Real.exp (-y)) • f (w⁻¹ * y)‖ ≤ _
+      rw [norm_smul, Real.norm_of_nonneg (by positivity)]
+      calc
+        _ ≤ (y * Real.exp (-y)) * (C * Real.exp (a * (w⁻¹ * y))) :=
+          mul_le_mul_of_nonneg_left (hBound _ harg) (by positivity)
+        _ = C * y * Real.exp (-y + a * (w⁻¹ * y)) := by rw [Real.exp_add]; ring
+        _ ≤ C * y * Real.exp (-y / 2) := mul_le_mul_of_nonneg_left
+          (Real.exp_le_exp.mpr (by linarith)) (mul_nonneg hC hy₀.le)
+        _ = _ := mul_assoc _ _ _
+    · exact hDom
+    · filter_upwards [self_mem_ae_restrict measurableSet_Ioi] with y hy
+      have hy₀ : 0 < y := hy
+      have harg : Tendsto (fun w : ℝ ↦ w⁻¹ * y) atTop (𝓝[>] 0) := by
+        refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
+        · simpa only [zero_mul] using tendsto_inv_atTop_zero.mul_const y
+        · filter_upwards [eventually_gt_atTop (0 : ℝ)] with w hw
+          exact mul_pos (inv_pos.mpr hw) hy₀
+      exact (hz.comp harg).const_smul (y * Real.exp (-y))
+  have hMass : (∫ y in Ioi (0 : ℝ), y * Real.exp (-y)) = 1 := by
+    have h := Real.integral_rpow_mul_exp_neg_mul_Ioi (a := 2) (r := 1)
+      (by norm_num) (by norm_num)
+    have hΓ := Real.Gamma_nat_eq_factorial 1
+    norm_num [Real.rpow_one, hΓ] at h ⊢
+    exact h
+  rw [integral_smul_const, hMass, one_smul] at hg
+  refine hg.congr' ?_
+  filter_upwards [eventually_gt_atTop (0 : ℝ)] with w hw
+  have hscale := integral_comp_mul_left_Ioi' (g w) 0 hw
+  rw [mul_zero] at hscale
+  rw [← hscale, pow_two, ← smul_smul]
+  congr 1
+  rw [← integral_smul]
+  apply setIntegral_congr_fun measurableSet_Ioi
+  intro t _
+  dsimp only [g]
+  rw [← mul_assoc, inv_mul_cancel₀ hw.ne', one_mul, smul_smul]
+  congr 1
+  ring
+
+open Filter MeasureTheory Set in
+open scoped Topology in
+/-- The order-one strong adjoint defect of a native orbit implies the bounded
+real resolvent balance once the two real Laplace evaluations are identified. -/
+theorem resolvent_sub_eq_of_laplace_adjoint_defect
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (U A B : ℝ → H →L[ℂ] H) (C : H →L[ℂ] H) (c a : ℝ)
+    (hA : ∀ᶠ w : ℝ in atTop, ((w : ℂ) - c) • (A c * A w) = A c - A w)
+    (hB : ∀ᶠ w : ℝ in atTop, ((w : ℂ) - c) • (B w * B c) = B c - B w)
+    (hEval : ∀ᶠ w : ℝ in atTop, ∀ y, (A w - B w) y = ∫ t in Ioi (0 : ℝ),
+      Real.exp (-(w * t)) • ((U t).adjoint - U (-t)) y)
+    (hMeas : ∀ y, StronglyMeasurable (fun t : ℝ ↦ ((U t).adjoint - U (-t)) y))
+    (hBound : ∀ y, ∃ M : ℝ, 0 ≤ M ∧ ∀ t > 0,
+      ‖t⁻¹ • ((U t).adjoint - U (-t)) y‖ ≤ M * Real.exp (a*t))
+    (hSlope : ∀ y, Tendsto (fun t : ℝ ↦ t⁻¹ • ((U t).adjoint - U (-t)) y)
+      (𝓝[>] 0) (𝓝 (C y))) : A c - B c = A c * C * B c := by
+  apply resolvent_sub_eq_of_tendsto_scaled_sub A B C c hA hB
+  intro y
+  obtain ⟨M, hM, hMy⟩ := hBound y
+  let f (t : ℝ) := t⁻¹ • ((U t).adjoint - U (-t)) y
+  have hf : StronglyMeasurable f := measurable_id.inv.stronglyMeasurable.smul (hMeas y)
+  refine (tendsto_realLaplace_linear_weight_atTop f hf (C y) (hSlope y) hM hMy).congr' ?_
+  filter_upwards [hEval] with w hw
+  change (w ^ 2 : ℝ) • (∫ t in Ioi (0 : ℝ), (t * Real.exp (-(w*t))) • f t) =
+    ((w : ℂ) ^ 2) • (A w - B w) y
+  rw [← Complex.ofReal_pow]
+  calc
+    _ = (w ^ 2 : ℝ) • (A w - B w) y := by
+      rw [hw]
+      congr 1
+      apply setIntegral_congr_fun measurableSet_Ioi
+      intro t ht
+      have hpos : 0 < t := ht
+      change (t * Real.exp (-(w*t))) • (t⁻¹ • ((U t).adjoint - U (-t)) y) = _
+      rw [smul_smul, mul_right_comm, mul_inv_cancel₀ hpos.ne', one_mul]
+    _ = _ := RCLike.real_smul_eq_coe_smul (K := ℂ) _ _
 
 /-- Paper: §12.3, p. 514, and (12.5.1.4), p. 520.
 Reconstruction: Taking the Hermitian part of the target operator changes
