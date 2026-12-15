@@ -120,6 +120,7 @@ import RiemannMasullo.AppD_SchwartzBruhat.Sec1d
 import RiemannMasullo.Ch03_IdelicZeta.Sec3
 public import RiemannMasullo.Ch09_HardySobolev.Sec3
 import RiemannMasullo.Ch10_TraceSpectral.Sec1
+import RiemannMasullo.Ch10_TraceSpectral.Sec2_Basepoint
 import RiemannMasullo.Ch10_TraceSpectral.Sec4a
 import RiemannMasullo.Ch11_ShellStructure.Sec3_Indentation
 import RiemannMasullo.Ch12_TraceGeometric.Sec1b
@@ -10753,6 +10754,116 @@ theorem hilbertTrace_mul_starProjection_eq_star_trace_adjoint_restrict
       rw [ContinuousLinearMap.adjoint_inner_right]
       exact (inner_conj_symm (𝕜 := ℂ) (e i) (T (e i))).symm
 
+section HermitianFlagTrace
+
+open Filter TopologicalSpace InnerProductSpace
+open scoped InnerProductSpace Topology
+
+/-- The trace cut by a finite-dimensional orthogonal projection is the
+sum of diagonal matrix coefficients in that subspace. -/
+theorem hilbertTrace_mul_starProjection_eq_sum_inner
+    {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (T : H →L[ℂ] H) (E : Submodule ℂ H) [FiniteDimensional ℂ E]
+    [E.HasOrthogonalProjection]
+    (hT : IsNuclearOperator (T * E.starProjection)) :
+    hilbertTrace ⟨T * E.starProjection, hT⟩ =
+      ∑ i, ⟪(stdOrthonormalBasis ℂ E i : H),
+        T (stdOrthonormalBasis ℂ E i : H)⟫_ℂ := by
+  classical
+  let b := stdOrthonormalBasis ℂ E
+  let e (i : Fin (Module.finrank ℂ E)) : H := b i
+  let Q : nuclearEndomorphisms H := ⟨T * E.starProjection, hT⟩
+  let U (i : Fin (Module.finrank ℂ E)) : nuclearEndomorphisms H :=
+    ⟨(innerSL ℂ (e i)).smulRight (T (e i)),
+      smulRight_mem_nuclearEndomorphisms (innerSL ℂ (e i)) (T (e i))⟩
+  have hQ : Q = ∑ i, U i := by
+    apply Subtype.ext
+    change T * E.starProjection = ((∑ i, U i : nuclearEndomorphisms H) : H →L[ℂ] H)
+    rw [Submodule.coe_sum, b.starProjection_eq_sum_rankOne, Finset.mul_sum]
+    refine Finset.sum_congr rfl fun i _ ↦ ?_
+    apply ContinuousLinearMap.ext
+    intro x
+    change T (⟪e i, x⟫_ℂ • e i) = ⟪e i, x⟫_ℂ • T (e i)
+    exact map_smul T _ _
+  obtain ⟨tr, htr⟩ := hilbertTrace_linear (H := H)
+  change hilbertTrace Q = _
+  calc
+    hilbertTrace Q = tr (∑ i, U i) := by rw [htr, hQ]
+    _ = ∑ i, ⟪e i, T (e i)⟫_ℂ := by
+      rw [map_sum]
+      refine Finset.sum_congr rfl fun i _ ↦ ?_
+      rw [htr]
+      simpa only [U, innerSL_apply_apply] using hilbertTrace_smulRight (innerSL ℂ (e i)) (T (e i))
+
+/-- The real parts of an absolutely summable triangular diagonal give the
+trace of the Hermitian part, even if the original operator is not nuclear. -/
+theorem hasSum_real_diagonal_hilbertTrace_hermitianPart_of_triangular_dual
+    {H ι : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+    (R : H →L[ℂ] H) (hN : IsNuclearOperator ((1 / 2 : ℂ) • (R + R.adjoint)))
+    (f : ι → H →L[ℂ] ℂ) (hf : LinearIndependent ℂ f)
+    (hd : Dense (Submodule.span ℂ (Set.range f) : Set (H →L[ℂ] ℂ)))
+    (rank : ι → ℕ) (μ : ι → ℂ) (S : ℕ → Finset ι) (hS : Monotone S)
+    (hcover : ∀ i, ∃ n, i ∈ S n)
+    (htri : ∀ n (j : S n), (f j.val).comp R - μ j.val • f j.val ∈
+      Submodule.span ℂ (Set.range fun i : {i : S n // rank i.val < rank j.val} ↦ f i.val.val))
+    (habs : Summable (fun i ↦ (μ i).re)) :
+    HasSum (fun i ↦ (μ i).re) (hilbertTrace ⟨_, hN⟩).re := by
+  classical
+  let T : nuclearEndomorphisms H := ⟨_, hN⟩
+  obtain ⟨E, hmono, hfinite, hdense, hinv, htrace⟩ :=
+    exists_dense_adjoint_flags_det_trace_of_lower_rank_dual R f hf hd rank μ S hS hcover htri
+  let (n : ℕ) : FiniteDimensional ℂ (E n) := hfinite n
+  have hsep (n : ℕ) : IsSeparable (E n : Set H) := by
+    let e : (E n) ≃L[ℂ] (Fin (Module.finrank ℂ (E n)) → ℂ) :=
+      ContinuousLinearEquiv.ofFinrankEq (Module.finrank_fin_fun ℂ).symm
+    let : SeparableSpace (E n) := e.symm.surjective.denseRange.separableSpace e.symm.continuous
+    exact IsSeparable.of_subtype _
+  let : SeparableSpace H := hdense.isSeparable_iff.mp (isSeparable_iUnion.mpr hsep)
+  let V (n : ℕ) : ClosedSubmodule ℂ H :=
+    { toSubmodule := E n, isClosed' := Submodule.isClosed_of_finiteDimensional _ }
+  have hV : Monotone V := fun _ _ h ↦ hmono h
+  have hDenseV : Dense (⋃ n, (V n : Set H)) := hdense
+  have ht := (Complex.continuous_re.tendsto _).comp
+    (tendsto_hilbertTrace_mul_filtration_orthogonalProjections V hV hDenseV T)
+  have heq (n : ℕ) :
+      (hilbertTrace ⟨T.val * (V n : Submodule ℂ H).starProjection,
+        mul_mem_nuclearEndomorphisms_right _ T⟩).re = ∑ j ∈ S n, (μ j).re := by
+    change (hilbertTrace ⟨T.val * (E n).starProjection,
+      mul_mem_nuclearEndomorphisms_right _ T⟩).re = _
+    let b := stdOrthonormalBasis ℂ (E n)
+    let e (i : Fin (Module.finrank ℂ (E n))) : H := b i
+    have hRsum : ∑ i, ⟪e i, R.adjoint (e i)⟫_ℂ = ∑ j ∈ S n, star (μ j) := by
+      change ∑ i, ⟪b i, (R.adjoint.restrict (hinv n)) (b i)⟫_ℂ = _
+      have hDiag := LinearMap.trace_eq_sum_inner (R.adjoint.restrict (hinv n)).toLinearMap b
+      exact hDiag.symm.trans (htrace n).2
+    have hpoint (i : Fin (Module.finrank ℂ (E n))) :
+        (⟪e i, T.val (e i)⟫_ℂ).re = (⟪e i, R.adjoint (e i)⟫_ℂ).re := by
+      have hstar : (⟪e i, R.adjoint (e i)⟫_ℂ).re = (⟪e i, R (e i)⟫_ℂ).re := by
+        rw [ContinuousLinearMap.adjoint_inner_right]
+        simpa only [Complex.star_def, Complex.conj_re] using
+          congrArg Complex.re (inner_conj_symm (𝕜 := ℂ) (R (e i)) (e i)).symm
+      change (⟪e i, ((1 / 2 : ℂ) • (R + R.adjoint)) (e i)⟫_ℂ).re = _
+      rw [smul_apply, add_apply, inner_smul_right,
+        inner_add_right, Complex.mul_re, Complex.add_re, hstar]
+      norm_num
+      ring
+    have hproj := congrArg Complex.re
+      (hilbertTrace_mul_starProjection_eq_sum_inner T.val (E n)
+        (mul_mem_nuclearEndomorphisms_right (E n).starProjection T))
+    refine hproj.trans ?_
+    change (Complex.reCLM (∑ i, ⟪e i, T.val (e i)⟫_ℂ)) = _
+    rw [map_sum]
+    simp_rw [Complex.reCLM_apply, hpoint]
+    have hsum := congrArg Complex.reCLM hRsum
+    simpa only [map_sum, Complex.reCLM_apply, Complex.star_def, Complex.conj_re] using hsum
+  have hv : Tendsto (fun n ↦ ∑ j ∈ S n, (μ j).re) atTop (𝓝 (hilbertTrace T).re) := by
+    simpa only [Function.comp_def, heq] using ht
+  have hs := habs.hasSum
+  have hu := hs.comp (hS.tendsto_atTop_finset hcover)
+  rwa [tendsto_nhds_unique hu hv] at hs
+
+end HermitianFlagTrace
+
 open Filter TopologicalSpace in
 open scoped Topology in
 /-- A nuclear operator with dense finite triangular dual flags has Hilbert
@@ -19480,6 +19591,94 @@ theorem traceFormula_exteriorZeros_of_fixed_type_isEmpty
       exact z.property
     exact @IsEmpty.false _ (hNarrow hα (lt_of_not_ge hwide) ω) ⟨z.val.2, hz⟩⟩
   exact hasSum_empty
+
+set_option maxHeartbeats 1500000 in
+/-- A zero of a normalized Hecke type lying strictly beyond the narrower strip
+gives a nonzero vector in the actual fixed-type narrowing kernel. -/
+theorem abs_realOffset_le_of_spectralWidthFixedTypeKernel_subsingleton
+    (τ : ℝ≥0ˣ →ₜ* C[F]) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : PontryaginDual (ideleClassNorm F).ker → PontryaginDual C[F])
+    (hχ : IsSpectralBasepointChoice χ) (ω : PontryaginDual (ideleClassNorm F).ker)
+    (hτχ : ∀ t, χ ω (τ t) = 1) {β : ℝ} (hβ : 0 ≤ β) (hβw : β < 1 / 2)
+    (hb : 0 ≤ (1 / 2 : ℝ)) (hs : 0 ≤ (3 : ℝ))
+    (I : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; β, 3])
+    (J : Q[F; (1 / 2 : ℝ), hb, hs] →L[ℂ] Q[F; (1 / 2 : ℝ), hβ, hs])
+    (hI : ∀ x, (I x : C[F] → ℂ) =ᵐ[ν[F; β, 3]] (x : C[F] → ℂ))
+    (hJ : ∀ x, J (Θ[F; (1 / 2 : ℝ), hb, hs].mkQ x) =
+      Θ[F; (1 / 2 : ℝ), hβ, hs].mkQ (I x))
+    (hK : Subsingleton (spectralWidthFixedTypeKernel (1 / 2) hβ hb hs J ω))
+    {z : ℂ} (hz : 0 < fixedCharacterDivisor(χ ω, z)) : |z.re - 1 / 2| ≤ β := by
+  by_contra! hOutside
+  let Z := {w : {ψ : PontryaginDual C[F] // ∀ t : ℝ≥0ˣ, ψ (τ t) = 1} × ℂ //
+    0 < fixedCharacterDivisor(w.1.val, w.2) ∧ (1 / 2 : ℝ) ≤ |w.2.re - 1 / 2|}
+  have hWideEmpty : IsEmpty Z := (hasSum_exteriorZeros_iff_isEmpty τ hτ (1 / 2 : ℝ)).mp
+    (fun φ _ ↦ traceFormula_exteriorZeros_of_half_le τ φ le_rfl)
+  have hWide : |z.re - 1 / 2| < (1 / 2 : ℝ) :=
+    lt_of_not_ge fun h ↦ @IsEmpty.false _ hWideEmpty ⟨(⟨χ ω, hτχ⟩, z), hz, h⟩
+  have hPoint : zshift[(1 / 2 : ℝ) + (z.re - 1 / 2), z.im] = z := by
+    apply Complex.ext <;> simp
+  have hDiv : fixedCharacterDivisor(χ ω, z) =
+      (meromorphicOrderAt (continuedCompletedHeckeL (χ ω)) z).untop₀ :=
+    MeromorphicOn.divisor_apply (continuedCompletedHeckeL_spec (χ ω)).1.meromorphicOn
+      (Set.mem_univ z)
+  let j : SpectralStripJetIndex χ (1 / 2) (1 / 2) 3 :=
+    ⟨(ω, z.re - 1 / 2, z.im, 0), by
+      change 0 < spectralStripMultiplicity (1 / 2) 3 (z.re - 1 / 2)
+        (meromorphicOrderAt (continuedCompletedHeckeL (χ ω))
+          (zshift[(1 / 2 : ℝ) + (z.re - 1 / 2), z.im])).untop₀.toNat
+      rw [spectralStripMultiplicity_interior (abs_lt.mp hWide), hPoint, ← hDiv]
+      omega⟩
+  have hOmitted : j ∉ Set.range (spectralStripJetIndex_widthEmbedding χ hβ hβw) := by
+    rintro ⟨k, hk⟩
+    apply (not_le_of_gt hOutside)
+    change |j.val.2.1| ≤ β
+    rw [← hk]
+    with_unfolding_all exact abs_le.mpr (k.mem_strip_order_pos hβ).1
+  obtain ⟨xw, Lw, hBw, hw⟩ :=
+    (spectralStripMarkushevichBasis (a := (1 / 2 : ℝ)) χ hχ hb hs).2
+  obtain ⟨_, Ln, _, hn⟩ :=
+    (spectralStripMarkushevichBasis (a := (1 / 2 : ℝ)) χ hχ hβ hs).2
+  obtain ⟨v, _, hDiag, _, _⟩ := exists_omittedMellinRows_fixed_type_biorthogonal
+    (1 / 2) hβ hβw hb hs I J hI hJ χ hχ ω Ln Lw hn hw xw hBw
+  let k : {i : SpectralStripJetIndex χ (1 / 2) (1 / 2) 3 //
+      i.val.1 = ω ∧ i ∉ Set.range (spectralStripJetIndex_widthEmbedding χ hβ hβw)} :=
+    ⟨j, rfl, hOmitted⟩
+  have hk0 : v k = 0 := hK.elim _ _
+  have hOne := hDiag k
+  rw [hk0, map_zero] at hOne
+  exact zero_ne_one hOne
+
+set_option maxHeartbeats 1500000 in
+/-- For every positive target half-width, an actual subsingleton narrowing
+at a strictly smaller width for each normalized type gives the exterior-zero
+identity, including the two target edges. The smaller width can depend on the type. -/
+theorem traceFormula_exteriorZeros_of_smallerFixedTypeKernels_subsingleton
+    (τ : ℝ≥0ˣ →ₜ* C[F]) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : PontryaginDual (ideleClassNorm F).ker → PontryaginDual C[F])
+    (hχ : IsSpectralBasepointChoice χ) (hχτ : ∀ ω t, χ ω (τ t) = 1)
+    (φ : BruhatCompactSupport C[F]) {α : ℝ} (hα : 0 < α)
+    (hb : 0 ≤ (1 / 2 : ℝ)) (hs : 0 ≤ (3 : ℝ))
+    (hSmall : α < (1 / 2 : ℝ) → ∀ ω : PontryaginDual (ideleClassNorm F).ker,
+      ∃ (β : ℝ) (hβ : 0 ≤ β), β < α ∧
+        ∃ (I : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; β, 3])
+          (J : Q[F; (1 / 2 : ℝ), hb, hs] →L[ℂ] Q[F; (1 / 2 : ℝ), hβ, hs]),
+          (∀ x, (I x : C[F] → ℂ) =ᵐ[ν[F; β, 3]] (x : C[F] → ℂ)) ∧
+          (∀ x, J (Θ[F; (1 / 2 : ℝ), hb, hs].mkQ x) =
+            Θ[F; (1 / 2 : ℝ), hβ, hs].mkQ (I x)) ∧
+          Subsingleton (spectralWidthFixedTypeKernel (1 / 2) hβ hb hs J ω)) :
+    let Z := {z : {ψ : PontryaginDual C[F] // ∀ t : ℝ≥0ˣ, ψ (τ t) = 1} × ℂ //
+      0 < fixedCharacterDivisor(z.1.val, z.2) ∧ α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦ (fixedCharacterDivisor(z.val.1.val, z.val.2) : ℂ) *
+      modulatedFourierMellin (m[F]) univ
+        ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩ (μ[F]) φ.val
+        (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_fixed_type_isEmpty τ hτ χ hχ hχτ φ hα
+  intro _ hαw ω
+  obtain ⟨β, hβ, hβα, I, J, hI, hJ, hK⟩ := hSmall hαw ω
+  refine ⟨fun z ↦ ?_⟩
+  have hz := abs_realOffset_le_of_spectralWidthFixedTypeKernel_subsingleton
+    τ hτ χ hχ ω (hχτ ω) hβ (hβα.trans hαw) hb hs I J hI hJ hK z.property.1
+  exact (not_le_of_gt hβα) (z.property.2.trans hz)
 
 set_option maxHeartbeats 3000000 in
 open Filter in
@@ -34658,7 +34857,7 @@ theorem tendsto_smul_spectralWidthFixedTypeKernelLaplace_real
   have horbitBound (t : ℝ) (ht : 0 < t) : ‖U t y‖ ≤ ‖y‖ * Real.exp (2 * t) :=
     ((U t).le_opNorm y).trans ((mul_le_mul_of_nonneg_right (hP t ht.le) (norm_nonneg y)).trans_eq
       (mul_comm _ _))
-  letI : SecondCountableTopologyEither ℝ (spectralWidthFixedTypeKernel a hα hb hs J χ) :=
+  let : SecondCountableTopologyEither ℝ (spectralWidthFixedTypeKernel a hα hb hs J χ) :=
     secondCountableTopologyEither_of_left ℝ _
   have hm : StronglyMeasurable (fun t : ℝ ↦ U t y) := (hC y).stronglyMeasurable
   refine ((tendsto_realLaplace_mass_atTop (fun t ↦ U t y) hm y
@@ -34715,6 +34914,158 @@ theorem spectralWidthFixedTypeKernel_subsingleton_of_scaledHermitianTrace_upper
   exact subsingleton_of_scaled_hermitianTrace_upper R P c (fun n ↦ ⟨H n, hNuc n⟩)
     hH hR hlarge (tendsto_smul_spectralWidthFixedTypeKernelLaplace_real a hα hb hs I J hI hJ τ hτ χ
       c hc hlarge) (hUpper hNuc)
+
+set_option maxHeartbeats 2400000 in
+/-- The trace of the Hermitian native resolvent sums the real diagonal
+values of all actual omitted rows. -/
+theorem spectralWidthFixedTypeKernelLaplace_hermitianTrace_hasSum
+    (a : ℝ) {α : ℝ} (hα : 0 ≤ α) (hαβ : α < (1 / 2 : ℝ))
+    (hb : 0 ≤ (1 / 2 : ℝ)) (hs : 0 ≤ (3 : ℝ))
+    (I : W[F; (1 / 2 : ℝ), 3] →L[ℂ] W[F; α, 3])
+    (J : Q[F; a, hb, hs] →L[ℂ] Q[F; a, hα, hs])
+    (hI : ∀ x, (I x : C[F] → ℂ) =ᵐ[ν[F; α, 3]] (x : C[F] → ℂ))
+    (hJ : ∀ x, J (Θ[F; a, hb, hs].mkQ x) = Θ[F; a, hα, hs].mkQ (I x))
+    (τ : ℝ≥0ˣ →ₜ* C[F]) (hτ : RightInverse τ (ideleClassNorm F))
+    (χ : PontryaginDual (ideleClassNorm F).ker → PontryaginDual C[F])
+    (hχ : IsSpectralBasepointChoice χ) (ω : PontryaginDual (ideleClassNorm F).ker)
+    (hτχ : ∀ t, χ ω (τ t) = 1)
+    (Ln : SpectralStripJetIndex χ a α 3 → StrongDual ℂ Q[F; a, hα, hs])
+    (Lw : SpectralStripJetIndex χ a (1 / 2) 3 → StrongDual ℂ Q[F; a, hb, hs])
+    (hn : ∀ j, spectralSobolevDualEmbedding F a (neg_le_self hα) hs (Ln j) =
+      (spectralStripJet_memLp χ hα hs j).toLp
+        (spectralZeroJet (χ j.val.1) j.val.2.1 j.val.2.2.1 j.val.2.2.2))
+    (hw : ∀ j, spectralSobolevDualEmbedding F a (neg_le_self hb) hs (Lw j) =
+      (spectralStripJet_memLp χ hb hs j).toLp
+        (spectralZeroJet (χ j.val.1) j.val.2.1 j.val.2.2.1 j.val.2.2.2))
+    (xw : SpectralStripJetIndex χ a (1 / 2) 3 → Q[F; a, hb, hs])
+    (hBw : IsSpectralMarkushevichBasis xw Lw)
+    (c₀ : ℝ) (hc₀ : 2 < c₀) :
+    let K := spectralWidthFixedTypeKernel a hα hb hs J ω
+    let O := {j : SpectralStripJetIndex χ a (1 / 2) 3 //
+      j.val.1 = ω ∧ j ∉ Set.range (spectralStripJetIndex_widthEmbedding χ hα hαβ)}
+    let w := fun j : O ↦ (j.val.val.2.1 : ℂ) + (j.val.val.2.2.1 : ℂ) * Complex.I
+    let R := spectralWidthFixedTypeKernelLaplace a hα hb hs I J hI hJ τ hτ ω (c₀ : ℂ)
+      (by simpa only [Complex.ofReal_re] using hc₀)
+    let Hc := (1 / 2 : ℂ) • (R + R.adjoint)
+    ∃ hN : IsNuclearOperator Hc,
+      HasSum (fun j : O ↦ (((c₀ : ℂ) - w j)⁻¹).re) (hilbertTrace ⟨Hc, hN⟩).re := by
+  classical
+  intro K O w R Hc
+  have hR : R ∈ hilbertSchmidtOperators K K :=
+    (spectralWidthFixedTypeKernelLaplace_hilbertSchmidt_nuclear_sq a hα hαβ hb hs I J hI hJ
+      τ hτ χ hχ ω hτχ Ln Lw hn hw xw hBw c₀ hc₀).1
+  obtain ⟨V, _, _, hV⟩ := exists_orderThreePhysicalWeightMultiplier
+    ν[F; (1 / 2 : ℝ), 3] (logIdeleClassNorm F) orderThreeLog_continuous.measurable
+  let i : K →L[ℂ] W[F; (1 / 2 : ℝ), 3] :=
+    (spectralWidthQuotientOrthogonalLift a hb hs).comp K.subtypeL
+  let P : K →L[ℂ] K := i.adjoint.comp (V.comp i)
+  have hC : Hc = R.adjoint * ((c₀ : ℂ) • 1 - P) * R :=
+    spectralWidthFixedTypeKernelLaplace_hermitianPart a hα hb hs I J hI hJ τ hτ ω V hV c₀ hc₀
+  have hN : IsNuclearOperator Hc := by
+    rw [hC, mul_assoc]
+    exact nuclear_hilbertSchmidt_comp ⟨R.adjoint, mem_hilbertSchmidtOperators_adjoint_endo R hR⟩
+      ⟨_, mem_hilbertSchmidtOperators_mul_left_of_basis _ _ hR⟩
+  refine ⟨hN, ?_⟩
+  obtain ⟨S, hmono, hcover, hlower⟩ := exists_omittedMellinRows_fixed_type_exhaustion a hα hαβ χ ω
+  let f (j : O) : StrongDual ℂ K := (Lw j.val).comp K.subtypeL
+  let rank (j : O) := j.val.val.2.2.2
+  let diag (j : O) : ℂ := ((c₀ : ℂ) - w j)⁻¹
+  have hf : LinearIndependent ℂ f := by
+    obtain ⟨_, _, _, _, hind⟩ := exists_omittedMellinRows_fixed_type_biorthogonal a hα hαβ hb hs
+      I J hI hJ χ hχ ω Ln Lw hn hw xw hBw
+    exact hind
+  have hd : Dense (Submodule.span ℂ (Set.range f) : Set (StrongDual ℂ K)) :=
+    dense_span_omittedMellinRows_fixed_type a hα hαβ hb hs I J hI hJ χ hχ ω Ln Lw hn hw hBw.2.2.2
+  have htri (n : ℕ) (j : S n) : (f j.val).comp R - diag j.val • f j.val ∈
+      Submodule.span ℂ (Set.range fun i : {i : S n // rank i.val < rank j.val} ↦ f i.val.val) := by
+    apply (Submodule.span_le.mpr ?_)
+      (spectralWidthFixedTypeKernelLaplace_omittedRow_sub_diagonal_mem_span a hα hαβ hb hs
+        I J hI hJ τ hτ χ ω hτχ Ln Lw hn hw (c₀ : ℂ)
+        (by simpa only [Complex.ofReal_re] using hc₀) j.val)
+    rintro _ ⟨i, ⟨hreal, hheight, hord⟩, rfl⟩
+    exact Submodule.subset_span ⟨⟨⟨i, hlower n j.val j.property i hreal hheight hord.le⟩,
+      hord⟩, rfl⟩
+  have hdiag (j : O) :=
+    realLaplaceDiagonal_re_bounds c₀ hc₀ (w j) (by
+      rw [abs_le]
+      simpa [w, Complex.add_re, Complex.mul_re] using (j.val.mem_strip_order_pos hb).1)
+  have hsdiag : Summable (fun j ↦ (diag j).re) := by
+    have hsheight : Summable (fun j : O ↦ 1 / (1 + |(w j).im|) ^ 2) :=
+      summable_omittedMellinRows_fixed_type_inv_height_sq a hα hαβ χ ω
+    exact (hsheight.mul_left (2 * (c₀ + 1 / 2))).of_nonneg_of_le
+      (fun j ↦ (hdiag j).1) (fun j ↦ by simpa only [mul_one_div] using (hdiag j).2)
+  exact hasSum_real_diagonal_hilbertTrace_hermitianPart_of_triangular_dual R hN
+    f hf hd rank diag S hmono hcover htri hsdiag
+
+set_option maxHeartbeats 1500000 in
+/-- The arithmetic upper on the scaled Hermitian trace for the canonical
+same-representative width transport, along a real sequence tending to infinity. -/
+noncomputable def spectralWidthFixedTypeScaledHermitianTraceUpper
+    (σ : ℝ≥0ˣ →ₜ* C[F]) (hσ : RightInverse σ (ideleClassNorm F))
+    (ω : PontryaginDual (ideleClassNorm F).ker)
+    {β : ℝ} (hβ : 0 ≤ β) (hβw : β < (1 / 2 : ℝ)) : Prop :=
+  let hb : 0 ≤ (1 / 2 : ℝ) := by norm_num
+  let hs : 0 ≤ (3 : ℝ) := by norm_num
+  let transport := exists_spectralSobolevQuotient_widthTransport (F := F)
+    (1 / 2) hβ hβw.le hs
+  let I := transport.choose
+  let J := transport.choose_spec.choose
+  let hI := transport.choose_spec.choose_spec.2.1
+  let hJ := transport.choose_spec.choose_spec.2.2.1
+  let K := spectralWidthFixedTypeKernel (1 / 2) hβ hb hs J ω
+  ∃ (c : ℕ → ℝ) (hc : ∀ n, 2 < c n), Tendsto c atTop atTop ∧
+    let R (n : ℕ) : K →L[ℂ] K := spectralWidthFixedTypeKernelLaplace (1 / 2) hβ hb hs I J hI hJ σ hσ ω
+      (c n : ℂ) (by simpa only [Complex.ofReal_re] using hc n)
+    let H (n : ℕ) : K →L[ℂ] K := (1 / 2 : ℂ) • (R n + (R n).adjoint)
+    ∀ (hH : ∀ n, IsNuclearOperator (H n)) (ε : ℝ), 0 < ε →
+      ∀ᶠ n : ℕ in atTop, c n * (hilbertTrace (⟨H n, hH n⟩ : nuclearEndomorphisms K)).re ≤ ε
+
+set_option maxHeartbeats 1500000 in
+/-- The exterior-zero identity follows from the scaled Hermitian trace upper
+at a smaller width for each norm-one character. The widths and cofinal
+sequences may depend on the character. -/
+theorem traceFormula_exteriorZeros_of_scaledHermitianTrace_upper
+    (σ : ℝ≥0ˣ →ₜ* C[F]) (hσ : RightInverse σ (ideleClassNorm F))
+    (φ : BruhatCompactSupport C[F]) {δ : ℝ} (hδ : 0 < δ)
+    (hUpper : ∀ (hδw : δ < (1 / 2 : ℝ)) (ω : PontryaginDual (ideleClassNorm F).ker),
+      ∃ (β : ℝ) (hβ : 0 ≤ β) (hβδ : β < δ),
+        spectralWidthFixedTypeScaledHermitianTraceUpper σ hσ ω hβ (hβδ.trans hδw)) :
+    let Z := {z : {ψ : PontryaginDual C[F] // ∀ t : ℝ≥0ˣ, ψ (σ t) = 1} × ℂ //
+      0 < MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.1.val) univ z.2 ∧
+        δ ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (MeromorphicOn.divisor (continuedCompletedHeckeL (F := F) z.val.1.val) univ z.val.2 : ℂ) *
+        modulatedFourierMellin (continuousIdeleClassNorm F) univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩ (μ[F]) φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  obtain ⟨η, hη, hησ, _⟩ := exists_spectralBasepointChoice_of_normSection σ hσ
+  have hb : 0 ≤ (1 / 2 : ℝ) := by norm_num
+  have hs : 0 ≤ (3 : ℝ) := by norm_num
+  apply traceFormula_exteriorZeros_of_smallerFixedTypeKernels_subsingleton σ hσ η hη hησ φ hδ hb hs
+  intro hδw ω
+  obtain ⟨β, hβ, hβδ, hArithmetic⟩ := hUpper hδw ω
+  have hβw := hβδ.trans hδw
+  let transport := exists_spectralSobolevQuotient_widthTransport (F := F)
+    (1 / 2) hβ hβw.le hs
+  let I := transport.choose
+  let J := transport.choose_spec.choose
+  let hI := transport.choose_spec.choose_spec.2.1
+  let hJ := transport.choose_spec.choose_spec.2.2.1
+  refine ⟨β, hβ, hβδ, I, J, hI, hJ, ?_⟩
+  let K := spectralWidthFixedTypeKernel (1 / 2) hβ hb hs J ω
+  obtain ⟨xw, Lw, hBw, hw⟩ :=
+    (spectralStripMarkushevichBasis (a := (1 / 2 : ℝ)) η hη hb hs).2
+  obtain ⟨_, Ln, _, hn⟩ :=
+    (spectralStripMarkushevichBasis (a := (1 / 2 : ℝ)) η hη hβ hs).2
+  unfold spectralWidthFixedTypeScaledHermitianTraceUpper at hArithmetic
+  obtain ⟨c, hc, hcofinal, hcUpper⟩ := hArithmetic
+  let R (n : ℕ) := spectralWidthFixedTypeKernelLaplace (1 / 2) hβ hb hs I J hI hJ σ hσ ω
+    (c n : ℂ) (by simpa only [Complex.ofReal_re] using hc n)
+  have hHS (n : ℕ) : R n ∈ hilbertSchmidtOperators K K :=
+    (spectralWidthFixedTypeKernelLaplace_hilbertSchmidt_nuclear_sq (1 / 2)
+      hβ hβw hb hs I J hI hJ σ hσ η hη ω (hησ ω) Ln Lw hn hw xw hBw (c n) (hc n)).1
+  exact spectralWidthFixedTypeKernel_subsingleton_of_scaledHermitianTrace_upper (1 / 2)
+    hβ hb hs I J hI hJ σ hσ ω c hc hcofinal hHS hcUpper
 
 end ActualFixedTypeBalance
 
