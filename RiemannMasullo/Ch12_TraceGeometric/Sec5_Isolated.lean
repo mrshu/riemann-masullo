@@ -15326,6 +15326,77 @@ theorem tendsto_normalized_narrowTranslatedTrace_zero
       rw [hExp]
       ring
 
+open scoped InnerProductSpace in
+/-- Paper: Theorem 12.5.1.1, p. 520. A finite orthogonal deletion can
+change the cutoff trace by at most the number of deleted rows times the
+exponential and Sobolev cost of translating the lag. The estimate applies
+even if the rows and the contractive cutoff are chosen after the translation. -/
+theorem norm_sum_hardySobolevTranslation_finiteRows_le {b s t : ℝ}
+    (hb : 0 ≤ b) (hs : 0 ≤ s) (ht : 0 ≤ t) (g : C[F]) (hg : logIdeleClassNorm F g = t)
+    (A M : W[F; b, s] →L[ℂ] W[F; b, s]) (hM : ‖M‖ ≤ 1) {n : ℕ}
+    (u : Fin n → W[F; b, s]) (hu : ∀ i, ‖u i‖ ≤ 1) :
+    ‖∑ i, ⟪u i, M (T[F; hb, hs, g] (A (u i)))⟫_ℂ‖ ≤
+      (n : ℝ) * (Real.exp (b * t) * (1 + t) ^ (s / 2) * ‖A‖) := by
+  have hT := norm_hardySobolevTranslation_le μ[F] m[F] (-b) b s (neg_le_self hb) hs g
+  change ‖T[F; hb, hs, g]‖ ≤
+    max (Real.exp (-b * logIdeleClassNorm F g)) (Real.exp (b * logIdeleClassNorm F g)) *
+      (1 + |logIdeleClassNorm F g|) ^ (s / 2) at hT
+  rw [hg, abs_of_nonneg ht, max_eq_right (Real.exp_le_exp.mpr (by nlinarith [mul_nonneg hb ht]))] at hT
+  calc
+    _ ≤ ∑ i, ‖⟪u i, M (T[F; hb, hs, g] (A (u i)))⟫_ℂ‖ := norm_sum_le _ _
+    _ ≤ ∑ _i : Fin n, Real.exp (b * t) * (1 + t) ^ (s / 2) * ‖A‖ := by
+      refine Finset.sum_le_sum fun i _ ↦ ?_
+      have hMi : ‖M (T[F; hb, hs, g] (A (u i)))‖ ≤ ‖T[F; hb, hs, g] (A (u i))‖ :=
+        (M.le_opNorm _).trans (mul_le_of_le_one_left (norm_nonneg _) hM)
+      have hAi : ‖A (u i)‖ ≤ ‖A‖ :=
+        (A.le_opNorm _).trans (mul_le_of_le_one_right (norm_nonneg _) (hu i))
+      calc
+        _ ≤ ‖u i‖ * ‖M (T[F; hb, hs, g] (A (u i)))‖ := norm_inner_le_norm _ _
+        _ ≤ ‖M (T[F; hb, hs, g] (A (u i)))‖ := mul_le_of_le_one_left (norm_nonneg _) (hu i)
+        _ ≤ ‖T[F; hb, hs, g] (A (u i))‖ := hMi
+        _ ≤ ‖T[F; hb, hs, g]‖ * ‖A (u i)‖ := (T[F; hb, hs, g]).le_opNorm _
+        _ ≤ _ := mul_le_mul hT hAi (norm_nonneg _) (by positivity)
+    _ = _ := by simp
+
+open Filter in
+open scoped InnerProductSpace Topology in
+/-- Paper: Theorem 12.5.1.1, p. 520. On a strip narrower than the polar
+exponent, deleting any fixed number of orthogonal rows has zero translated
+trace at the polar scale. In particular it cannot generate a nonzero
+polar term of that exponential order. -/
+theorem tendsto_normalized_hardySobolevTranslation_finiteRows_zero {α b s : ℝ}
+    (hb : 0 ≤ b) (hba : b < α) (hs : 0 ≤ s) (g : ℝ → C[F])
+    (hg : ∀ᶠ t in atTop, logIdeleClassNorm F (g t) = t)
+    (A : W[F; b, s] →L[ℂ] W[F; b, s])
+    (M : ℝ → W[F; b, s] →L[ℂ] W[F; b, s]) (hM : ∀ᶠ t in atTop, ‖M t‖ ≤ 1)
+    {n : ℕ} (u : ℝ → Fin n → W[F; b, s]) (hu : ∀ᶠ t in atTop, ∀ i, ‖u t i‖ ≤ 1) :
+    Tendsto (fun t : ℝ ↦ (Real.exp (-α * t) : ℂ) *
+      ∑ i, ⟪u t i, M t (T[F; hb, hs, g t] (A (u t i)))⟫_ℂ) atTop (𝓝 0) := by
+  let d := α - b
+  have hd : 0 < d := sub_pos.mpr hba
+  have hshift : Tendsto (fun t : ℝ ↦ 1 + t) atTop atTop :=
+    tendsto_atTop_add_const_left _ 1 tendsto_id
+  have hlim : Tendsto (fun t : ℝ ↦ ((n : ℝ) * ‖A‖ * Real.exp d) *
+      ((1 + t) ^ (s / 2) * Real.exp (-d * (1 + t)))) atTop (𝓝 0) := by
+    have hdec := (tendsto_rpow_mul_exp_neg_mul_atTop_nhds_zero (s / 2) d hd).comp hshift
+    simpa only [Function.comp_apply, mul_zero] using hdec.const_mul ((n : ℝ) * ‖A‖ * Real.exp d)
+  apply tendsto_iff_norm_sub_tendsto_zero.mpr
+  simp only [sub_zero]
+  apply squeeze_zero' (Filter.Eventually.of_forall fun _ ↦ norm_nonneg _) ?_ hlim
+  filter_upwards [eventually_ge_atTop (0 : ℝ), hg, hM, hu] with t ht hgt hMt hut
+  rw [norm_mul, Complex.norm_real, Real.norm_of_nonneg (Real.exp_nonneg _)]
+  refine (mul_le_mul_of_nonneg_left
+    (norm_sum_hardySobolevTranslation_finiteRows_le hb hs ht (g t) hgt A (M t) hMt (u t) hut)
+    (Real.exp_nonneg _)).trans_eq ?_
+  have he : Real.exp (-α * t) * Real.exp (b * t) = Real.exp d * Real.exp (-d * (1 + t)) := by
+    rw [← Real.exp_add, ← Real.exp_add]
+    congr 1
+    dsimp [d]
+    ring
+  calc
+    _ = (n : ℝ) * ‖A‖ * (1 + t) ^ (s / 2) * (Real.exp (-α * t) * Real.exp (b * t)) := by ring
+    _ = _ := by rw [he]; ring
+
 /-- Radial translations of the wide spectral quotient restrict to the width transport kernel. -/
 @[no_expose] def spectralWidthKernelTranslation (a : ℝ) {α β s : ℝ}
     (hα : 0 ≤ α) (hβ : 0 ≤ β) (hs : 0 ≤ s)
