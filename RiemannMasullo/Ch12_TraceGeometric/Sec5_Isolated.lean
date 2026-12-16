@@ -34125,6 +34125,128 @@ theorem norm_hilbertTrace_resolvent_sub_free_le_of_reflectionOdd
   exact (norm_hilbertTrace_le E).trans ((traceNorm_mul_right_le (V * R) T).trans
     (mul_le_mul_of_nonneg_right (norm_mul_le V R) ((norm_nonneg _).trans (norm_hilbertTrace_le T))))
 
+section EvenFreeResolvent
+
+open scoped InnerProductSpace
+
+variable {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
+
+private theorem re_inner_apply_adjoint (A : H →L[ℂ] H) (x : H) :
+    (⟪x, A.adjoint x⟫_ℂ).re = (⟪x, A x⟫_ℂ).re := by
+  rw [ContinuousLinearMap.adjoint_inner_right]
+  exact inner_re_symm (𝕜 := ℂ) (A x) x
+
+private theorem norm_adjoint_apply_eq_of_normal
+    (G : H →L[ℂ] H) (h : G.adjoint * G = G * G.adjoint) (x : H) :
+    ‖G.adjoint x‖ = ‖G x‖ := by
+  have hn : IsStarNormal G := by
+    rw [isStarNormal_iff, ContinuousLinearMap.star_eq_adjoint]
+    exact h
+  exact ((ContinuousLinearMap.isStarNormal_iff_norm_eq_adjoint.mp hn) x).symm
+
+private theorem re_inner_add_eq_two_mul_sq_of_free
+    (G : H →L[ℂ] H) (c : ℝ)
+    (hFree : G + G.adjoint = (2 * (c : ℂ)) • (G.adjoint * G)) (x : H) :
+    (⟪x, (G + G.adjoint) x⟫_ℂ).re = 2 * c * ‖G x‖ ^ 2 := by
+  rw [hFree, smul_apply, inner_smul_right]
+  change ((2 * (c : ℂ)) * ⟪x, G.adjoint (G x)⟫_ℂ).re = _
+  rw [ContinuousLinearMap.adjoint_inner_right]
+  rw [inner_self_eq_norm_sq_to_K, Complex.mul_re]
+  simp [← Complex.ofReal_pow, Complex.mul_re, Complex.mul_im]
+
+private theorem abs_re_inner_quadratic_resolvent
+    (G P R : H →L[ℂ] H) (hnormal : G.adjoint * G = G * G.adjoint) (x : H) :
+    |(⟪x, (G * P * R * P * G) x⟫_ℂ).re| ≤
+      (‖P‖ ^ 2 * ‖R‖) * ‖G x‖ ^ 2 := by
+  have hn := norm_adjoint_apply_eq_of_normal G hnormal x
+  have hInner := ContinuousLinearMap.adjoint_inner_right G.adjoint x (P (R (P (G x))))
+  rw [ContinuousLinearMap.adjoint_adjoint] at hInner
+  change |(⟪x, G (P (R (P (G x))))⟫_ℂ).re| ≤ _
+  rw [hInner]
+  calc
+    _ ≤ ‖⟪G.adjoint x, P (R (P (G x)))⟫_ℂ‖ := Complex.abs_re_le_norm _
+    _ ≤ ‖G.adjoint x‖ * ‖P (R (P (G x)))‖ := norm_inner_le_norm _ _
+    _ ≤ ‖G.adjoint x‖ * (‖P‖ * (‖R‖ * (‖P‖ * ‖G x‖))) := by
+      gcongr
+      exact (P.le_opNorm _).trans (mul_le_mul_of_nonneg_left
+        ((R.le_opNorm _).trans (mul_le_mul_of_nonneg_left (P.le_opNorm _) (norm_nonneg R)))
+        (norm_nonneg P))
+    _ = _ := by rw [hn]; ring
+
+/-- The even real resolvent has a quadratic error relative to the free resolvent
+on each vector, allowing a bounded aperture before taking diagonal sums. -/
+theorem abs_re_inner_even_resolvent_sub_free_le
+    (R S G P : H →L[ℂ] H) (c : ℝ)
+    (hP : P.adjoint = P) (hnormal : G.adjoint * G = G * G.adjoint)
+    (hFree : G + G.adjoint = (2 * (c : ℂ)) • (G.adjoint * G))
+    (hRleft : R - G = G * P * R) (hRright : R - G = R * P * G)
+    (hSleft : S - G.adjoint = -(G.adjoint * P * S))
+    (hSright : S - G.adjoint = -(S * P * G.adjoint)) (x : H) :
+    |(⟪x, (R + S) x⟫_ℂ).re - 2 * c * ‖G x‖ ^ 2| ≤
+      (‖P‖ ^ 2 * (‖R‖ + ‖S‖)) * ‖G x‖ ^ 2 := by
+  have hR : R - G = G * P * G + G * P * R * P * G := by
+    calc
+      R - G = G * P * R := hRleft
+      _ = G * P * G + G * P * (R - G) := by noncomm_ring
+      _ = _ := by rw [hRright]; noncomm_ring
+  have hS : S - G.adjoint =
+      -(G.adjoint * P * G.adjoint) + G.adjoint * P * S * P * G.adjoint := by
+    calc
+      S - G.adjoint = -(G.adjoint * P * S) := hSleft
+      _ = -(G.adjoint * P * G.adjoint) - G.adjoint * P * (S - G.adjoint) := by noncomm_ring
+      _ = _ := by rw [hSright]; noncomm_ring
+  have hsum : R + S = (G + G.adjoint) +
+      (G * P * G - G.adjoint * P * G.adjoint) +
+      (G * P * R * P * G + G.adjoint * P * S * P * G.adjoint) := by
+    calc
+      _ = (R - G) + (S - G.adjoint) + (G + G.adjoint) := by abel
+      _ = _ := by rw [hR, hS]; abel
+  have hOdd : (G * P * G).adjoint = G.adjoint * P * G.adjoint := by
+    simp only [ContinuousLinearMap.mul_def, ContinuousLinearMap.adjoint_comp, hP,
+      ContinuousLinearMap.comp_assoc]
+  have hCancel :
+      (⟪x, (G * P * G) x⟫_ℂ).re - (⟪x, (G.adjoint * P * G.adjoint) x⟫_ℂ).re = 0 := by
+    rw [← hOdd, re_inner_apply_adjoint, sub_self]
+  have hEn := re_inner_add_eq_two_mul_sq_of_free G c hFree x
+  rw [hsum]
+  simp only [add_apply, sub_apply, inner_add_right, inner_sub_right, Complex.add_re, Complex.sub_re]
+  have hEn' : (⟪x, G x⟫_ℂ).re + (⟪x, G.adjoint x⟫_ℂ).re = 2 * c * ‖G x‖ ^ 2 := by
+    simpa only [add_apply, inner_add_right, Complex.add_re] using hEn
+  rw [hEn', hCancel, add_zero, add_sub_cancel_left]
+  refine (abs_add_le ..).trans ?_
+  have hnormAdj : G.adjoint.adjoint * G.adjoint = G.adjoint * G.adjoint.adjoint := by
+    rw [ContinuousLinearMap.adjoint_adjoint, hnormal]
+  calc
+    _ ≤ (‖P‖ ^ 2 * ‖R‖) * ‖G x‖ ^ 2 +
+        (‖P‖ ^ 2 * ‖S‖) * ‖G.adjoint x‖ ^ 2 :=
+      add_le_add (abs_re_inner_quadratic_resolvent G P R hnormal x)
+        (abs_re_inner_quadratic_resolvent G.adjoint P S hnormAdj x)
+    _ = _ := by
+      rw [norm_adjoint_apply_eq_of_normal G hnormal x]
+      ring
+
+/-- The difference of squared norms at two parameters equals the positive
+quadratic form of the product of the free resolvents. -/
+theorem norm_sq_free_resolvent_sub_eq
+    (G T : H →L[ℂ] H) (c d : ℝ)
+    (hFree : G + G.adjoint = (2 * (c : ℂ)) • (G.adjoint * G))
+    (hDiff : G - T = ((d - c : ℝ) : ℂ) • (G * T)) (x : H) :
+    ‖G x‖ ^ 2 - ‖T x‖ ^ 2 = (d ^ 2 - c ^ 2) * ‖G (T x)‖ ^ 2 := by
+  have hx : G x = T x + ((d - c : ℝ) : ℂ) • G (T x) := by
+    have h := DFunLike.congr_fun hDiff x
+    change G x - T x = ((d - c : ℝ) : ℂ) • G (T x) at h
+    exact (sub_eq_iff_eq_add.mp h).trans (add_comm _ _)
+  have he (y : H) : (⟪y, G y⟫_ℂ).re = c * ‖G y‖ ^ 2 := by
+    have h := re_inner_add_eq_two_mul_sq_of_free G c hFree y
+    simp only [add_apply, inner_add_right, Complex.add_re, re_inner_apply_adjoint] at h
+    linarith
+  rw [hx, norm_add_sq (𝕜 := ℂ), norm_smul, Complex.norm_real, Real.norm_eq_abs, mul_pow, sq_abs,
+    inner_smul_right, RCLike.re_eq_complex_re, Complex.mul_re]
+  simp only [Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero, he]
+  ring
+
+end EvenFreeResolvent
+
 private theorem mem_hilbertSchmidtOperators_mul_left_of_basis
     {H : Type*} [NormedAddCommGroup H] [InnerProductSpace ℂ H] [CompleteSpace H]
     (A B : H →L[ℂ] H) (hB : B ∈ hilbertSchmidtOperators H H) :
@@ -36950,6 +37072,344 @@ theorem traceFormula_exteriorZeros_of_supportedInteriorProbe_order
       exact_mod_cast w.property.1
   by_contra! hright
   exact hEmpty.false ⟨z, hz, hwtarget.trans_le hright⟩
+
+/-- The negative logarithm of the modulus of one right-half-plane Blaschke factor
+at the positive real parameter `a`. -/
+private noncomputable def exteriorBlaschkeLog (y γ a : ℝ) : ℝ :=
+  (1 / 2) * Real.log (((a + y)^2 + γ^2) / ((a - y)^2 + γ^2))
+
+/-- The integrated contribution of one exterior row at two successive Abel parameters. -/
+private noncomputable def integratedExteriorBlaschkeLog (D y γ a : ℝ) : ℝ :=
+  2 * (exteriorBlaschkeLog y γ a - D⁻¹ * exteriorBlaschkeLog y γ (D * a))
+
+private theorem exteriorBlaschkeDenom_lower {y a u : ℝ}
+    (hy : 0 ≤ y) (ha : y < a) (hu : -1 ≤ u) (γ : ℝ) :
+    (a - y)^2 + γ^2 ≤ a^2 + y^2 + γ^2 + 2 * a * y * u := by
+  have ha₀ : 0 ≤ a := hy.trans ha.le
+  nlinarith [mul_nonneg (mul_nonneg ha₀ hy) (show 0 ≤ u + 1 by linarith)]
+
+private theorem exteriorBlaschkeDenom_upper {y a u : ℝ}
+    (hy : 0 ≤ y) (ha : y < a) (hu : u ≤ 1) (γ : ℝ) :
+    a^2 + y^2 + γ^2 + 2 * a * y * u ≤ (a + y)^2 + γ^2 := by
+  have ha₀ : 0 ≤ a := hy.trans ha.le
+  nlinarith [mul_nonneg (mul_nonneg ha₀ hy) (sub_nonneg.mpr hu)]
+
+private theorem exteriorBlaschkeDenom_pos {y a u : ℝ}
+    (hy : 0 ≤ y) (ha : y < a) (hu : -1 ≤ u) (γ : ℝ) :
+    0 < a^2 + y^2 + γ^2 + 2 * a * y * u :=
+  (add_pos_of_pos_of_nonneg (pow_pos (sub_pos.mpr ha) 2) (sq_nonneg γ)).trans_le
+    (exteriorBlaschkeDenom_lower hy ha hu γ)
+
+/-- Integrating the reciprocal of an affine denominator gives the logarithm
+that appears in the exterior Blaschke factor. -/
+private theorem exteriorBlaschkeLog_div_eq_integral {y γ a : ℝ}
+    (hy : 0 ≤ y) (ha : y < a) :
+    exteriorBlaschkeLog y γ a / a =
+      ∫ u in (-1 : ℝ)..1, y / (a^2 + y^2 + γ^2 + 2 * a * y * u) := by
+  rcases hy.eq_or_lt with rfl | hy₀
+  · have hne : a^2 + γ^2 ≠ 0 :=
+      ne_of_gt (add_pos_of_pos_of_nonneg (pow_pos ha 2) (sq_nonneg γ))
+    simp [exteriorBlaschkeLog, hne]
+  · have ha₀ : 0 < a := hy₀.trans ha
+    have hc : 2 * a * y ≠ 0 := by positivity
+    have hleft : a^2 + y^2 + γ^2 + 2 * a * y * (-1) = (a - y)^2 + γ^2 := by ring
+    have hright : a^2 + y^2 + γ^2 + 2 * a * y * 1 = (a + y)^2 + γ^2 := by ring
+    have hleft₀ : 0 < (a - y)^2 + γ^2 :=
+      add_pos_of_pos_of_nonneg (pow_pos (sub_pos.mpr ha) 2) (sq_nonneg γ)
+    have hright₀ : 0 < (a + y)^2 + γ^2 :=
+      add_pos_of_pos_of_nonneg (pow_pos (add_pos ha₀ hy₀) 2) (sq_nonneg γ)
+    simp_rw [div_eq_mul_inv y _]
+    rw [intervalIntegral.integral_const_mul]
+    rw [intervalIntegral.integral_comp_add_mul (f := fun x : ℝ ↦ x⁻¹) hc,
+      hleft, hright, integral_inv_of_pos hleft₀ hright₀]
+    simp only [exteriorBlaschkeLog, smul_eq_mul]
+    field_simp [ha₀.ne', hy₀.ne']
+
+private theorem intervalIntegrable_exteriorBlaschkeReciprocal {y a : ℝ}
+    (hy : 0 ≤ y) (ha : y < a) (γ : ℝ) :
+    IntervalIntegrable (fun u : ℝ ↦ y / (a^2 + y^2 + γ^2 + 2 * a * y * u))
+      volume (-1) 1 := by
+  apply ContinuousOn.intervalIntegrable
+  refine continuousOn_const.div
+    (continuousOn_const.add (continuousOn_const.mul continuousOn_id)) fun u hu ↦ ?_
+  have hle : (-1 : ℝ) ≤ 1 := by norm_num
+  rw [uIcc_of_le hle] at hu
+  exact ne_of_gt (exteriorBlaschkeDenom_pos hy ha hu.1 γ)
+
+/-- The normalized one-row logarithm decreases with the real Abel parameter
+once the parameter lies strictly to the right of that row. -/
+private theorem exteriorBlaschkeLog_div_antitone {y γ a b : ℝ}
+    (hy : 0 ≤ y) (ha : y < a) (hab : a ≤ b) :
+    exteriorBlaschkeLog y γ b / b ≤ exteriorBlaschkeLog y γ a / a := by
+  have hb : y < b := ha.trans_le hab
+  rw [exteriorBlaschkeLog_div_eq_integral hy hb, exteriorBlaschkeLog_div_eq_integral hy ha]
+  refine intervalIntegral.integral_mono_on (by norm_num)
+    (intervalIntegrable_exteriorBlaschkeReciprocal hy hb γ)
+    (intervalIntegrable_exteriorBlaschkeReciprocal hy ha γ) fun u hu ↦ ?_
+  apply div_le_div_of_nonneg_left hy
+    (exteriorBlaschkeDenom_pos hy ha hu.1 γ)
+  have he : b^2 + y^2 + γ^2 + 2 * b * y * u - (a^2 + y^2 + γ^2 + 2 * a * y * u) =
+      (b - a) * (b + a + 2 * y * u) := by ring
+  have hyu : 0 ≤ y * (u + 1) := mul_nonneg hy (by linarith [hu.1])
+  have ht : 0 ≤ b + a + 2 * y * u := by linarith
+  linarith [mul_nonneg (sub_nonneg.mpr hab) ht]
+
+/-- Every row contributes nonnegative integrated mass. -/
+private theorem integratedExteriorBlaschkeLog_nonneg {D y γ a : ℝ}
+    (hD : 1 ≤ D) (hy : 0 ≤ y) (ha : y < a) :
+    0 ≤ integratedExteriorBlaschkeLog D y γ a := by
+  have ha₀ : 0 < a := hy.trans_lt ha
+  have hD₀ : 0 < D := zero_lt_one.trans_le hD
+  have hda : a ≤ D * a := by simpa using mul_le_mul_of_nonneg_right hD ha₀.le
+  have h := exteriorBlaschkeLog_div_antitone (γ := γ) hy ha hda
+  have h' := (le_div_iff₀ ha₀).mp h
+  have he : exteriorBlaschkeLog y γ (D * a) / (D * a) * a =
+      D⁻¹ * exteriorBlaschkeLog y γ (D * a) := by
+    field_simp
+  rw [he] at h'
+  exact mul_nonneg (by norm_num) (sub_nonneg.mpr h')
+
+private theorem tendsto_exteriorBlaschke_rational (y γ e : ℝ) :
+    Tendsto (fun a : ℝ ↦ 2 * y * a^2 / ((a + e)^2 + γ^2)) atTop (𝓝 (2 * y)) := by
+  have he : Tendsto (fun a : ℝ ↦ 1 + e * a⁻¹) atTop (𝓝 1) := by
+    simpa only [mul_zero, add_zero] using
+      tendsto_const_nhds.add (tendsto_inv_atTop_zero.const_mul e)
+  have hγ : Tendsto (fun a : ℝ ↦ γ * a⁻¹) atTop (𝓝 0) := by
+    simpa only [mul_zero] using tendsto_inv_atTop_zero.const_mul γ
+  have hden : Tendsto (fun a : ℝ ↦ (1 + e * a⁻¹)^2 + (γ * a⁻¹)^2) atTop (𝓝 1) := by
+    simpa only [one_pow, zero_pow (by decide : 2 ≠ 0), add_zero] using
+      (he.pow 2).add (hγ.pow 2)
+  have h := (tendsto_const_nhds (x := 2 * y)).div hden one_ne_zero
+  rw [div_one] at h
+  refine h.congr' ?_
+  filter_upwards [eventually_gt_atTop (0 : ℝ)] with a ha
+  have hdu : (a + e)^2 + γ^2 = a^2 * ((1 + e * a⁻¹)^2 + (γ * a⁻¹)^2) := by
+    field_simp [ha.ne']
+  change 2 * y / ((1 + e * a⁻¹)^2 + (γ * a⁻¹)^2) =
+    2 * y * a^2 / ((a + e)^2 + γ^2)
+  rw [hdu, mul_comm (2 * y) (a^2), mul_div_mul_left _ _ (pow_ne_zero _ ha.ne')]
+
+/-- At scale `a`, a single reflected logarithm tends to twice the
+horizontal distance of the row from the rail. -/
+private theorem tendsto_mul_exteriorBlaschkeLog {y : ℝ} (hy : 0 ≤ y) (γ : ℝ) :
+    Tendsto (fun a : ℝ ↦ a * exteriorBlaschkeLog y γ a) atTop (𝓝 (2 * y)) := by
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le'
+    (tendsto_exteriorBlaschke_rational y γ y) (by
+      simpa only [sub_eq_add_neg] using tendsto_exteriorBlaschke_rational y γ (-y))
+    ?_ ?_
+  · filter_upwards [eventually_gt_atTop y] with a ha
+    have ha₀ : 0 < a := hy.trans_lt ha
+    have hhigh : 0 < (a + y)^2 + γ^2 := by positivity
+    have h := intervalIntegral.integral_mono_on (μ := volume) (a := (-1 : ℝ))
+      (b := 1) (f := fun _ ↦ y / ((a + y)^2 + γ^2)) (by norm_num)
+      intervalIntegrable_const (intervalIntegrable_exteriorBlaschkeReciprocal hy ha γ)
+      fun u hu ↦ div_le_div_of_nonneg_left hy
+        (exteriorBlaschkeDenom_pos hy ha hu.1 γ)
+        (exteriorBlaschkeDenom_upper hy ha hu.2 γ)
+    rw [← exteriorBlaschkeLog_div_eq_integral hy ha, intervalIntegral.integral_const,
+      smul_eq_mul] at h
+    convert mul_le_mul_of_nonneg_left h (sq_nonneg a) using 1
+    · ring
+    · field_simp [ha₀.ne']
+  · filter_upwards [eventually_gt_atTop y] with a ha
+    have ha₀ : 0 < a := hy.trans_lt ha
+    have hlow : 0 < (a - y)^2 + γ^2 :=
+      add_pos_of_pos_of_nonneg (pow_pos (sub_pos.mpr ha) 2) (sq_nonneg γ)
+    have h := intervalIntegral.integral_mono_on (μ := volume) (a := (-1 : ℝ))
+      (b := 1) (g := fun _ ↦ y / ((a - y)^2 + γ^2)) (by norm_num)
+      (intervalIntegrable_exteriorBlaschkeReciprocal hy ha γ) intervalIntegrable_const
+      fun u hu ↦ div_le_div_of_nonneg_left hy hlow
+        (exteriorBlaschkeDenom_lower hy ha hu.1 γ)
+    rw [← exteriorBlaschkeLog_div_eq_integral hy ha, intervalIntegral.integral_const,
+      smul_eq_mul] at h
+    convert mul_le_mul_of_nonneg_left h (sq_nonneg a) using 1
+    · field_simp [ha₀.ne']
+    · ring
+
+/-- After multiplying the integrated comparison by the Abel parameter,
+one row has the exact limit `4 * (1 - D⁻¹ ^ 2) * y`. -/
+private theorem tendsto_mul_integratedExteriorBlaschkeLog {D y : ℝ} (hD : 0 < D)
+    (hy : 0 ≤ y) (γ : ℝ) :
+    Tendsto (fun a : ℝ ↦ a * integratedExteriorBlaschkeLog D y γ a) atTop
+      (𝓝 (4 * (1 - D⁻¹ ^ 2) * y)) := by
+  have h := tendsto_mul_exteriorBlaschkeLog hy γ
+  have hc : Tendsto (fun a : ℝ ↦ D * a) atTop atTop :=
+    (tendsto_const_mul_atTop_of_pos hD).mpr tendsto_id
+  have hs : Tendsto (fun a : ℝ ↦ D⁻¹ ^ 2 * ((D * a) * exteriorBlaschkeLog y γ (D * a)))
+      atTop (𝓝 (D⁻¹ ^ 2 * (2 * y))) :=
+    (h.comp hc).const_mul _
+  have hx := (h.sub hs).const_mul (2 : ℝ)
+  convert hx using 1
+  · ext a
+    unfold integratedExteriorBlaschkeLog
+    field_simp [hD.ne']
+  · ring
+
+private theorem mul_exteriorBlaschkeLog_le {y a : ℝ} (hy : 0 ≤ y) (ha : y < a)
+    (γ : ℝ) : a * exteriorBlaschkeLog y γ a ≤ 2 * y * a^2 / ((a - y)^2 + γ^2) := by
+  have ha₀ : 0 < a := hy.trans_lt ha
+  have hlow : 0 < (a - y)^2 + γ^2 :=
+    add_pos_of_pos_of_nonneg (pow_pos (sub_pos.mpr ha) 2) (sq_nonneg γ)
+  have h := intervalIntegral.integral_mono_on (μ := volume) (a := (-1 : ℝ))
+    (b := 1) (g := fun _ ↦ y / ((a - y)^2 + γ^2)) (by norm_num)
+    (intervalIntegrable_exteriorBlaschkeReciprocal hy ha γ) intervalIntegrable_const
+    fun u hu ↦ div_le_div_of_nonneg_left hy hlow
+      (exteriorBlaschkeDenom_lower hy ha hu.1 γ)
+  rw [← exteriorBlaschkeLog_div_eq_integral hy ha, intervalIntegral.integral_const,
+    smul_eq_mul] at h
+  convert mul_le_mul_of_nonneg_left h (sq_nonneg a) using 1
+  · field_simp [ha₀.ne']
+  · ring
+
+private theorem exteriorBlaschkeLog_nonneg {y a : ℝ} (hy : 0 ≤ y) (ha : y < a)
+    (γ : ℝ) : 0 ≤ exteriorBlaschkeLog y γ a := by
+  have hh : 0 ≤ a * y := mul_nonneg (hy.trans ha.le) hy
+  have hd : 0 < (a - y)^2 + γ^2 :=
+    add_pos_of_pos_of_nonneg (pow_pos (sub_pos.mpr ha) 2) (sq_nonneg γ)
+  unfold exteriorBlaschkeLog
+  exact mul_nonneg (by norm_num) (Real.log_nonneg ((le_div_iff₀ hd).mpr (by nlinarith)))
+
+/-- The integrated row has inverse-square height decay at each fixed Abel
+parameter. This ensures summability under the row bound already proved for the
+actual omitted quotient. -/
+private theorem mul_integratedExteriorBlaschkeLog_le_inv_height_sq {D y a : ℝ}
+    (hD : 1 ≤ D) (hy : 0 ≤ y) (hy₁ : y ≤ 1 / 2) (ha : 1 ≤ a) (γ : ℝ) :
+    a * integratedExteriorBlaschkeLog D y γ a ≤ 16 * a^2 / (1 + |γ|)^2 := by
+  have hasmall : y < a := by linarith
+  have ha₀ : 0 ≤ a := by linarith
+  have hD₀ : 0 < D := zero_lt_one.trans_le hD
+  have haq : 0 ≤ a^2 := sq_nonneg _
+  have hda : a ≤ D * a := by simpa using mul_le_mul_of_nonneg_right hD ha₀
+  have hpos : 0 < (a - y)^2 + γ^2 :=
+    add_pos_of_pos_of_nonneg (pow_pos (sub_pos.mpr hasmall) 2) (sq_nonneg γ)
+  have hd : (1 + |γ|)^2 / 8 ≤ (a - y)^2 + γ^2 := by
+    have hq : (1 / 4 : ℝ) ≤ (a - y)^2 := by
+      nlinarith [sq_nonneg (a - y - 1 / 2)]
+    nlinarith [sq_nonneg (|γ| - 1), sq_abs γ]
+  have hleft : 0 < (1 + |γ|)^2 / 8 := by positivity
+  calc
+    _ ≤ 2 * (a * exteriorBlaschkeLog y γ a) := by
+      unfold integratedExteriorBlaschkeLog
+      have h := mul_nonneg (inv_nonneg.mpr hD₀.le)
+        (exteriorBlaschkeLog_nonneg hy (hasmall.trans_le hda) γ)
+      linarith [mul_nonneg ha₀ h]
+    _ ≤ 2 * (2 * y * a^2 / ((a - y)^2 + γ^2)) :=
+      mul_le_mul_of_nonneg_left (mul_exteriorBlaschkeLog_le hy hasmall γ) (by norm_num)
+    _ = 4 * y * a^2 / ((a - y)^2 + γ^2) := by ring
+    _ ≤ 2 * a^2 / ((a - y)^2 + γ^2) :=
+      div_le_div_of_nonneg_right
+        (by nlinarith [mul_nonneg haq (show 0 ≤ 1 / 2 - y by linarith)]) hpos.le
+    _ ≤ 2 * a^2 / ((1 + |γ|)^2 / 8) :=
+      div_le_div_of_nonneg_left (by positivity) hleft hd
+    _ = _ := by rw [div_div_eq_mul_div]; ring
+
+private theorem isEmpty_of_weightedIntegratedTrace_vanishing {ι : Type*}
+    (D : ℝ) (weight y γ : ι → ℝ) (hD : 1 < D) (hw : ∀ i, 0 < weight i)
+    (hy : ∀ i, 0 < y i) (hymax : ∀ i, y i ≤ 1 / 2)
+    (hheight : Summable (fun i ↦ weight i / (1 + |γ i|)^2))
+    (hupper : ∀ ε > 0, ∃ᶠ a : ℝ in atTop,
+      a * (∑' i, weight i * integratedExteriorBlaschkeLog D (y i) (γ i) a) ≤ ε) :
+    IsEmpty ι := by
+  refine ⟨fun i ↦ ?_⟩
+  have hD₀ : 0 < D := zero_lt_one.trans hD
+  have hinv₀ : 0 < D⁻¹ := inv_pos.mpr hD₀
+  have hinv₁ : D⁻¹ < 1 := (inv_lt_one₀ hD₀).mpr hD
+  have hcoef : 0 < 4 * (1 - D⁻¹ ^ 2) := by
+    nlinarith [mul_pos (sub_pos.mpr hinv₁) (show 0 < 1 + D⁻¹ by positivity)]
+  let c := weight i * (4 * (1 - D⁻¹ ^ 2) * y i)
+  have hc : 0 < c := mul_pos (hw i) (mul_pos hcoef (hy i))
+  have hl : c ≤ c / 2 := by
+    apply le_of_tendsto_of_frequently
+      ((tendsto_mul_integratedExteriorBlaschkeLog hD₀ (hy i).le (γ i)).const_mul (weight i))
+    refine ((hupper _ (half_pos hc)).and_eventually (eventually_ge_atTop (1 : ℝ))).mono ?_
+    rintro a ⟨haB, ha⟩
+    let f (j : ι) := weight j * (a * integratedExteriorBlaschkeLog D (y j) (γ j) a)
+    have hf₀ (j : ι) : 0 ≤ f j :=
+      mul_nonneg (hw j).le (mul_nonneg (by linarith)
+        (integratedExteriorBlaschkeLog_nonneg hD.le (hy j).le (by linarith [hymax j])))
+    have hf : Summable f := by
+      refine (hheight.mul_left (16 * a^2)).of_nonneg_of_le hf₀ (fun j ↦ ?_)
+      calc
+        f j ≤ weight j * (16 * a^2 / (1 + |γ j|)^2) :=
+          mul_le_mul_of_nonneg_left
+            (mul_integratedExteriorBlaschkeLog_le_inv_height_sq hD.le
+              (hy j).le (hymax j) ha (γ j)) (hw j).le
+        _ = _ := by ring
+    refine (hf.le_tsum i (fun j _ ↦ hf₀ j)).trans ?_
+    have hsum : (∑' j, f j) =
+        a * (∑' j, weight j * integratedExteriorBlaschkeLog D (y j) (γ j) a) := by
+      rw [← tsum_mul_left]
+      exact tsum_congr fun j ↦ mul_left_comm (weight j) a _
+    exact hsum.trans_le haB
+  linarith
+
+private theorem integratedDetector_right_bound (χ : PontryaginDual C𝔽)
+    {α width D : ℝ} (hwidth : 0 ≤ width) (hwtarget : width < α) (hD : 1 < D)
+    (hcomparison :
+      let Z := {z : ℂ // 0 < poissonDivisor(χ, z) ∧ width < z.re - 1 / 2}
+      ∀ ε > 0, ∃ᶠ a : ℝ in atTop,
+        a * (∑' z : Z, (poissonDivisor(χ, z.val) : ℝ) *
+          (supportedLogBlaschkeLoss a (z.val.re - 1 / 2 - width) z.val.im -
+            D⁻¹ * supportedLogBlaschkeLoss (D * a) (z.val.re - 1 / 2 - width) z.val.im)) ≤ ε)
+    (z : ℂ) (hz : 0 < poissonDivisor(χ, z)) : z.re - 1 / 2 < α := by
+  let Z := {w : ℂ // 0 < poissonDivisor(χ, w) ∧ width < w.re - 1 / 2}
+  let W := {w : ℂ // 0 < poissonDivisor(χ, w)}
+  let y (w : Z) := w.val.re - 1 / 2 - width
+  let γ (w : Z) := w.val.im
+  let weight (w : Z) : ℝ := poissonDivisor(χ, w.val)
+  have hy (w : Z) : 0 < y w := sub_pos.mpr w.property.2
+  have hymax (w : Z) : y w ≤ 1 / 2 := by
+    dsimp [y]
+    linarith [inversionOddExterior_re_lt_one χ w.val w.property.1]
+  have hm (w : Z) : 0 < weight w := by
+    dsimp [weight]
+    exact_mod_cast w.property.1
+  let ι (w : Z) : W := ⟨w.val, w.property.1⟩
+  have hι : Function.Injective ι :=
+    fun v w hvw ↦ Subtype.ext (congrArg (fun x : W ↦ x.val) hvw)
+  have hwide : Summable (fun w : W ↦ (poissonDivisor(χ, w.val) : ℝ) / (1 + |w.val.im|)^2) :=
+    explicitFormulaCompletedHeckeL_summable_divisor_div_sq χ
+  have hheight : Summable (fun w : Z ↦ weight w / (1 + |γ w|)^2) :=
+    hwide.comp_injective (i := ι) hι
+  have hrow (y γ a : ℝ) :
+      integratedExteriorBlaschkeLog D y γ a =
+        supportedLogBlaschkeLoss a y γ - D⁻¹ * supportedLogBlaschkeLoss (D * a) y γ := by
+    unfold integratedExteriorBlaschkeLog exteriorBlaschkeLog supportedLogBlaschkeLoss
+    ring
+  have hupper (ε : ℝ) (hε : 0 < ε) : ∃ᶠ a : ℝ in atTop,
+      a * (∑' w : Z, weight w * integratedExteriorBlaschkeLog D (y w) (γ w) a) ≤ ε := by
+    simp only [hrow, y, γ, weight]
+    exact hcomparison ε hε
+  have he := isEmpty_of_weightedIntegratedTrace_vanishing D weight y γ hD hm hy hymax hheight hupper
+  by_contra! hright
+  exact he.false ⟨z, hz, hwtarget.trans_le hright⟩
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: An integrated upper with vanishing scaled size on a fixed receiving rail
+gives exterior cancellation. The smaller width includes the target edges,
+and the functional equation supplies cancellation on the reflected side. -/
+theorem traceFormula_exteriorZeros_of_integratedTrace_vanishing
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : Function.RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport C𝔽) (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0)
+    {α D : ℝ} (hD : 1 < D)
+    (hcomparison : ∀ χ : PontryaginDual C𝔽, (∀ t, χ (τ t) = 1) →
+      ∃ width ∈ Ico 0 α,
+        let Z := {z : ℂ // 0 < poissonDivisor(χ, z) ∧ width < z.re - 1 / 2}
+        ∀ ε > 0, ∃ᶠ a : ℝ in atTop,
+          a * (∑' z : Z, (poissonDivisor(χ, z.val) : ℝ) *
+            (supportedLogBlaschkeLoss a (z.val.re - 1 / 2 - width) z.val.im -
+              D⁻¹ * supportedLogBlaschkeLoss (D * a) (z.val.re - 1 / 2 - width) z.val.im)) ≤ ε) :
+    let Z := {z : {χ : PontryaginDual C𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < poissonDivisor(z.1.val, z.2) ∧ α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (poissonDivisor(z.val.1.val, z.val.2) : ℂ) *
+        modulatedFourierMellin m𝔽 univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩ μ𝔽 φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_normalized_right_bound τ hτ φ hφ
+  intro χ hχ z hz
+  obtain ⟨width, ⟨hwidth, hwtarget⟩, hcmp⟩ := hcomparison χ hχ
+  exact integratedDetector_right_bound χ hwidth hwtarget hD hcmp z hz
 
 open FormalMultilinearSeries
 open scoped ENNReal
