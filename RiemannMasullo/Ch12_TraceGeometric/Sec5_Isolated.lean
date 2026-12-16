@@ -37411,6 +37411,173 @@ theorem traceFormula_exteriorZeros_of_integratedTrace_vanishing
   obtain ⟨width, ⟨hwidth, hwtarget⟩, hcmp⟩ := hcomparison χ hχ
   exact integratedDetector_right_bound χ hwidth hwtarget hD hcmp z hz
 
+private theorem mul_integratedExteriorBlaschkeLog_le_offset {D y a : ℝ}
+    (hD : 1 ≤ D) (hy : 0 ≤ y) (hymax : y ≤ 1 / 2) (ha : 1 ≤ a) (γ : ℝ) :
+    a * integratedExteriorBlaschkeLog D y γ a ≤ 16 * y := by
+  have ha₀ : 0 ≤ a := by linarith
+  have hsmall : y < a := by linarith
+  have hda : a ≤ D * a := by simpa using mul_le_mul_of_nonneg_right hD ha₀
+  have hsub : 0 ≤ D⁻¹ * exteriorBlaschkeLog y γ (D * a) :=
+    mul_nonneg (inv_nonneg.mpr (zero_le_one.trans hD))
+      (exteriorBlaschkeLog_nonneg hy (hsmall.trans_le hda) γ)
+  have hden : 0 < (a - y)^2 + γ^2 :=
+    add_pos_of_pos_of_nonneg (pow_pos (sub_pos.mpr hsmall) 2) (sq_nonneg γ)
+  have hsq : a^2 ≤ 4 * ((a - y)^2 + γ^2) := by
+    nlinarith [mul_nonneg (show 0 ≤ a - 2 * y by linarith)
+      (show 0 ≤ 3 * a - 2 * y by linarith), sq_nonneg γ]
+  calc
+    _ ≤ 2 * (a * exteriorBlaschkeLog y γ a) := by
+      unfold integratedExteriorBlaschkeLog
+      linarith [mul_nonneg ha₀ hsub]
+    _ ≤ 2 * (2 * y * a^2 / ((a - y)^2 + γ^2)) :=
+      mul_le_mul_of_nonneg_left (mul_exteriorBlaschkeLog_le hy hsmall γ) (by norm_num)
+    _ ≤ _ := by
+      rw [← mul_div_assoc, div_le_iff₀ hden]
+      nlinarith [mul_le_mul_of_nonneg_right hsq hy]
+
+private theorem weightedIntegratedTrace_finset_le {ι : Type*}
+    (D B : ℝ) (weight y γ : ι → ℝ) (hD : 1 < D) (hw : ∀ i, 0 ≤ weight i)
+    (hy : ∀ i, 0 ≤ y i) (hymax : ∀ i, y i ≤ 1 / 2)
+    (hheight : Summable (fun i ↦ weight i / (1 + |γ i|)^2))
+    (hupper : ∃ᶠ a : ℝ in atTop,
+      a * (∑' i, weight i * integratedExteriorBlaschkeLog D (y i) (γ i) a) ≤ B)
+    (s : Finset ι) :
+    ∑ i ∈ s, weight i * (4 * (1 - D⁻¹ ^ 2) * y i) ≤ B := by
+  apply le_of_tendsto_of_frequently
+    (tendsto_finsetSum s fun i _ ↦
+      (tendsto_mul_integratedExteriorBlaschkeLog (zero_lt_one.trans hD) (hy i) (γ i)).const_mul
+        (weight i))
+  refine (hupper.and_eventually (eventually_ge_atTop (1 : ℝ))).mono ?_
+  rintro a ⟨haB, ha⟩
+  let f (i : ι) := weight i * (a * integratedExteriorBlaschkeLog D (y i) (γ i) a)
+  have hf₀ (i : ι) : 0 ≤ f i :=
+    mul_nonneg (hw i) (mul_nonneg (by linarith)
+      (integratedExteriorBlaschkeLog_nonneg hD.le (hy i) (by linarith [hymax i])))
+  have hf : Summable f := by
+    refine (hheight.mul_left (16 * a^2)).of_nonneg_of_le hf₀ (fun i ↦ ?_)
+    calc
+      f i ≤ weight i * (16 * a^2 / (1 + |γ i|)^2) :=
+        mul_le_mul_of_nonneg_left
+          (mul_integratedExteriorBlaschkeLog_le_inv_height_sq hD.le
+            (hy i) (hymax i) ha (γ i)) (hw i)
+      _ = _ := by ring
+  refine (hf.sum_le_tsum s (fun i _ ↦ hf₀ i)).trans ?_
+  have hsum : (∑' i, f i) =
+      a * (∑' i, weight i * integratedExteriorBlaschkeLog D (y i) (γ i) a) := by
+    rw [← tsum_mul_left]
+    exact tsum_congr fun i ↦ mul_left_comm (weight i) a _
+  exact hsum.trans_le haB
+
+private theorem weightedIntegratedTrace_tendsto_of_frequently_bounded {ι : Type*}
+    (D B : ℝ) (weight y γ : ι → ℝ) (hD : 1 < D) (hw : ∀ i, 0 ≤ weight i)
+    (hy : ∀ i, 0 ≤ y i) (hymax : ∀ i, y i ≤ 1 / 2)
+    (hheight : Summable (fun i ↦ weight i / (1 + |γ i|)^2))
+    (hupper : ∃ᶠ a : ℝ in atTop,
+      a * (∑' i, weight i * integratedExteriorBlaschkeLog D (y i) (γ i) a) ≤ B) :
+    Summable (fun i ↦ weight i * y i) ∧
+      Tendsto (fun a : ℝ ↦ a * ∑' i, weight i * integratedExteriorBlaschkeLog D (y i) (γ i) a)
+        atTop (𝓝 (4 * (1 - D⁻¹ ^ 2) * ∑' i, weight i * y i)) := by
+  let k := 4 * (1 - D⁻¹ ^ 2)
+  have hD₀ : 0 < D := zero_lt_one.trans hD
+  have hinv₀ : 0 < D⁻¹ := inv_pos.mpr hD₀
+  have hinv₁ : D⁻¹ < 1 := (inv_lt_one₀ hD₀).mpr hD
+  have hk : 0 < k := by
+    dsimp [k]
+    nlinarith [mul_pos (sub_pos.mpr hinv₁) (show 0 < 1 + D⁻¹ by positivity)]
+  have hs : Summable (fun i ↦ weight i * y i) := by
+    refine summable_of_sum_le (c := B / k) (fun i ↦ mul_nonneg (hw i) (hy i)) fun s ↦ ?_
+    apply (le_div_iff₀ hk).2
+    calc
+      (∑ i ∈ s, weight i * y i) * k =
+          ∑ i ∈ s, weight i * (4 * (1 - D⁻¹ ^ 2) * y i) := by
+        rw [Finset.sum_mul]
+        apply Finset.sum_congr rfl
+        intro i _
+        dsimp [k]
+        ring
+      _ ≤ B := weightedIntegratedTrace_finset_le D B weight y γ hD hw hy hymax hheight hupper s
+  refine ⟨hs, ?_⟩
+  have h := tendsto_tsum_of_dominated_convergence (hs.mul_left (16 : ℝ))
+    (fun i ↦ (tendsto_mul_integratedExteriorBlaschkeLog hD₀ (hy i) (γ i)).const_mul (weight i))
+    (show ∀ᶠ a : ℝ in atTop, ∀ i,
+      ‖weight i * (a * integratedExteriorBlaschkeLog D (y i) (γ i) a)‖ ≤ 16 * (weight i * y i) by
+      filter_upwards [eventually_ge_atTop (1 : ℝ)] with a ha i
+      rw [Real.norm_of_nonneg (mul_nonneg (hw i) (mul_nonneg (by linarith)
+        (integratedExteriorBlaschkeLog_nonneg hD.le (hy i) (by linarith [hymax i]))))]
+      simpa only [mul_left_comm] using
+        mul_le_mul_of_nonneg_left
+          (mul_integratedExteriorBlaschkeLog_le_offset hD.le (hy i) (hymax i) ha (γ i)) (hw i))
+  have harg (a : ℝ) :
+      (∑' i, weight i * (a * integratedExteriorBlaschkeLog D (y i) (γ i) a)) =
+        a * (∑' i, weight i * integratedExteriorBlaschkeLog D (y i) (γ i) a) := by
+    rw [← tsum_mul_left]
+    exact tsum_congr fun i ↦ mul_left_comm (weight i) a _
+  have hval : (∑' i, weight i * (4 * (1 - D⁻¹ ^ 2) * y i)) =
+      4 * (1 - D⁻¹ ^ 2) * ∑' i, weight i * y i := by
+    rw [← tsum_mul_left]
+    exact tsum_congr fun i ↦ mul_left_comm (weight i) k (y i)
+  simpa only [harg, hval] using h
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: A cofinal upper bound on the scaled logarithmic comparison
+forces finite multiplicity-weighted horizontal excess. The comparison then has
+an exact limit, and every strictly wider right exterior has only finitely many sites. -/
+theorem integratedTrace_offsetLimit_of_frequently_bounded
+    (χ : PontryaginDual C𝔽) {width D B : ℝ} (hwidth : 0 ≤ width) (hD : 1 < D) :
+    let Z := {z : ℂ // 0 < poissonDivisor(χ, z) ∧ width < z.re - 1 / 2}
+    let mass (z : Z) := (poissonDivisor(χ, z.val) : ℝ) * (z.val.re - 1 / 2 - width)
+    let comparison (a : ℝ) := a * ∑' z : Z, (poissonDivisor(χ, z.val) : ℝ) *
+      (supportedLogBlaschkeLoss a (z.val.re - 1 / 2 - width) z.val.im -
+        D⁻¹ * supportedLogBlaschkeLoss (D * a) (z.val.re - 1 / 2 - width) z.val.im)
+    (∃ᶠ a in atTop, comparison a ≤ B) →
+      Summable mass ∧
+        Tendsto comparison atTop (𝓝 (4 * (1 - D⁻¹ ^ 2) * ∑' z : Z, mass z)) ∧
+        ∀ δ > 0, {z : ℂ | 0 < poissonDivisor(χ, z) ∧ width + δ ≤ z.re - 1 / 2}.Finite := by
+  intro Z mass comparison hcmp
+  let W := {z : ℂ // 0 < poissonDivisor(χ, z)}
+  let y (z : Z) := z.val.re - 1 / 2 - width
+  let γ (z : Z) := z.val.im
+  let weight (z : Z) : ℝ := poissonDivisor(χ, z.val)
+  have hy (z : Z) : 0 ≤ y z := sub_nonneg.mpr z.property.2.le
+  have hymax (z : Z) : y z ≤ 1 / 2 := by
+    dsimp [y]
+    linarith [inversionOddExterior_re_lt_one χ z.val z.property.1]
+  have hw (z : Z) : 1 ≤ weight z := by
+    dsimp [weight]
+    have hz := z.property.1
+    exact_mod_cast (show (1 : ℤ) ≤ poissonDivisor(χ, z.val) by omega)
+  let ι (z : Z) : W := ⟨z.val, z.property.1⟩
+  have hι : Function.Injective ι :=
+    fun v w hvw ↦ Subtype.ext (congrArg (fun z : W ↦ z.val) hvw)
+  have hwide : Summable (fun z : W ↦ (poissonDivisor(χ, z.val) : ℝ) / (1 + |z.val.im|)^2) :=
+    explicitFormulaCompletedHeckeL_summable_divisor_div_sq χ
+  have hheight : Summable (fun z : Z ↦ weight z / (1 + |γ z|)^2) :=
+    hwide.comp_injective (i := ι) hι
+  have hrow (y γ a : ℝ) :
+      integratedExteriorBlaschkeLog D y γ a =
+        supportedLogBlaschkeLoss a y γ - D⁻¹ * supportedLogBlaschkeLoss (D * a) y γ := by
+    unfold integratedExteriorBlaschkeLog exteriorBlaschkeLog supportedLogBlaschkeLoss
+    ring
+  have hcomparison :
+      comparison = fun a ↦ a * ∑' z : Z, weight z * integratedExteriorBlaschkeLog D (y z) (γ z) a := by
+    ext a
+    simp only [comparison, hrow, y, γ, weight]
+  rw [hcomparison] at hcmp ⊢
+  obtain ⟨hmass, hlim⟩ := weightedIntegratedTrace_tendsto_of_frequently_bounded
+    D B weight y γ hD (fun z ↦ zero_le_one.trans (hw z)) hy hymax hheight hcmp
+  refine ⟨hmass, hlim, fun δ hδ ↦ ?_⟩
+  let E := {z : ℂ | 0 < poissonDivisor(χ, z) ∧ width + δ ≤ z.re - 1 / 2}
+  let j (z : E) : Z := ⟨z.val, z.property.1, by linarith [z.property.2]⟩
+  have hj : Function.Injective j :=
+    fun u v huv ↦ Subtype.ext (congrArg (fun z : Z ↦ z.val) huv)
+  apply Set.finite_coe_iff.mp
+  apply Finite.of_summable_const hδ
+  refine (hmass.comp_injective hj).of_nonneg_of_le (fun _ ↦ hδ.le) (fun z ↦ ?_)
+  have hyδ : δ ≤ y (j z) := by
+    dsimp [y, j]
+    linarith [z.property.2]
+  exact hyδ.trans (le_mul_of_one_le_left (hy _) (hw _))
+
 open FormalMultilinearSeries
 open scoped ENNReal
 
