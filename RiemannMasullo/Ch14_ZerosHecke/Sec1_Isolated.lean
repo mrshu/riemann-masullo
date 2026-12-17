@@ -204,4 +204,227 @@ theorem positiveWidthIdentity_of_pairedLogPrefix
 
 end
 
+section PairedResolvent
+
+/-- The sum of the real parts of the two resolvents at the shifted exterior zero. -/
+def pairedExteriorResolventRow (b d γ a : ℝ) : ℝ :=
+  (a + (d + b)) / ((a + (d + b)) ^ 2 + γ ^ 2) +
+    (a + (d - b)) / ((a + (d - b)) ^ 2 + γ ^ 2)
+
+private theorem pairedExteriorResolventRow_nonneg {b d a : ℝ}
+    (hb : 0 < b) (hd : b < d) (ha : 0 < a) (γ : ℝ) :
+    0 ≤ pairedExteriorResolventRow b d γ a := by
+  unfold pairedExteriorResolventRow
+  have hp : 0 ≤ a + (d + b) := by linarith
+  have hm : 0 ≤ a + (d - b) := by linarith
+  positivity
+
+private theorem tendsto_mul_shiftedResolvent (y γ : ℝ) :
+    Tendsto (fun a : ℝ ↦ a * ((a + y) / ((a + y) ^ 2 + γ ^ 2))) atTop (𝓝 1) := by
+  have hy : Tendsto (fun a : ℝ ↦ 1 + y * a⁻¹) atTop (𝓝 1) := by
+    simpa only [mul_zero, add_zero] using
+      tendsto_const_nhds.add (tendsto_inv_atTop_zero.const_mul y)
+  have hg : Tendsto (fun a : ℝ ↦ γ * a⁻¹) atTop (𝓝 0) := by
+    simpa only [mul_zero] using tendsto_inv_atTop_zero.const_mul γ
+  have hd : Tendsto (fun a : ℝ ↦ (1 + y * a⁻¹)^2 + (γ * a⁻¹)^2) atTop (𝓝 1) := by
+    simpa only [one_pow, zero_pow (by decide : 2 ≠ 0), add_zero] using
+      (hy.pow 2).add (hg.pow 2)
+  have h := hy.div hd one_ne_zero
+  rw [div_one] at h
+  refine h.congr' ?_
+  filter_upwards [eventually_gt_atTop (0 : ℝ)] with a ha
+  have hn : a * (a + y) = a^2 * (1 + y * a⁻¹) := by field_simp [ha.ne']
+  have he : (a + y)^2 + γ^2 = a^2 * ((1 + y * a⁻¹)^2 + (γ * a⁻¹)^2) := by
+    field_simp [ha.ne']
+  rw [← mul_div_assoc, hn, he, mul_div_mul_left _ _ (pow_ne_zero _ ha.ne')]
+  rfl
+
+private theorem tendsto_mul_pairedExteriorResolventRow (b d γ : ℝ) :
+    Tendsto (fun a : ℝ ↦ a * pairedExteriorResolventRow b d γ a) atTop (𝓝 2) := by
+  simpa only [pairedExteriorResolventRow, mul_add, one_add_one_eq_two] using
+    (tendsto_mul_shiftedResolvent (d + b) γ).add (tendsto_mul_shiftedResolvent (d - b) γ)
+
+private theorem pairedExteriorLogLoss_prefix_le_resolvent
+    {b ell : ℝ} (hb : 0 < b) (hell : 0 < ell) (d γ : ℝ)
+    (a : ℕ → ℝ) (ha : Tendsto a atTop atTop)
+    (hscale : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) / a n) atTop (𝓝 ell⁻¹)) :
+    ∀ᶠ n : ℕ in atTop,
+      (∑ j ∈ Finset.range n, pairedExteriorLogLoss b d γ (a j)) ≤
+        3 * b * ∑ j ∈ Finset.range n, pairedExteriorResolventRow b d γ (a j) := by
+  have hraw : Tendsto (fun x : ℝ ↦
+      x * (3 * b * pairedExteriorResolventRow b d γ x - pairedExteriorLogLoss b d γ x))
+      atTop (𝓝 (2 * b)) := by
+    have h := ((tendsto_mul_pairedExteriorResolventRow b d γ).const_mul (3 * b)).sub
+      (tendsto_mul_pairedExteriorLogLoss b d γ)
+    rw [show 3 * b * 2 - 4 * b = 2 * b by ring] at h
+    convert h using 1
+    ext x
+    ring
+  have h := hscale.mul (hraw.comp ha)
+  have hlim : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) *
+    (3 * b * pairedExteriorResolventRow b d γ (a n) - pairedExteriorLogLoss b d γ (a n)))
+    atTop (𝓝 (ell⁻¹ * (2 * b))) := by
+    refine h.congr' ?_
+    filter_upwards [ha.eventually_gt_atTop 0] with n hn
+    dsimp [Function.comp_def]
+    field_simp [hn.ne']
+  have hc : 0 < ell⁻¹ * (2 * b) := by positivity
+  filter_upwards [harmonicPrefix_eventually_ge_of_positive_weighted_limit hc hlim] with n hn
+  rw [Finset.sum_sub_distrib, ← Finset.mul_sum] at hn
+  have hl : 0 ≤ Real.log ((n : ℝ) + 1) := Real.log_nonneg (by linarith [Nat.cast_nonneg (α := ℝ) n])
+  have hp : 0 ≤ (ell⁻¹ * (2 * b)) / 4 * Real.log (n + 1) := mul_nonneg (by positivity) hl
+  linarith
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "C𝔽" => IdeleClassGroup (𝓞 F) F
+local notation "divHecke" => fun (χ : PontryaginDual C𝔽) =>
+  MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ
+local notation "ExteriorZeros(" χ "," b ")" =>
+  {z : ℂ // 0 < divHecke χ z ∧ b < Complex.re z - 1 / 2}
+
+private theorem divHecke_pos_of_order_pos (χ : PontryaginDual C𝔽) (s : ℂ)
+    (hs : 0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) s) :
+    0 < divHecke χ s := by
+  obtain ⟨hm, hL⟩ := explicitFormulaCompletedHeckeL_spec χ
+  have ht : meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) 2 ≠ ⊤ := by
+    intro htop
+    have hp : 0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) 2 := by simp [htop]
+    have := completedHeckeL_continuation_zeros χ _ hm hL (by norm_num : 0 < (2 : ℂ).re) hp
+    norm_num at this
+  have horder := WithTop.coe_untop₀_of_ne_top
+    (hm.meromorphicOn.meromorphicOrderAt_ne_top_of_isPreconnected
+      isPreconnected_univ (mem_univ _) (mem_univ s) ht)
+  rw [MeromorphicOn.divisor_apply hm.meromorphicOn (mem_univ s)]
+  exact WithTop.coe_lt_coe.mp (horder.symm ▸ hs)
+
+private theorem shiftedResolvent_le_decay {a c : ℝ} (ha : 0 < a)
+    (hac : a ≤ c) (hca : c ≤ a + 1) (y t : ℝ) :
+    c / (c ^ 2 + (y - t) ^ 2) ≤
+      ((a + 1) * (2 * ((1 + |t|) ^ 2 / a ^ 2 + 1))) / (1 + |y|) ^ 2 := by
+  have hc : 0 < c := ha.trans_le hac
+  have ha2 : 0 < a^2 := by positivity
+  have hden : 0 < c^2 + (y - t)^2 := by positivity
+  have hy : 0 < (1 + |y|)^2 := by positivity
+  have htri : |y| ≤ |t| + |y - t| := by
+    calc
+      |y| = |(y - t) + t| := by rw [sub_add_cancel]
+      _ ≤ |y - t| + |t| := abs_add_le _ _
+      _ = |t| + |y - t| := add_comm _ _
+  have hsq : (1 + |y|)^2 ≤ 2 * ((1 + |t|)^2 + (y - t)^2) := by
+    calc
+      _ ≤ (1 + |t| + |y - t|)^2 := by
+        exact pow_le_pow_left₀ (by positivity) (by linarith only [htri]) 2
+      _ ≤ _ := by nlinarith [sq_nonneg (1 + |t| - |y - t|), sq_abs (y - t)]
+  let q := (1 + |t|)^2 / a^2
+  have hq : 0 ≤ q := by dsimp [q]; positivity
+  have hqac : (1 + |t|)^2 ≤ q * c^2 := by
+    calc
+      _ = q * a^2 := by dsimp [q]; field_simp
+      _ ≤ _ := by gcongr
+  apply (div_le_div_iff₀ hden hy).2
+  calc
+    c * (1 + |y|)^2 ≤ (a + 1) * (2 * ((1 + |t|)^2 + (y - t)^2)) :=
+      mul_le_mul hca hsq (by positivity) (by positivity)
+    _ ≤ (a + 1) * (2 * ((q + 1) * (c^2 + (y - t)^2))) := by
+      gcongr
+      nlinarith [mul_nonneg hq (sq_nonneg (y - t)), sq_nonneg c]
+    _ = _ := by dsimp [q]; ring
+
+/-- The multiplicity-weighted sum of the exterior resolvent rows on a positive receiving rail. -/
+def pairedExteriorResolventTrace (χ : PontryaginDual C𝔽) (b t a : ℝ) : ℝ :=
+  ∑' z : ExteriorZeros(χ, b), ((divHecke χ z.val) : ℝ) *
+    pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a
+
+/-- The companion zero count bounds the multiplicity-weighted resolvent series. -/
+theorem summable_pairedExteriorResolventTrace (χ : PontryaginDual C𝔽)
+    {b a : ℝ} (hb : 0 < b) (ha : 0 < a) (t : ℝ) :
+    Summable (fun z : ExteriorZeros(χ, b) ↦ ((divHecke χ z.val) : ℝ) *
+      pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a) := by
+  let i : ExteriorZeros(χ, b) → {z : ℂ // 0 < divHecke χ z} :=
+    fun z ↦ ⟨z.val, z.property.1⟩
+  have hi : Function.Injective i := by
+    intro x y h
+    apply Subtype.ext
+    exact congrArg (fun u : {u : ℂ // 0 < divHecke χ u} ↦ u.val) h
+  let K := (a + 1) * (2 * ((1 + |t|) ^ 2 / a ^ 2 + 1))
+  have hs := (explicitFormulaCompletedHeckeL_summable_divisor_div_sq χ).comp_injective hi
+  have hmajor := hs.mul_left (2 * K)
+  refine Summable.of_nonneg_of_le (fun z ↦ ?_) (fun z ↦ ?_) hmajor
+  · have hm : (0 : ℝ) ≤ (divHecke χ z.val : ℝ) := by exact_mod_cast z.property.1.le
+    exact mul_nonneg hm (pairedExteriorResolventRow_nonneg hb z.property.2 ha _)
+  · have hd := z.property.2
+    have hstrip := explicitFormulaCompletedHeckeL_zero_re_mem χ z.property.1
+    have hp := shiftedResolvent_le_decay (c := a + (z.val.re - 1 / 2 + b))
+      ha (by linarith) (by linarith [hstrip.2]) z.val.im t
+    have hm := shiftedResolvent_le_decay (c := a + (z.val.re - 1 / 2 - b))
+      ha (by linarith) (by linarith [hstrip.2]) z.val.im t
+    have hr : pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a ≤
+        2 * K / (1 + |z.val.im|)^2 := by
+      dsimp [pairedExteriorResolventRow]
+      rw [mul_div_assoc, two_mul]
+      exact add_le_add hp hm
+    have hz : (0 : ℝ) ≤ (divHecke χ z.val : ℝ) := by exact_mod_cast z.property.1.le
+    calc
+      _ ≤ (divHecke χ z.val : ℝ) * (2 * K / (1 + |z.val.im|)^2) :=
+        mul_le_mul_of_nonneg_left hr hz
+      _ = _ := by dsimp [i, Function.comp_def]; ring
+
+private theorem pairedExteriorResolventRow_le_trace (χ : PontryaginDual C𝔽)
+    {b a : ℝ} (hb : 0 < b) (ha : 0 < a) (t : ℝ) (z : ExteriorZeros(χ, b)) :
+    pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a ≤
+      pairedExteriorResolventTrace χ b t a := by
+  have hnon (r : ExteriorZeros(χ, b)) :
+      0 ≤ pairedExteriorResolventRow b (r.val.re - 1 / 2) (r.val.im - t) a :=
+    pairedExteriorResolventRow_nonneg hb r.property.2 ha _
+  have hm : (1 : ℝ) ≤ (divHecke χ z.val : ℝ) := by
+    exact_mod_cast (Int.add_one_le_iff.mpr z.property.1 : 0 + 1 ≤ divHecke χ z.val)
+  calc
+    pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a =
+        1 * pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a := by rw [one_mul]
+    _ ≤ ((divHecke χ z.val) : ℝ) *
+        pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a :=
+      mul_le_mul_of_nonneg_right hm (hnon z)
+    _ ≤ _ := (summable_pairedExteriorResolventTrace χ hb ha t).le_tsum z (fun r _ ↦
+      mul_nonneg (by exact_mod_cast r.property.1.le) (hnon r))
+
+/-- For arbitrarily narrow widths, the prefix of the summed exterior resolvent rows is
+cofinally sublogarithmic along a positive asymptotically linear receiving sequence. -/
+def PairedResolventPrefixBound (F : Type*) [Field F] [NumberField F] : Prop :=
+  ∀ (χ : PontryaginDual (IdeleClassGroup (𝓞 F) F)) (α : ℝ), 0 < α →
+    ∃ b ∈ Ioo 0 α, ∃ ell > 0, ∃ t : ℝ, ∃ a : ℕ → ℝ,
+      (∀ j, 0 < a j) ∧ Tendsto a atTop atTop ∧
+      Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) / a n) atTop (𝓝 ell⁻¹) ∧
+      ∀ ε > 0, ∃ᶠ n : ℕ in atTop,
+        (∑ j ∈ Finset.range n, pairedExteriorResolventTrace χ b t (a j)) ≤
+          ε * Real.log (n + 1)
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: A cofinally sublogarithmic prefix of the positive exterior resolvent
+sum implies the positive-width identity. -/
+theorem positiveWidthIdentity_of_pairedResolventPrefix
+    (hcomparison : PairedResolventPrefixBound F) :
+    GRHCriterion.positiveWidthIdentity F := by
+  apply positiveWidthIdentity_of_pairedLogPrefix
+  intro χ α hα
+  obtain ⟨b, hb, ell, hell, t, a, hpos, ha, hscale, hupper⟩ := hcomparison χ α hα
+  let D (n : ℕ) := 3 * b * ∑ j ∈ Finset.range n, pairedExteriorResolventTrace χ b t (a j)
+  refine ⟨b, hb, ell, hell, t, a, ha, hscale, D, ?_, ?_⟩
+  · intro z hz hzb
+    let r : ExteriorZeros(χ, b) := ⟨z, divHecke_pos_of_order_pos χ z hz, hzb⟩
+    filter_upwards [pairedExteriorLogLoss_prefix_le_resolvent hb.1 hell
+      (z.re - 1 / 2) (z.im - t) a ha hscale] with n hn
+    refine hn.trans (mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun j _ ↦ ?_) (by positivity [hb.1]))
+    exact pairedExteriorResolventRow_le_trace χ hb.1 (hpos j) t r
+  · intro ε hε
+    have hc : 0 < 3 * b := by positivity [hb.1]
+    refine (hupper (ε / (3 * b)) (div_pos hε hc)).mono ?_
+    intro n hn
+    dsimp [D]
+    calc
+      _ ≤ 3 * b * ((ε / (3 * b)) * Real.log (n + 1)) := mul_le_mul_of_nonneg_left hn hc.le
+      _ = _ := by rw [← mul_assoc, mul_div_cancel₀ _ hc.ne']
+
+end PairedResolvent
+
 end RiemannMasullo.Isolated
