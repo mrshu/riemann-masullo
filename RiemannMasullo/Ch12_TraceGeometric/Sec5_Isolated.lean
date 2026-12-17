@@ -37411,6 +37411,106 @@ theorem traceFormula_exteriorZeros_of_integratedTrace_vanishing
   obtain ⟨width, ⟨hwidth, hwtarget⟩, hcmp⟩ := hcomparison χ hχ
   exact integratedDetector_right_bound χ hwidth hwtarget hD hcmp z hz
 
+private def smallUpper (u : ℕ → ℝ) : Prop :=
+  ∀ ε > 0, ∀ᶠ n in atTop, u n ≤ ε
+
+private def scaleDifference (root : ℝ) (u : ℕ → ℝ) (n : ℕ) : ℝ :=
+  root * u n - u (n + 1)
+
+private theorem smallUpper_of_scaleDifference {R root : ℝ} {u : ℕ → ℝ}
+    (hR : 1 < R) (hroot : R ≤ root)
+    (hscale : Tendsto (fun n ↦ u n / R ^ n) atTop (𝓝 0))
+    (hstep : smallUpper (scaleDifference root u)) : smallUpper u := by
+  intro ε hε
+  have hroot' : 1 < root := hR.trans_le hroot
+  obtain ⟨N, hN⟩ := eventually_atTop.1 (hstep ((root - 1) * ε) (by positivity))
+  filter_upwards [eventually_ge_atTop N] with n hn
+  by_contra! hbad
+  have hgrow (k : ℕ) : ε + root ^ k * (u n - ε) ≤ u (n + k) := by
+    induction k with
+    | zero => simp
+    | succ k ih =>
+      have hnext := hN (n + k) (by omega)
+      simp only [scaleDifference] at hnext
+      change ε + root ^ (k + 1) * (u n - ε) ≤ u (n + k + 1)
+      rw [pow_succ]
+      nlinarith [mul_le_mul_of_nonneg_left ih (show 0 ≤ root by linarith)]
+  let c : ℝ := (u n - ε) / R ^ n
+  have hc : 0 < c := by dsimp [c]; positivity
+  have hlower (k : ℕ) : c ≤ u (n + k) / R ^ (n + k) := by
+    have hpow : R ^ k ≤ root ^ k := pow_le_pow_left₀ (by linarith) hroot k
+    apply (le_div_iff₀ (by positivity : 0 < R ^ (n + k))).2
+    rw [pow_add]
+    calc
+      c * (R ^ n * R ^ k) = R ^ k * (u n - ε) := by
+        dsimp [c]
+        field_simp
+      _ ≤ root ^ k * (u n - ε) := mul_le_mul_of_nonneg_right hpow (sub_nonneg.mpr hbad.le)
+      _ ≤ u (n + k) := by linarith [hgrow k]
+  obtain ⟨M, hM⟩ := eventually_atTop.1 (hscale.eventually (gt_mem_nhds hc))
+  have h := hM (n + M) (by omega)
+  exact (not_lt_of_ge (hlower M)) h
+
+private theorem smallUpper_of_scaleDifferences {R : ℝ} {u : ℕ → ℝ}
+    (hR : 1 < R) (hscale : Tendsto (fun n ↦ u n / R ^ n) atTop (𝓝 0))
+    (roots : List ℝ) (hroots : ∀ root ∈ roots, R ≤ root)
+    (hstep : smallUpper (roots.foldl (fun g root ↦ scaleDifference root g) u)) : smallUpper u := by
+  induction roots generalizing u with
+  | nil => exact hstep
+  | cons root roots ih =>
+    have hnext := ((hscale.comp (tendsto_add_atTop_nat 1)).const_mul R)
+    have hnormalized : Tendsto (fun n ↦ scaleDifference root u n / R ^ n) atTop (𝓝 0) := by
+      have h := (hscale.const_mul root).sub hnext
+      simp only [mul_zero, sub_zero, Function.comp_apply] at h
+      convert h using 1
+      ext n
+      simp only [scaleDifference, pow_succ]
+      field_simp [show R ≠ 0 by linarith]
+    apply smallUpper_of_scaleDifference hR (hroots root (List.mem_cons_self ..)) hscale
+    exact ih hnormalized (fun q hq ↦ hroots q (List.mem_cons_of_mem _ hq)) hstep
+
+/-- Paper: Theorem 12.5.1.1, pp. 519–520.
+Reconstruction: A vanishing one-sided upper bound for geometric scale differences
+of the receiving-rail detector implies exterior cancellation. The detector must
+dominate the scaled integrated Blaschke comparison along cofinal probe widths. Its
+growth is sublinear in the geometric scale. Each factor acts by `g n ↦ root * g n - g (n + 1)`
+with `root` at least the scale ratio. -/
+theorem traceFormula_exteriorZeros_of_geometricTraceDifferences
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (hτ : Function.RightInverse τ (ideleClassNorm F))
+    (φ : BruhatCompactSupport C𝔽) (hφ : ∀ g : (ideleClassNorm F).ker, φ.val g = 0)
+    {α D R : ℝ} (hD : 1 < D) (hR : 1 < R)
+    (roots : List ℝ) (hroots : ∀ root ∈ roots, R ≤ root)
+    (hcomparison : ∀ χ : PontryaginDual C𝔽, (∀ t, χ (τ t) = 1) →
+      ∃ width ∈ Ico 0 α, ∃ a : ℕ → ℝ, ∃ trace : ℕ → ℝ,
+        Tendsto a atTop atTop ∧
+        Tendsto (fun n ↦ trace n / R ^ n) atTop (𝓝 0) ∧
+        (∀ᶠ n in atTop,
+          let Z := {z : ℂ // 0 < poissonDivisor(χ, z) ∧ width < z.re - 1 / 2}
+          a n * (∑' z : Z, (poissonDivisor(χ, z.val) : ℝ) *
+            (supportedLogBlaschkeLoss (a n) (z.val.re - 1 / 2 - width) z.val.im -
+              D⁻¹ * supportedLogBlaschkeLoss (D * a n)
+                (z.val.re - 1 / 2 - width) z.val.im)) ≤ trace n) ∧
+        (∀ ε > 0, ∀ᶠ n in atTop,
+          roots.foldl (fun g root n ↦ root * g n - g (n + 1)) trace n ≤ ε)) :
+    let Z := {z : {χ : PontryaginDual C𝔽 // ∀ t : ℝ≥0ˣ, χ (τ t) = 1} × ℂ //
+      0 < poissonDivisor(z.1.val, z.2) ∧ α ≤ |z.2.re - 1 / 2|}
+    HasSum (fun z : Z ↦
+      (poissonDivisor(z.val.1.val, z.val.2) : ℂ) *
+        modulatedFourierMellin m𝔽 univ
+          ⟨isProperMap_ideleClassNorm F, ideleClassNorm_ne_one (F := F)⟩ μ𝔽 φ.val
+          (ideleClassNormTwist z.val.1.val (z.val.2 - 1 / 2))) 0 := by
+  apply traceFormula_exteriorZeros_of_integratedTrace_vanishing τ hτ φ hφ hD
+  intro χ hχ
+  obtain ⟨width, hwidth, a, trace, ha, hscale, hdom, hdiff⟩ := hcomparison χ hχ
+  refine ⟨width, hwidth, ?_⟩
+  dsimp only
+  intro ε hε
+  have hupper := smallUpper_of_scaleDifferences hR hscale roots hroots hdiff
+  apply ha.frequently
+  apply Filter.Eventually.frequently
+  filter_upwards [hdom, hupper ε hε] with n hn huppern
+  exact hn.trans huppern
+
 private theorem mul_integratedExteriorBlaschkeLog_le_offset {D y a : ℝ}
     (hD : 1 ≤ D) (hy : 0 ≤ y) (hymax : y ≤ 1 / 2) (ha : 1 ≤ a) (γ : ℝ) :
     a * integratedExteriorBlaschkeLog D y γ a ≤ 16 * y := by
