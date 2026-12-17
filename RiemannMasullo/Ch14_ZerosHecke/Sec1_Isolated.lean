@@ -73,14 +73,16 @@ private theorem tendsto_mul_pairedExteriorLogLoss
   rw [show 2 * (d + b) - 2 * (d - b) = 4 * b by ring] at h
   simpa only [pairedExteriorLogLoss, pairedPrefixBlaschkeLog, mul_sub] using h
 
-private theorem harmonicPrefix_eventually_ge_of_positive_weighted_limit
-    {u : ℕ → ℝ} {c : ℝ} (hc : 0 < c)
+private theorem harmonicPrefix_eventually_ge_of_lt_weighted_limit
+    {u : ℕ → ℝ} {c₀ c : ℝ} (hc₀ : 0 ≤ c₀) (hc : c₀ < c)
     (hu : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) * u n) atTop (𝓝 c)) :
-    ∀ᶠ n : ℕ in atTop, c / 4 * Real.log (n + 1) ≤ ∑ j ∈ Finset.range n, u j := by
-  have hev : ∀ᶠ j in atTop, c / 2 < ((j + 1 : ℕ) : ℝ) * u j :=
-    hu.eventually (Ioi_mem_nhds (by linarith))
+    ∀ᶠ n : ℕ in atTop, c₀ * Real.log (n + 1) ≤ ∑ j ∈ Finset.range n, u j := by
+  let d := (c₀ + c) / 2
+  have hgap : 0 < d - c₀ := by dsimp [d]; linarith
+  have hev : ∀ᶠ j in atTop, d < ((j + 1 : ℕ) : ℝ) * u j :=
+    hu.eventually (Ioi_mem_nhds (by dsimp [d]; linarith))
   obtain ⟨k, hk⟩ := eventually_atTop.1 hev
-  let v (j : ℕ) : ℝ := c / 2 * (((j + 1 : ℕ) : ℝ)⁻¹)
+  let v (j : ℕ) : ℝ := d * (((j + 1 : ℕ) : ℝ)⁻¹)
   have hv (j : ℕ) (hj : k ≤ j) : v j ≤ u j := by
     have hjp : (0 : ℝ) < ((j + 1 : ℕ) : ℝ) := by positivity
     have h := (div_lt_iff₀ hjp).2 (by simpa [mul_comm] using hk j hj)
@@ -95,22 +97,28 @@ private theorem harmonicPrefix_eventually_ge_of_positive_weighted_limit
     have htail : (∑ j ∈ Finset.range r, v (k + j)) ≤ ∑ j ∈ Finset.range r, u (k + j) :=
       Finset.sum_le_sum fun j _ ↦ hv (k + j) (Nat.le_add_right k j)
     linarith
-  have hsum (n : ℕ) : (∑ j ∈ Finset.range n, v j) = c / 2 * (harmonic n : ℝ) := by
+  have hsum (n : ℕ) : (∑ j ∈ Finset.range n, v j) = d * (harmonic n : ℝ) := by
     simp [v, harmonic, Rat.cast_sum, Rat.cast_inv, Rat.cast_natCast, Finset.mul_sum]
   have hnat : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ)) atTop atTop :=
     tendsto_natCast_atTop_atTop.comp (tendsto_add_atTop_nat 1)
   have hlog : Tendsto (fun n : ℕ ↦ Real.log ((n + 1 : ℕ) : ℝ)) atTop atTop :=
     Real.tendsto_log_atTop.comp hnat
-  have hlarge : ∀ᶠ n in atTop, C / (c / 4) ≤ Real.log ((n + 1 : ℕ) : ℝ) :=
+  have hlarge : ∀ᶠ n in atTop, C / (d - c₀) ≤ Real.log ((n + 1 : ℕ) : ℝ) :=
     hlog.eventually_ge_atTop _
   filter_upwards [eventually_ge_atTop k, hlarge] with n hn hnlarge
   have hl := log_add_one_le_harmonic n
-  have hab := (div_le_iff₀ (by linarith : 0 < c / 4)).1 hnlarge
-  have hmult := mul_le_mul_of_nonneg_left hl (by linarith : 0 ≤ c / 2)
+  have hab := (div_le_iff₀ hgap).1 hnlarge
+  have hmult := mul_le_mul_of_nonneg_left hl (by linarith : 0 ≤ d)
   have hs := hp n hn
   rw [hsum] at hs
   rw [Nat.cast_add, Nat.cast_one] at hl hab hmult
   linarith
+
+private theorem harmonicPrefix_eventually_ge_of_positive_weighted_limit
+    {u : ℕ → ℝ} {c : ℝ} (hc : 0 < c)
+    (hu : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) * u n) atTop (𝓝 c)) :
+    ∀ᶠ n : ℕ in atTop, c / 4 * Real.log (n + 1) ≤ ∑ j ∈ Finset.range n, u j :=
+  harmonicPrefix_eventually_ge_of_lt_weighted_limit (by positivity) (by linarith) hu
 
 private theorem pairedExteriorLogLoss_harmonicPrefix
     {b ell : ℝ} (hb : 0 < b) (hell : 0 < ell) (d γ : ℝ)
@@ -424,6 +432,119 @@ theorem positiveWidthIdentity_of_pairedResolventPrefix
     calc
       _ ≤ 3 * b * ((ε / (3 * b)) * Real.log (n + 1)) := mul_le_mul_of_nonneg_left hn hc.le
       _ = _ := by rw [← mul_assoc, mul_div_cancel₀ _ hc.ne']
+
+private theorem tendsto_weighted_pairedExteriorResolventRow
+    {ell : ℝ} (b d γ : ℝ) (a : ℕ → ℝ) (ha : Tendsto a atTop atTop)
+    (hscale : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) / a n) atTop (𝓝 ell⁻¹)) :
+    Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) * pairedExteriorResolventRow b d γ (a n))
+      atTop (𝓝 (2 * ell⁻¹)) := by
+  have h := hscale.mul ((tendsto_mul_pairedExteriorResolventRow b d γ).comp ha)
+  rw [mul_comm ell⁻¹ (2 : ℝ)] at h
+  refine h.congr' ?_
+  filter_upwards [ha.eventually_gt_atTop 0] with n hn
+  dsimp [Function.comp_def]
+  field_simp [hn.ne']
+
+/-- Each unit of exterior multiplicity contributes at least `2 / ell` to any
+cofinal logarithmic upper bound on the positive resolvent prefix. -/
+theorem exteriorMultiplicity_le_of_pairedResolventPrefix
+    (χ : PontryaginDual C𝔽) {b ell c : ℝ} (hb : 0 < b) (hc : 0 ≤ c)
+    (t : ℝ) (a : ℕ → ℝ) (hpos : ∀ j, 0 < a j) (ha : Tendsto a atTop atTop)
+    (hscale : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) / a n) atTop (𝓝 ell⁻¹))
+    (hupper : ∃ᶠ n : ℕ in atTop,
+      (∑ j ∈ Finset.range n, pairedExteriorResolventTrace χ b t (a j)) ≤
+        c * Real.log (n + 1))
+    (s : Finset ExteriorZeros(χ, b)) :
+    (2 * ell⁻¹) * (∑ z ∈ s, (divHecke χ z.val : ℝ)) ≤ c := by
+  by_contra! hbad
+  let w (z : ExteriorZeros(χ, b)) : ℝ := divHecke χ z.val
+  let u (j : ℕ) : ℝ := ∑ z ∈ s, w z *
+    pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) (a j)
+  let d : ℝ := (2 * ell⁻¹) * ∑ z ∈ s, w z
+  have hd : c < d := hbad
+  let q := (c + d) / 2
+  have hcq : c < q := by dsimp [q]; linarith
+  have hqd : q < d := by dsimp [q]; linarith
+  have hlim : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) * u n) atTop (𝓝 d) := by
+    have h := tendsto_finsetSum s fun z _ ↦
+      (tendsto_weighted_pairedExteriorResolventRow b (z.val.re - 1 / 2)
+        (z.val.im - t) a ha hscale).const_mul (w z)
+    simpa only [u, d, Finset.mul_sum, mul_assoc, mul_comm, mul_left_comm] using h
+  have hrow := harmonicPrefix_eventually_ge_of_lt_weighted_limit (hc.trans hcq.le) hqd hlim
+  have hsum (n : ℕ) :
+      ∑ j ∈ Finset.range n, u j ≤ ∑ j ∈ Finset.range n, pairedExteriorResolventTrace χ b t (a j) := by
+    refine Finset.sum_le_sum fun j _ ↦ ?_
+    exact (summable_pairedExteriorResolventTrace χ hb (hpos j) t).sum_le_tsum s
+      (fun z _ ↦ mul_nonneg (by dsimp [w]; exact_mod_cast z.property.1.le)
+        (pairedExteriorResolventRow_nonneg hb z.property.2 (hpos j) _))
+  have hlog : ∀ᶠ n : ℕ in atTop, 0 < Real.log ((n : ℝ) + 1) := by
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    exact Real.log_pos (by exact_mod_cast show 1 < n + 1 by omega)
+  obtain ⟨n, hn, hl, hp⟩ := (hupper.and_eventually (hrow.and hlog)).exists
+  exact (not_lt_of_ge ((hl.trans (hsum n)).trans hn)) (mul_lt_mul_of_pos_right hcq hp)
+
+/-- A cofinal logarithmic upper bound on the positive resolvent prefix forces
+the exterior divisor to have finite support. -/
+theorem finite_exteriorZeros_of_pairedResolventPrefix
+    (χ : PontryaginDual C𝔽) {b ell c : ℝ} (hb : 0 < b) (hell : 0 < ell) (hc : 0 ≤ c)
+    (t : ℝ) (a : ℕ → ℝ) (hpos : ∀ j, 0 < a j) (ha : Tendsto a atTop atTop)
+    (hscale : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) / a n) atTop (𝓝 ell⁻¹))
+    (hupper : ∃ᶠ n : ℕ in atTop,
+      (∑ j ∈ Finset.range n, pairedExteriorResolventTrace χ b t (a j)) ≤
+        c * Real.log (n + 1)) :
+    Finite ExteriorZeros(χ, b) := by
+  classical
+  apply not_infinite_iff_finite.mp
+  intro hinfinite
+  let _ : Infinite ExteriorZeros(χ, b) := hinfinite
+  have hp : 0 < 2 * ell⁻¹ := by positivity
+  obtain ⟨k, hk⟩ := exists_nat_gt (c / (2 * ell⁻¹))
+  obtain ⟨s, hs⟩ := Finset.exists_card_eq (α := ExteriorZeros(χ, b)) k
+  have hm : (k : ℝ) ≤ ∑ z ∈ s, (divHecke χ z.val : ℝ) := by
+    calc
+      _ = ∑ _z ∈ s, (1 : ℝ) := by simp [hs]
+      _ ≤ _ := Finset.sum_le_sum fun z _ ↦ by
+        exact_mod_cast (Int.add_one_le_iff.mpr z.property.1 : 0 + 1 ≤ divHecke χ z.val)
+  have hc' := exteriorMultiplicity_le_of_pairedResolventPrefix χ hb hc t a hpos ha hscale hupper s
+  exact (not_lt_of_ge ((mul_le_mul_of_nonneg_left hm hp.le).trans hc'))
+    (by simpa [mul_comm] using (div_lt_iff₀ hp).mp hk)
+
+/-- At arbitrarily narrow widths the summed resolvent prefix has a cofinal logarithmic
+upper bound with coefficient strictly below the contribution of one exterior row. -/
+def PairedResolventPrefixStrictBound (F : Type*) [Field F] [NumberField F] : Prop :=
+  ∀ (χ : PontryaginDual (IdeleClassGroup (𝓞 F) F)) (α : ℝ), 0 < α →
+    ∃ b ∈ Ioo 0 α, ∃ ell > 0, ∃ t : ℝ, ∃ a : ℕ → ℝ,
+      (∀ j, 0 < a j) ∧ Tendsto a atTop atTop ∧
+      Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) / a n) atTop (𝓝 ell⁻¹) ∧
+      ∃ c ∈ Ico 0 (2 * ell⁻¹), ∃ᶠ n : ℕ in atTop,
+        (∑ j ∈ Finset.range n, pairedExteriorResolventTrace χ b t (a j)) ≤
+          c * Real.log (n + 1)
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: A cofinal logarithmic upper bound below the one-row coefficient
+already implies the positive-width identity. -/
+theorem positiveWidthIdentity_of_pairedResolventPrefixStrict
+    (hcomparison : PairedResolventPrefixStrictBound F) :
+    GRHCriterion.positiveWidthIdentity F := by
+  classical
+  apply positiveWidthIdentity_of_pairedResolventPrefix
+  intro χ α hα
+  obtain ⟨b, hb, ell, hell, t, a, hpos, ha, hscale, c, hc, hupper⟩ := hcomparison χ α hα
+  let _ : IsEmpty ExteriorZeros(χ, b) := ⟨fun z ↦ by
+    have hm : (1 : ℝ) ≤ (divHecke χ z.val : ℝ) := by
+      exact_mod_cast (Int.add_one_le_iff.mpr z.property.1 : 0 + 1 ≤ divHecke χ z.val)
+    have h := exteriorMultiplicity_le_of_pairedResolventPrefix χ hb.1 hc.1
+      t a hpos ha hscale hupper {z}
+    rw [Finset.sum_singleton] at h
+    have hrow : 2 * ell⁻¹ ≤ (2 * ell⁻¹) * (divHecke χ z.val : ℝ) := by
+      simpa using mul_le_mul_of_nonneg_left hm (by positivity : 0 ≤ 2 * ell⁻¹)
+    exact (not_lt_of_ge (hrow.trans h)) hc.2⟩
+  refine ⟨b, hb, ell, hell, t, a, hpos, ha, hscale, ?_⟩
+  intro ε hε
+  apply (Eventually.of_forall ?_).frequently
+  intro n
+  have hn : 0 ≤ Real.log ((n : ℝ) + 1) := Real.log_nonneg (by linarith [Nat.cast_nonneg (α := ℝ) n])
+  simpa [pairedExteriorResolventTrace] using mul_nonneg hε.le hn
 
 end PairedResolvent
 
