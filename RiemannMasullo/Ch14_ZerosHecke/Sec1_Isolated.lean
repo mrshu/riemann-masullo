@@ -9,7 +9,7 @@ import Mathlib.NumberTheory.Harmonic.ZetaAsymp
 /-!
 # A paired Blaschke criterion for the positive-width identity
 
-This isolates a receiving-rail estimate that would imply condition (1) of
+This isolates receiving-rail and wide ordinate estimates for condition (1) of
 Theorem 14.1.0.1 in the edition of 7 December 2026.
 -/
 
@@ -552,6 +552,250 @@ theorem positiveWidthIdentity_of_pairedResolventPrefixStrict
   intro n
   have hn : 0 ≤ Real.log ((n : ℝ) + 1) := Real.log_nonneg (by linarith [Nat.cast_nonneg (α := ℝ) n])
   simpa [pairedExteriorResolventTrace] using mul_nonneg hε.le hn
+
+open MeasureTheory
+
+private theorem continuous_shiftedResolvent (c γ : ℝ) (hc : 0 < c) :
+    Continuous (fun t : ℝ ↦ c / (c ^ 2 + (γ - t) ^ 2)) := by
+  refine continuous_const.div
+    (continuous_const.add ((continuous_const.sub continuous_id).pow 2)) ?_
+  intro t
+  change c ^ 2 + (γ - t) ^ 2 ≠ 0
+  exact ne_of_gt (show 0 < c ^ 2 + (γ - t) ^ 2 by positivity)
+
+private theorem shiftedResolvent_intervalIntegral (c γ T : ℝ) (hc : 0 < c) :
+    (∫ t in -T..T, c / (c ^ 2 + (γ - t) ^ 2)) =
+      Real.arctan ((T - γ) / c) + Real.arctan ((T + γ) / c) := by
+  let f (t : ℝ) := Real.arctan ((t - γ) / c)
+  have hderiv (t : ℝ) : HasDerivAt f (c / (c ^ 2 + (γ - t) ^ 2)) t := by
+    have hlin : HasDerivAt (fun u : ℝ ↦ (u - γ) / c) (1 / c) t :=
+      ((hasDerivAt_id t).sub_const γ).div_const c
+    have h := (Real.hasDerivAt_arctan ((t - γ) / c)).comp t hlin
+    have hden : 0 < c ^ 2 + (γ - t) ^ 2 := by positivity
+    have hden' : 1 + ((t - γ) / c) ^ 2 = (c ^ 2 + (γ - t) ^ 2) / c ^ 2 := by
+      field_simp [hc.ne']
+      ring
+    have heq : 1 / (1 + ((t - γ) / c) ^ 2) * (1 / c) =
+        c / (c ^ 2 + (γ - t) ^ 2) := by
+      rw [hden']
+      field_simp [hc.ne', hden.ne']
+    rw [heq] at h
+    exact h
+  have hint : IntervalIntegrable (fun t : ℝ ↦ c / (c ^ 2 + (γ - t) ^ 2)) volume (-T) T :=
+    (continuous_shiftedResolvent c γ hc).intervalIntegrable (-T) T
+  rw [intervalIntegral.integral_eq_sub_of_hasDerivAt (fun t _ ↦ hderiv t) hint]
+  dsimp [f]
+  rw [show -T - γ = -(T + γ) by ring, neg_div, Real.arctan_neg, sub_neg_eq_add]
+
+private theorem tendsto_arctan_ordinateWindow {a : ℝ → ℝ} (y c : ℝ)
+    (hpos : 0 ≤ y) (ha : ∀ T > 0, 0 < a T)
+    (hscale : Tendsto (fun T ↦ a T / T) atTop (𝓝 0)) :
+    Tendsto (fun T ↦ Real.arctan ((T + c) / (a T + y))) atTop (𝓝 (Real.pi / 2)) := by
+  have hn : Tendsto (fun T ↦ a T / T + y / T) atTop (𝓝 0) := by
+    simpa only [add_zero, id_eq] using hscale.add (tendsto_id.const_div_atTop y)
+  have hd : Tendsto (fun T : ℝ ↦ 1 + c / T) atTop (𝓝 1) := by
+    simpa only [add_zero, id_eq] using tendsto_const_nhds.add (tendsto_id.const_div_atTop c)
+  have hsmall : Tendsto (fun T ↦ (a T + y) / (T + c)) atTop (𝓝[>] 0) := by
+    refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
+    · have h := hn.div hd one_ne_zero
+      simp only [zero_div] at h
+      refine h.congr' ?_
+      filter_upwards [eventually_gt_atTop (0 : ℝ), eventually_gt_atTop (-c)] with T hT hcT
+      have hTc : 0 < T + c := by linarith
+      change (a T / T + y / T) / (1 + c / T) = (a T + y) / (T + c)
+      have hden : 1 + c / T = (T + c) / T := by field_simp
+      rw [← add_div, hden]
+      field_simp [hT.ne', hTc.ne']
+    · filter_upwards [eventually_gt_atTop (0 : ℝ), eventually_gt_atTop (-c)] with T hT hcT
+      change 0 < (a T + y) / (T + c)
+      exact div_pos (add_pos_of_pos_of_nonneg (ha T hT) hpos) (by linarith)
+  have hbig : Tendsto (fun T ↦ (T + c) / (a T + y)) atTop atTop := by
+    have h := hsmall.inv_tendsto_nhdsGT_zero
+    change Tendsto (fun T ↦ ((a T + y) / (T + c))⁻¹) atTop atTop at h
+    simpa only [inv_div] using h
+  exact (Real.tendsto_arctan_atTop.mono_right nhdsWithin_le_nhds).comp hbig
+
+private theorem tendsto_shiftedResolvent_ordinateWindow {a : ℝ → ℝ} (y γ : ℝ)
+    (hpos : 0 ≤ y) (ha : ∀ T > 0, 0 < a T)
+    (hscale : Tendsto (fun T ↦ a T / T) atTop (𝓝 0)) :
+    Tendsto (fun T ↦ ∫ t in -T..T,
+      (a T + y) / ((a T + y) ^ 2 + (γ - t) ^ 2)) atTop (𝓝 Real.pi) := by
+  have h := (tendsto_arctan_ordinateWindow y (-γ) hpos ha hscale).add
+    (tendsto_arctan_ordinateWindow y γ hpos ha hscale)
+  rw [show Real.pi / 2 + Real.pi / 2 = Real.pi by ring] at h
+  refine h.congr' ?_
+  filter_upwards [eventually_gt_atTop (0 : ℝ)] with T hT
+  rw [shiftedResolvent_intervalIntegral _ _ _ (add_pos_of_pos_of_nonneg (ha T hT) hpos),
+    sub_eq_add_neg]
+
+private theorem tendsto_pairedExteriorResolvent_ordinateWindow {a : ℝ → ℝ}
+    {b d : ℝ} (hb : 0 < b) (hd : b < d) (γ : ℝ)
+    (ha : ∀ T > 0, 0 < a T)
+    (hscale : Tendsto (fun T ↦ a T / T) atTop (𝓝 0)) :
+    Tendsto (fun T ↦ ∫ t in -T..T,
+      pairedExteriorResolventRow b d (γ - t) (a T)) atTop (𝓝 (2 * Real.pi)) := by
+  have hp : 0 ≤ d + b := by linarith
+  have hm : 0 ≤ d - b := by linarith
+  have h := (tendsto_shiftedResolvent_ordinateWindow (d + b) γ hp ha hscale).add
+    (tendsto_shiftedResolvent_ordinateWindow (d - b) γ hm ha hscale)
+  rw [← two_mul] at h
+  refine h.congr' ?_
+  filter_upwards [eventually_gt_atTop (0 : ℝ)] with T hT
+  have hcont (r : ℝ) (hr : 0 ≤ r) :
+      Continuous (fun t : ℝ ↦ (a T + r) / ((a T + r) ^ 2 + (γ - t) ^ 2)) :=
+    continuous_shiftedResolvent _ _ (add_pos_of_pos_of_nonneg (ha T hT) hr)
+  simp only [pairedExteriorResolventRow, intervalIntegral.integral_add
+    ((hcont _ hp).intervalIntegrable _ _) ((hcont _ hm).intervalIntegrable _ _)]
+
+private def exteriorOrdinateRow (χ : PontryaginDual C𝔽) (b a : ℝ)
+    (z : ExteriorZeros(χ, b)) (t : ℝ) : ℝ :=
+  (divHecke χ z.val : ℝ) * pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a
+
+private theorem exteriorOrdinateRow_nonneg (χ : PontryaginDual C𝔽) {b a : ℝ}
+    (hb : 0 < b) (ha : 0 < a) (z : ExteriorZeros(χ, b)) (t : ℝ) :
+    0 ≤ exteriorOrdinateRow χ b a z t := by
+  unfold exteriorOrdinateRow
+  exact mul_nonneg (by exact_mod_cast z.property.1.le)
+    (pairedExteriorResolventRow_nonneg hb z.property.2 ha _)
+
+private theorem continuous_exteriorOrdinateRow (χ : PontryaginDual C𝔽) {b a : ℝ}
+    (hb : 0 < b) (ha : 0 < a) (z : ExteriorZeros(χ, b)) :
+    Continuous (exteriorOrdinateRow χ b a z) := by
+  have hplus : 0 < a + (z.val.re - 1 / 2 + b) := by linarith [z.property.2]
+  have hminus : 0 < a + (z.val.re - 1 / 2 - b) := by linarith [z.property.2]
+  unfold exteriorOrdinateRow pairedExteriorResolventRow
+  exact continuous_const.mul
+    ((continuous_shiftedResolvent _ _ hplus).add (continuous_shiftedResolvent _ _ hminus))
+
+private theorem pairedExteriorResolventTrace_continuousOn (χ : PontryaginDual C𝔽)
+    {b a T : ℝ} (hb : 0 < b) (ha : 0 < a) :
+    ContinuousOn (fun t ↦ pairedExteriorResolventTrace χ b t a) (Icc (-T) T) := by
+  let i : ExteriorZeros(χ, b) → {z : ℂ // 0 < divHecke χ z} :=
+    fun z ↦ ⟨z.val, z.property.1⟩
+  have hi : Function.Injective i := by
+    intro x y h
+    apply Subtype.ext
+    exact congrArg (fun u : {u : ℂ // 0 < divHecke χ u} ↦ u.val) h
+  let K := (a + 1) * (2 * ((1 + T) ^ 2 / a ^ 2 + 1))
+  have hs := (explicitFormulaCompletedHeckeL_summable_divisor_div_sq χ).comp_injective hi
+  have hmajor := hs.mul_left (2 * K)
+  refine continuousOn_tsum (fun z ↦ (continuous_exteriorOrdinateRow χ hb ha z).continuousOn)
+    hmajor (fun z t ht ↦ ?_)
+  have hd := z.property.2
+  have hstrip := explicitFormulaCompletedHeckeL_zero_re_mem χ z.property.1
+  have hp := shiftedResolvent_le_decay (c := a + (z.val.re - 1 / 2 + b))
+    ha (by linarith) (by linarith [hstrip.2]) z.val.im t
+  have hm := shiftedResolvent_le_decay (c := a + (z.val.re - 1 / 2 - b))
+    ha (by linarith) (by linarith [hstrip.2]) z.val.im t
+  have hK : (a + 1) * (2 * ((1 + |t|) ^ 2 / a ^ 2 + 1)) ≤ K := by
+    dsimp [K]
+    have ht' : |t| ≤ T := abs_le.mpr ht
+    gcongr
+  change ‖exteriorOrdinateRow χ b a z t‖ ≤ _
+  rw [Real.norm_eq_abs, abs_of_nonneg (exteriorOrdinateRow_nonneg χ hb ha z t)]
+  have hrow : pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a ≤
+      2 * K / (1 + |z.val.im|)^2 := by
+    dsimp [pairedExteriorResolventRow]
+    rw [mul_div_assoc, two_mul]
+    exact add_le_add (hp.trans (by gcongr)) (hm.trans (by gcongr))
+  have hz : (0 : ℝ) ≤ (divHecke χ z.val : ℝ) := by exact_mod_cast z.property.1.le
+  calc
+    _ ≤ (divHecke χ z.val : ℝ) * (2 * K / (1 + |z.val.im|)^2) :=
+      mul_le_mul_of_nonneg_left hrow hz
+    _ = _ := by dsimp [i, Function.comp_def]; ring
+
+/-- The receiving-center integral normalized by the mass of one paired row. -/
+def pairedExteriorResolventOrdinateIntegral (χ : PontryaginDual C𝔽) (b T a : ℝ) : ℝ :=
+  (∫ t in -T..T, pairedExteriorResolventTrace χ b t a) / (2 * Real.pi)
+
+private theorem exteriorOrdinateSubset_le_integral (χ : PontryaginDual C𝔽)
+    {b a T : ℝ} (hb : 0 < b) (ha : 0 < a) (hT : 0 ≤ T)
+    (s : Finset ExteriorZeros(χ, b)) :
+    (∑ z ∈ s, ∫ t in -T..T, exteriorOrdinateRow χ b a z t) ≤
+      ∫ t in -T..T, pairedExteriorResolventTrace χ b t a := by
+  have hcont (z : ExteriorZeros(χ, b)) := continuous_exteriorOrdinateRow χ hb ha z
+  have hT' : -T ≤ T := by linarith
+  rw [← intervalIntegral.integral_finsetSum (fun z _ ↦ (hcont z).intervalIntegrable _ _)]
+  refine intervalIntegral.integral_mono_on hT'
+    ((continuous_finsetSum _ fun z _ ↦ hcont z).intervalIntegrable _ _)
+    ((pairedExteriorResolventTrace_continuousOn χ hb ha).intervalIntegrable_of_Icc hT') ?_
+  intro t _
+  exact (summable_pairedExteriorResolventTrace χ hb ha t).sum_le_tsum s
+    (fun z _ ↦ exteriorOrdinateRow_nonneg χ hb ha z t)
+
+/-- Every cofinal constant upper bound on the wide ordinate integral bounds the full
+multiplicity of each finite subset of exterior zeros. -/
+theorem exteriorMultiplicity_le_of_pairedResolventOrdinateIntegral
+    (χ : PontryaginDual C𝔽) {b c : ℝ} (hb : 0 < b)
+    (a : ℝ → ℝ) (ha : ∀ T > 0, 0 < a T)
+    (hscale : Tendsto (fun T ↦ a T / T) atTop (𝓝 0))
+    (hupper : ∃ᶠ T in atTop, pairedExteriorResolventOrdinateIntegral χ b T (a T) ≤ c)
+    (s : Finset ExteriorZeros(χ, b)) :
+    ∑ z ∈ s, (divHecke χ z.val : ℝ) ≤ c := by
+  let u (T : ℝ) := (∑ z ∈ s, ∫ t in -T..T, exteriorOrdinateRow χ b (a T) z t) / (2 * Real.pi)
+  have hlim_row (z : ExteriorZeros(χ, b)) : Tendsto
+      (fun T ↦ ∫ t in -T..T, exteriorOrdinateRow χ b (a T) z t) atTop
+      (𝓝 ((divHecke χ z.val : ℝ) * (2 * Real.pi))) := by
+    simpa only [exteriorOrdinateRow, intervalIntegral.integral_const_mul] using
+      (tendsto_pairedExteriorResolvent_ordinateWindow hb z.property.2 z.val.im ha
+        hscale).const_mul (divHecke χ z.val : ℝ)
+  have hlim' := tendsto_finsetSum s fun z _ ↦ hlim_row z
+  have hlim : Tendsto u atTop (𝓝 (∑ z ∈ s, (divHecke χ z.val : ℝ))) := by
+    have hp : (2 * Real.pi : ℝ) ≠ 0 := by positivity
+    simpa only [u, ← Finset.sum_mul, mul_div_cancel_right₀ _ hp] using
+      hlim'.div_const (2 * Real.pi)
+  by_contra! hbad
+  have ht := hlim.eventually (lt_mem_nhds hbad)
+  have hle : ∀ᶠ T in atTop, u T ≤ pairedExteriorResolventOrdinateIntegral χ b T (a T) := by
+    filter_upwards [eventually_gt_atTop (0 : ℝ)] with T hT
+    exact div_le_div_of_nonneg_right
+      (exteriorOrdinateSubset_le_integral χ hb (ha T hT) hT.le s) (by positivity)
+  obtain ⟨T, hT, hlow, hle⟩ := (hupper.and_eventually (ht.and hle)).exists
+  exact hlow.not_ge (hle.trans hT)
+
+/-- A wide ordinate integral strictly below one excludes all right exterior zeros. -/
+theorem isEmpty_exteriorZeros_of_pairedResolventOrdinateIntegral
+    (χ : PontryaginDual C𝔽) {b c : ℝ} (hb : 0 < b) (hc : c < 1)
+    (a : ℝ → ℝ) (ha : ∀ T > 0, 0 < a T)
+    (hscale : Tendsto (fun T ↦ a T / T) atTop (𝓝 0))
+    (hupper : ∃ᶠ T in atTop, pairedExteriorResolventOrdinateIntegral χ b T (a T) ≤ c) :
+    IsEmpty ExteriorZeros(χ, b) := by
+  classical
+  refine ⟨fun z ↦ ?_⟩
+  have h := exteriorMultiplicity_le_of_pairedResolventOrdinateIntegral χ hb a ha hscale hupper {z}
+  rw [Finset.sum_singleton] at h
+  have hm : (1 : ℝ) ≤ (divHecke χ z.val : ℝ) := by
+    exact_mod_cast (Int.add_one_le_iff.mpr z.property.1 : 0 + 1 ≤ divHecke χ z.val)
+  exact hc.not_ge (hm.trans h)
+
+/-- The wide ordinate criterion uses a sublinear receiving scale and a cofinal upper
+bound below the mass of one row at each arbitrarily narrow width. -/
+def PairedResolventOrdinateBound (F : Type*) [Field F] [NumberField F] : Prop :=
+  ∀ (χ : PontryaginDual (IdeleClassGroup (𝓞 F) F)) (α : ℝ), 0 < α →
+    ∃ b ∈ Ioo 0 α, ∃ a : ℝ → ℝ, (∀ T > 0, 0 < a T) ∧
+      Tendsto (fun T ↦ a T / T) atTop (𝓝 0) ∧
+      ∃ c < 1, ∃ᶠ T in atTop, pairedExteriorResolventOrdinateIntegral χ b T (a T) ≤ c
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: The wide ordinate integral criterion implies the positive-width identity. -/
+theorem positiveWidthIdentity_of_pairedResolventOrdinate
+    (hcomparison : PairedResolventOrdinateBound F) :
+    GRHCriterion.positiveWidthIdentity F := by
+  apply GRHCriterion.positiveWidthIdentity_of_zerosOnCriticalLine F
+  have hright (χ : PontryaginDual C𝔽) (z : ℂ)
+      (hz : 0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) z) :
+      z.re ≤ 1 / 2 := by
+    by_contra! hbad
+    obtain ⟨b, hb, a, ha, hscale, c, hc, hupper⟩ :=
+      hcomparison χ (z.re - 1 / 2) (sub_pos.mpr hbad)
+    exact (isEmpty_exteriorZeros_of_pairedResolventOrdinateIntegral χ hb.1 hc
+      a ha hscale hupper).false ⟨z, divHecke_pos_of_order_pos χ z hz, hb.2⟩
+  intro χ z hz
+  have href : 0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ⁻¹) (1 - z) :=
+    (explicitFormulaCompletedHeckeL_order_reflect χ z).symm ▸ hz
+  have hleft := hright χ⁻¹ (1 - z) href
+  rw [Complex.sub_re, Complex.one_re] at hleft
+  linarith [hright χ z hz]
 
 end PairedResolvent
 
