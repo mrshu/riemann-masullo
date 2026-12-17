@@ -1,8 +1,10 @@
 module
 
 public import RiemannMasullo.Ch14_ZerosHecke.Sec1
+import RiemannMasullo.Ch14_ZerosHecke.Comparisons
 import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
 import Mathlib.NumberTheory.Harmonic.Bounds
+import Mathlib.NumberTheory.Harmonic.ZetaAsymp
 
 /-!
 # A paired Blaschke criterion for the positive-width identity
@@ -291,9 +293,8 @@ local notation "divHecke" => fun (χ : PontryaginDual C𝔽) =>
 local notation "ExteriorZeros(" χ "," b ")" =>
   {z : ℂ // 0 < divHecke χ z ∧ b < Complex.re z - 1 / 2}
 
-private theorem divHecke_pos_of_order_pos (χ : PontryaginDual C𝔽) (s : ℂ)
-    (hs : 0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) s) :
-    0 < divHecke χ s := by
+private theorem meromorphicOrderAt_eq_divHecke (χ : PontryaginDual C𝔽) (s : ℂ) :
+    meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) s = (divHecke χ s : WithTop ℤ) := by
   obtain ⟨hm, hL⟩ := explicitFormulaCompletedHeckeL_spec χ
   have ht : meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) 2 ≠ ⊤ := by
     intro htop
@@ -304,7 +305,13 @@ private theorem divHecke_pos_of_order_pos (χ : PontryaginDual C𝔽) (s : ℂ)
     (hm.meromorphicOn.meromorphicOrderAt_ne_top_of_isPreconnected
       isPreconnected_univ (mem_univ _) (mem_univ s) ht)
   rw [MeromorphicOn.divisor_apply hm.meromorphicOn (mem_univ s)]
-  exact WithTop.coe_lt_coe.mp (horder.symm ▸ hs)
+  exact horder.symm
+
+private theorem divHecke_pos_of_order_pos (χ : PontryaginDual C𝔽) (s : ℂ)
+    (hs : 0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) s) :
+    0 < divHecke χ s := by
+  rw [meromorphicOrderAt_eq_divHecke χ s] at hs
+  exact WithTop.coe_lt_coe.mp hs
 
 private theorem shiftedResolvent_le_decay {a c : ℝ} (ha : 0 < a)
     (hac : a ≤ c) (hca : c ≤ a + 1) (y t : ℝ) :
@@ -547,5 +554,230 @@ theorem positiveWidthIdentity_of_pairedResolventPrefixStrict
   simpa [pairedExteriorResolventTrace] using mul_nonneg hε.le hn
 
 end PairedResolvent
+
+section Rational
+
+open Complex MeasureTheory
+open scoped ComplexConjugate Real
+
+private abbrev thetaPair := HurwitzZeta.hurwitzEvenFEPair 0
+
+private theorem thetaKernel_real_nonneg (u : ℝ) (hu : 0 < u) : 0 ≤ (thetaPair.f_modif u).re := by
+  have hlarge (v : ℝ) (hv : 1 < v) : 0 ≤ (thetaPair.f_modif v).re := by
+    have hsum := HurwitzZeta.hasSum_int_evenKernel₀ 0 (zero_lt_one.trans hv)
+    have hnn := hsum.nonneg (fun n ↦ by split <;> positivity)
+    simpa [WeakFEPair.f_modif, WeakFEPair.f, thetaPair, HurwitzZeta.hurwitzEvenFEPair,
+      indicator_of_mem (mem_Ioi.mpr hv), indicator_of_notMem (notMem_Ioo_of_ge hv.le)] using hnn
+  rcases lt_trichotomy u 1 with h | rfl | h
+  · have hinv : 1 < 1 / u := (lt_one_div one_pos hu).2 (by simpa using h)
+    have hr := thetaPair.hf_modif_FE (1 / u) (one_div_pos.mpr hu)
+    have hg : thetaPair.g_modif = thetaPair.f_modif := by
+      simp [WeakFEPair.f_modif, WeakFEPair.g_modif, thetaPair, HurwitzZeta.hurwitzEvenFEPair,
+        HurwitzZeta.evenKernel_eq_cosKernel_of_zero]
+    rw [hg] at hr
+    rw [show 1 / (1 / u) = u by simp] at hr
+    rw [hr]
+    simpa only [smul_eq_mul, show thetaPair.ε = 1 by rfl, one_mul, mul_re, ofReal_re, ofReal_im,
+      zero_mul, sub_zero] using
+      mul_nonneg (Real.rpow_nonneg (one_div_pos.mpr hu).le thetaPair.k) (hlarge _ hinv)
+  · simp [WeakFEPair.f_modif]
+  · exact hlarge u h
+
+private def thetaIntegrand (s u : ℝ) : ℂ := (u : ℂ) ^ ((s : ℂ) / 2 - 1) • thetaPair.f_modif u
+
+private theorem thetaIntegrand_int (s : ℝ) : IntegrableOn (thetaIntegrand s) (Ioi 0) :=
+  (thetaPair.isStrongFEPair_toStrongFEPair.hasMellin ((s : ℂ) / 2)).1
+
+private theorem thetaIntegrand_re {u : ℝ} (hu : 0 < u) (s : ℝ) :
+    (thetaIntegrand s u).re = u ^ (s / 2 - 1) * (thetaPair.f_modif u).re := by
+  unfold thetaIntegrand
+  rw [← ofReal_ofNat, ← ofReal_div, ← ofReal_one, ← ofReal_sub, ← ofReal_cpow hu.le,
+    smul_eq_mul]
+  simp [mul_re]
+
+private theorem completedRiemannZeta₀_ofReal_re_le_endpoints (s : ℝ) (h0 : 0 ≤ s) (h1 : s ≤ 1) :
+    (completedRiemannZeta₀ (s : ℂ)).re ≤
+      (completedRiemannZeta₀ 0).re + (completedRiemannZeta₀ 1).re := by
+  have hform (s : ℝ) : (completedRiemannZeta₀ (s : ℂ)).re =
+      (∫ u in Ioi (0 : ℝ), (thetaIntegrand s u).re) / 2 := by
+    have hI : (∫ u in Ioi (0 : ℝ), (thetaIntegrand s u).re) =
+        (∫ u in Ioi (0 : ℝ), thetaIntegrand s u).re := integral_re (thetaIntegrand_int s)
+    rw [hI]
+    change ((∫ u in Ioi (0 : ℝ), thetaIntegrand s u) / (2 : ℂ)).re = _
+    rw [div_eq_mul_inv, ← ofReal_ofNat, ← ofReal_inv, div_eq_mul_inv]
+    simp [mul_re]
+  have hineq :
+      ∫ u in Ioi (0 : ℝ), (thetaIntegrand s u).re ≤
+        ∫ u in Ioi (0 : ℝ), (thetaIntegrand 0 u).re + (thetaIntegrand 1 u).re := by
+    refine setIntegral_mono_on (thetaIntegrand_int s).re
+      ((thetaIntegrand_int 0).re.add (thetaIntegrand_int 1).re) measurableSet_Ioi ?_
+    intro u hu
+    have hu0 : 0 < u := hu
+    simp only [thetaIntegrand_re hu0]
+    by_cases h : 1 ≤ u
+    · refine le_add_of_nonneg_of_le (mul_nonneg (Real.rpow_nonneg hu0.le _)
+        (thetaKernel_real_nonneg u hu0)) ?_
+      exact mul_le_mul_of_nonneg_right (Real.rpow_le_rpow_of_exponent_le h (by linarith))
+        (thetaKernel_real_nonneg u hu0)
+    · refine le_add_of_le_of_nonneg ?_ (mul_nonneg (Real.rpow_nonneg hu0.le _)
+        (thetaKernel_real_nonneg u hu0))
+      exact mul_le_mul_of_nonneg_right
+        (Real.rpow_le_rpow_of_exponent_ge hu0 (le_of_not_ge h) (by linarith)) (thetaKernel_real_nonneg u hu0)
+  have hI0 : IntegrableOn (fun u ↦ (thetaIntegrand 0 u).re) (Ioi 0) := (thetaIntegrand_int 0).re
+  have hI1 : IntegrableOn (fun u ↦ (thetaIntegrand 1 u).re) (Ioi 0) := (thetaIntegrand_int 1).re
+  rw [integral_add hI0 hI1] at hineq
+  rw [hform s, ← ofReal_zero, ← ofReal_one, hform 0, hform 1]
+  linarith
+
+/-- Riemann zeta has no real zeros in the open unit interval. -/
+private theorem riemannZeta_ofReal_ne_zero_in_unit (s : ℝ) (h0 : 0 < s) (h1 : s < 1) :
+    riemannZeta (s : ℂ) ≠ 0 := by
+  have htheta := completedRiemannZeta₀_ofReal_re_le_endpoints s h0.le h1.le
+  have hp : (1 : ℝ) ≤ 4 * Real.pi := by linarith [Real.two_le_pi]
+  have ht1 : (completedRiemannZeta₀ 1).re < 3 / 2 := by
+    rw [completedRiemannZeta₀_one]
+    rw [← ofReal_ofNat, ← ofReal_mul, ← ofReal_log (by linarith : 0 ≤ 4 * Real.pi),
+      ← ofReal_sub, ← ofReal_ofNat, ← ofReal_div, ← ofReal_one, ← ofReal_add, ofReal_re]
+    linarith [Real.log_nonneg hp, Real.eulerMascheroniConstant_lt_two_thirds]
+  have ht0 : (completedRiemannZeta₀ 0).re < 3 / 2 := by
+    have heq : completedRiemannZeta₀ 0 = completedRiemannZeta₀ 1 := by
+      simpa only [sub_self] using completedRiemannZeta₀_one_sub 1
+    rwa [heq]
+  have hrec : 4 ≤ 1 / s + 1 / (1 - s) := by
+    have h : 0 < 1 - s := by linarith
+    have heq : 1 / s + 1 / (1 - s) = 1 / (s * (1 - s)) := by
+      field_simp [h0.ne', h.ne']
+      ring
+    rw [heq]
+    exact (le_div_iff₀ (mul_pos h0 h)).2 (by nlinarith [sq_nonneg (s - 1 / 2)])
+  have hc : (completedRiemannZeta (s : ℂ)).re < 0 := by
+    rw [completedRiemannZeta_eq, ← ofReal_one, ← ofReal_div, ← ofReal_sub, ← ofReal_div]
+    simp only [sub_re, ofReal_re]
+    linarith
+  intro hz
+  have hsn : (s : ℂ) ≠ 0 := ofReal_ne_zero.mpr h0.ne'
+  have hγ : Gammaℝ (s : ℂ) ≠ 0 := by
+    exact Gammaℝ_ne_zero_of_re_pos (by simpa using h0)
+  have hzc := (div_eq_zero_iff.mp ((riemannZeta_def_of_ne_zero hsn).symm.trans hz)).resolve_right hγ
+  rw [hzc, zero_re] at hc
+  exact lt_irrefl _ hc
+
+local notation "χ₀" => (1 : PontryaginDual (IdeleClassGroup (𝓞 ℚ) ℚ))
+local notation "L" => explicitFormulaCompletedHeckeL χ₀
+local notation "D" => (MeromorphicOn.divisor L univ)
+local notation "RightZeros(" b ")" => {z : ℂ // 0 < D z ∧ b < Complex.re z - 1 / 2}
+
+private theorem rational_zeta_meromorphic : MeromorphicOn riemannZeta univ := by
+  simpa only [DirichletCharacter.LFunction_modOne_eq] using meromorphic_dirichletLFunction
+    (1 : DirichletCharacter ℂ 1)
+
+private theorem trivialRat_order_eq_zeta {s : ℂ} (hs : 0 < s.re) :
+    meromorphicOrderAt L s = meromorphicOrderAt riemannZeta s := by
+  exact (meromorphicOrderAt_finiteHeckeL_continuation χ₀ rational_zeta_meromorphic
+    (fun z ↦ (dedekindZeta_rat_eq_riemannZeta z.property).symm.trans
+      (finiteHeckeL_one_eq_dedekindZeta z).symm) hs).symm
+
+private theorem trivialRat_zeta_eq_zero {s : ℂ} (hs : 0 < s.re) (hD : 0 < D s) :
+    riemannZeta s = 0 := by
+  have ho : 0 < meromorphicOrderAt riemannZeta s := by
+    rw [← trivialRat_order_eq_zeta hs, meromorphicOrderAt_eq_divHecke]
+    exact_mod_cast hD
+  have hlim := tendsto_zero_of_meromorphicOrderAt_pos ho
+  have hs1 : s ≠ 1 := by
+    intro hz
+    subst s
+    have hsub : Tendsto (fun z : ℂ ↦ z - 1) (𝓝[≠] (1 : ℂ)) (𝓝 0) := by
+      have hcont : ContinuousAt (fun z : ℂ ↦ z - 1) 1 := by fun_prop
+      have hlim' : Tendsto (fun z : ℂ ↦ z - 1) (𝓝[≠] (1 : ℂ)) (𝓝 ((1 : ℂ) - 1)) :=
+        hcont.tendsto.mono_left nhdsWithin_le_nhds
+      simpa only [sub_self] using hlim'
+    exact zero_ne_one (tendsto_nhds_unique (by simpa using hsub.mul hlim) riemannZeta_residue_one)
+  exact tendsto_nhds_unique ((analyticOn_riemannZeta s hs1).continuousAt.continuousWithinAt.tendsto) hlim
+
+private theorem trivialRat_pos_of_zeta_eq_zero {s : ℂ} (hs : 0 < s.re) (hζ : riemannZeta s = 0) :
+    0 < D s := by
+  have ha := analyticOn_riemannZeta s (by intro h; exact riemannZeta_one_ne_zero (h ▸ hζ))
+  have ho : 0 < meromorphicOrderAt riemannZeta s :=
+    lt_of_le_of_ne ha.meromorphicOrderAt_nonneg fun h ↦
+      ha.meromorphicNFAt.meromorphicOrderAt_eq_zero_iff.mp h.symm hζ
+  rw [← trivialRat_order_eq_zeta hs, meromorphicOrderAt_eq_divHecke] at ho
+  exact_mod_cast ho
+
+private theorem rat_no_real_divisor
+    {s : ℂ} (hs : 0 < s.re) (hD : 0 < D s) : s.im ≠ 0 := by
+  have hζ := trivialRat_zeta_eq_zero hs hD
+  have hs1 : s.re < 1 := lt_of_not_ge fun h ↦ riemannZeta_ne_zero_of_one_le_re h hζ
+  intro him
+  have heq : (s.re : ℂ) = s := Complex.ext (by simp) (by simpa using him.symm)
+  apply riemannZeta_ofReal_ne_zero_in_unit s.re hs hs1
+  rwa [heq]
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: A cofinal upper slope below the contribution of a conjugate pair excludes
+right exterior zeros of the trivial rational Hecke character. -/
+theorem trivialRat_no_rightExterior_of_pairedResolventPrefix
+    {b ell c : ℝ} (hb : 0 < b) (hell : 0 < ell) (hc : 0 ≤ c) (hstrict : c < 4 * ell⁻¹)
+    (t : ℝ) (a : ℕ → ℝ) (hpos : ∀ j, 0 < a j) (ha : Tendsto a atTop atTop)
+    (hscale : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) / a n) atTop (𝓝 ell⁻¹))
+    (hupper : ∃ᶠ n : ℕ in atTop,
+      (∑ j ∈ Finset.range n, pairedExteriorResolventTrace χ₀ b t (a j)) ≤
+        c * Real.log (n + 1)) :
+    IsEmpty RightZeros(b) := by
+  classical
+  refine ⟨fun z ↦ ?_⟩
+  have hz : 0 < z.val.re := by linarith [z.property.2]
+  have hζ := trivialRat_zeta_eq_zero hz z.property.1
+  have hζc : riemannZeta (conj z.val) = 0 := by simp [riemannZeta_conj, hζ]
+  let w : RightZeros(b) := ⟨conj z.val, by
+    have hp : 0 < (conj z.val).re := by simpa using hz
+    exact ⟨trivialRat_pos_of_zeta_eq_zero hp hζc, by simpa using z.property.2⟩⟩
+  have hzw : z ≠ w := fun h ↦ rat_no_real_divisor hz z.property.1
+    (Complex.conj_eq_iff_im.mp (congrArg Subtype.val h).symm)
+  have h := exteriorMultiplicity_le_of_pairedResolventPrefix χ₀ hb hc t a hpos ha hscale hupper {z,w}
+  rw [Finset.sum_pair hzw] at h
+  have hm (r : RightZeros(b)) : (1 : ℝ) ≤ (D r.val : ℝ) := by
+    exact_mod_cast (Int.add_one_le_iff.mpr r.property.1 : 0 + 1 ≤ D r.val)
+  have hcomp := mul_le_mul_of_nonneg_left (add_le_add (hm z) (hm w))
+    (by positivity : 0 ≤ 2 * ell⁻¹)
+  have : 4 * ell⁻¹ ≤ c := by linarith only [hcomp.trans h]
+  exact hstrict.not_ge this
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: A rational resolvent prefix centered at zero with cofinal slope below four
+for arbitrarily narrow widths implies the Riemann hypothesis. -/
+theorem riemannHypothesis_of_trivialRat_pairedResolventPrefix_lt_four
+    (hprefix : ∀ α : ℝ, 0 < α → ∃ b ∈ Ioo (0 : ℝ) α, ∃ c ∈ Ico (0 : ℝ) 4,
+      ∃ᶠ n : ℕ in atTop,
+        (∑ j ∈ Finset.range n, pairedExteriorResolventTrace χ₀ b 0 ((j : ℝ) + 1)) ≤
+          c * Real.log (n + 1)) :
+    RiemannHypothesis := by
+  have hright (s : ℂ) (hs : 1 / 2 < s.re) : riemannZeta s ≠ 0 := by
+    intro hζ
+    obtain ⟨b, hb, c, hc, hupper⟩ := hprefix (s.re - 1 / 2) (by linarith)
+    have hp (n : ℕ) : 0 < (n : ℝ) + 1 := by positivity
+    have ha : Tendsto (fun n : ℕ ↦ (n : ℝ) + 1) atTop atTop :=
+      tendsto_atTop_add_const_right _ _ tendsto_natCast_atTop_atTop
+    have hscale : Tendsto (fun n : ℕ ↦ ((n + 1 : ℕ) : ℝ) / ((n : ℝ) + 1))
+        atTop (𝓝 ((1 : ℝ)⁻¹)) := by
+      rw [inv_one]
+      convert (tendsto_const_nhds : Tendsto (fun _ : ℕ ↦ (1 : ℝ)) atTop (𝓝 1)) using 1
+      funext n
+      simp only [Nat.cast_add, Nat.cast_one, div_self (hp n).ne']
+    have hempty := trivialRat_no_rightExterior_of_pairedResolventPrefix hb.1
+      (by norm_num : (0 : ℝ) < 1) hc.1 (by simpa using hc.2) 0 _ hp ha hscale hupper
+    exact hempty.false ⟨s, trivialRat_pos_of_zeta_eq_zero (by linarith) hζ, hb.2⟩
+  intro s hz htriv h1
+  have hs0 : 0 < s.re := lt_of_not_ge fun hs ↦ htriv ((riemannZeta_eq_zero_iff_of_re_nonpos hs).1 hz)
+  have hs1 : s.re ≤ 1 / 2 := le_of_not_gt fun h ↦ hright s h hz
+  refine le_antisymm hs1 (le_of_not_gt fun h ↦ ?_)
+  have hRe : (1 / 2 : ℝ) < (1 - s).re := by simp only [sub_re, one_re]; linarith
+  have hsne : s ≠ 0 := by intro hs; simp [hs] at hs0
+  have hcomplete : completedRiemannZeta s = 0 := by
+    simpa [riemannZeta_def_of_ne_zero hsne, Gammaℝ_ne_zero_of_re_pos hs0] using hz
+  apply hright (1 - s) hRe
+  rw [riemannZeta_def_of_ne_zero (show 1 - s ≠ 0 by exact sub_ne_zero.mpr h1.symm),
+    completedRiemannZeta_one_sub, hcomplete, zero_div]
+
+end Rational
 
 end RiemannMasullo.Isolated
