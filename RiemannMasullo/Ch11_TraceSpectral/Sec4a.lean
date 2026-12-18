@@ -1486,21 +1486,27 @@ private theorem projectedConvolution_haar_le_weighted (hs : 0 ≤ s) : μ𝔽 �
       rw [← ENNReal.ofReal_one]
       exact ENNReal.ofReal_le_ofReal (hw x))
 
-/-- Paper: Definition 11.4.3.8, p. 605. Both untwisted Haar kernels are locally
+/-- Paper: Definition 11.4.3.8, p. 605. Both Haar kernels at a fixed real twist are locally
 integrable on the product group. -/
-theorem projectedConvolution_haarKernels_locallyIntegrable :
-    LocallyIntegrable kY(0) ((μ𝔽).prod μ𝔽) ∧ LocallyIntegrable kX(0) ((μ𝔽).prod μ𝔽) := by
+private theorem projectedConvolution_haarKernels_locallyIntegrable_atTwist :
+    LocallyIntegrable kY(a) ((μ𝔽).prod μ𝔽) ∧ LocallyIntegrable kX(a) ((μ𝔽).prod μ𝔽) := by
   have hμ : (μ𝔽).prod μ𝔽 ≤ (ν).prod ν :=
     Measure.prod_mono (projectedConvolution_haar_le_weighted (F := F) hα hs₊)
       (projectedConvolution_haar_le_weighted (F := F) hα hs₊)
-  have hK : LocallyIntegrable K(0) ((μ𝔽).prod μ𝔽) :=
-    ((Lp.memLp K(0)).mono_measure hμ).locallyIntegrable (by norm_num)
+  have hK : LocallyIntegrable K(a) ((μ𝔽).prod μ𝔽) :=
+    ((Lp.memLp K(a)).mono_measure hμ).locallyIntegrable (by norm_num)
   have hw : Continuous (fun p : C𝔽 × C𝔽 ↦ (w p.2 : ℂ)) :=
     Complex.continuous_ofReal.comp (projectedConvolution_weight_continuous.comp continuous_snd)
-  have hY : LocallyIntegrable kY(0) ((μ𝔽).prod μ𝔽) :=
+  have hY : LocallyIntegrable kY(a) ((μ𝔽).prod μ𝔽) :=
     LocallyIntegrable.continuous_mul hw hK
   exact ⟨hY, ((projectedConvolution_test_continuous φ).comp
     (continuous_fst.mul continuous_snd.inv)).locallyIntegrable.sub hY⟩
+
+/-- Paper: Definition 11.4.3.8, p. 605. Both untwisted Haar kernels are locally
+integrable on the product group. -/
+theorem projectedConvolution_haarKernels_locallyIntegrable :
+    LocallyIntegrable kY(0) ((μ𝔽).prod μ𝔽) ∧ LocallyIntegrable kX(0) ((μ𝔽).prod μ𝔽) :=
+  projectedConvolution_haarKernels_locallyIntegrable_atTwist 0 hα hs₁ φ
 
 /-- Paper: Definition 11.4.3.8, p. 605. A locally integrable kernel has measurable
 square averages as functions of the center. -/
@@ -1722,7 +1728,7 @@ private theorem lintegral_mul_le_of_sq_bound {X : Type*} [MeasurableSpace X] (η
 
 /-- The product of the two singular maximal functions has a uniform L¹ bound. -/
 private theorem projectedConvolution_maximal_sum (hU : IsDPrimeSequence μ𝔽 U)
-    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(0)) :
+    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(a)) :
     let M (f : C𝔽 → ℂ) (x : C𝔽) := dSequenceMaximal μ𝔽 U f x
     let g (j : {j // d.coeff j ≠ 0}) (x : C𝔽) :=
       (d.coeff j : ℝ≥0∞) * M haarVec(d.target j) x * M haarVec(d.source j) x
@@ -1754,7 +1760,7 @@ private theorem projectedConvolution_maximal_sum (hU : IsDPrimeSequence μ𝔽 U
     simp only [bound, ENNReal.tsum_mul_right]
     apply ENNReal.mul_lt_top
     · exact (ENNReal.tsum_coe_ne_top_iff_summable_coe.2
-        (projectedConvolution_coeff_hasSum 0 hα hs₁ φ d).summable).lt_top
+        (projectedConvolution_coeff_hasSum a hα hs₁ φ d).summable).lt_top
     · exact ENNReal.mul_lt_top (ENNReal.rpow_lt_top_of_nonneg (by norm_num) ENNReal.ofReal_ne_top)
         (ENNReal.rpow_lt_top_of_nonneg (by norm_num) ENNReal.ofReal_ne_top)
   exact (tsum_le_tsum hterm).trans_lt hsum
@@ -1763,7 +1769,7 @@ local notation "termH(" d ", " j ")" => (fun z : C𝔽 × C𝔽 ↦
   (((d).coeff j : ℂ) * (d).target j z.1) * conj ((w z.2 : ℂ) * (d).source j z.2))
 
 /-- Each Haar tensor has a measurable representative. -/
-private theorem projectedConvolution_haarTerm_measurable (d : SingularExpansion T(0))
+private theorem projectedConvolution_haarTerm_measurable (d : SingularExpansion T(a))
     (j : {j // d.coeff j ≠ 0}) : Measurable termH(d, j) := by
   have hw := (projectedConvolution_weight_continuous (F := F) (α := α) (s := s)).measurable
   exact (measurable_const.mul ((Lp.stronglyMeasurable (d.target j)).measurable.comp measurable_fst)).mul
@@ -1772,13 +1778,13 @@ private theorem projectedConvolution_haarTerm_measurable (d : SingularExpansion 
         ((Lp.stronglyMeasurable (d.source j)).measurable.comp measurable_snd)))
 
 /-- Multiplication by the input density carries the weighted kernel series to Haar measure. -/
-private theorem projectedConvolution_haarKernel_hasSum (d : SingularExpansion T(0)) :
-    ∀ᵐ z ∂κ, HasSum (fun j : {j // d.coeff j ≠ 0} ↦ termH(d, j) z) (kY(0) z) := by
-  have h := projectedConvolution_singularKernel_hasSum 0 hα hs₁ φ d
+private theorem projectedConvolution_haarKernel_hasSum (d : SingularExpansion T(a)) :
+    ∀ᵐ z ∂κ, HasSum (fun j : {j // d.coeff j ≠ 0} ↦ termH(d, j) z) (kY(a) z) := by
+  have h := projectedConvolution_singularKernel_hasSum a hα hs₁ φ d
   obtain ⟨L, hL, hN, hsum⟩ := h
   have hc : (∑' j, ‖L j‖ₑ) ≠ ∞ := tsum_eNorm_ne_top_iff_summable_norm.mpr
-    ((projectedConvolution_coeff_hasSum 0 hα hs₁ φ d).summable.congr fun j ↦ (hN j).symm)
-  have hr : ∀ᵐ z ∂((ν).prod ν), HasSum (fun j ↦ L j z) (K(0) z) := by
+    ((projectedConvolution_coeff_hasSum a hα hs₁ φ d).summable.congr fun j ↦ (hN j).symm)
+  have hr : ∀ᵐ z ∂((ν).prod ν), HasSum (fun j ↦ L j z) (K(a) z) := by
     simpa only [hsum.tsum_eq] using Lp.hasSum_coeFn_tsum hc
   have hμ : κ ≪ (ν).prod ν := projectedConvolution_haar_ac.prod projectedConvolution_haar_ac
   filter_upwards [hμ.ae_le hr, hμ.ae_le (ae_all_iff.2 hL)] with z hz hze
@@ -1817,7 +1823,7 @@ private theorem projectedConvolution_square_sqrt_ratio_le (hU : IsDPrimeSequence
       ring
 
 /-- Undoing multiplication by the two square roots leaves the square root of the weight ratio. -/
-private theorem projectedConvolution_haarTerm_norm (d : SingularExpansion T(0))
+private theorem projectedConvolution_haarTerm_norm (d : SingularExpansion T(a))
     (j : {j // d.coeff j ≠ 0}) (z : C𝔽 × C𝔽) :
     ‖termH(d, j) z‖ₑ = ENNReal.ofReal (Real.sqrt (w z.2 / w z.1)) *
       ((d.coeff j : ℝ≥0∞) * (‖haarVec(d.target j) z.1‖ₑ * ‖haarVec(d.source j) z.2‖ₑ)) := by
@@ -1866,7 +1872,7 @@ private theorem lintegral_eNorm_le_tsum_of_hasSum {X I : Type*} [MeasurableSpace
 
 /-- An absolute averaged singular term is bounded by its two maximal functions. -/
 private theorem projectedConvolution_haarTerm_average_le (hU : IsDPrimeSequence μ𝔽 U)
-    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(0))
+    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(a))
     (j : {j // d.coeff j ≠ 0}) (n : ℕ) (x : C𝔽) :
     (∫⁻ z, ‖termH(d, j) z‖ₑ ∂((ρ(x • U n)).prod ρ(x • U n))) ≤
       radiusBound * maxTerm(d, j, x) := by
@@ -1889,7 +1895,7 @@ private theorem projectedConvolution_haarTerm_average_le (hU : IsDPrimeSequence 
     have hR := ENNReal.ofReal_le_ofReal (projectedConvolution_square_sqrt_ratio_le hα hs₁ U hU hc hz)
     calc
       _ = (ENNReal.ofReal (Real.sqrt (w z.2 / w z.1)) * c) * (‖p z.1‖ₑ * ‖q z.2‖ₑ) :=
-        (projectedConvolution_haarTerm_norm hα hs₁ φ d j z).trans (mul_assoc _ _ _).symm
+        (projectedConvolution_haarTerm_norm a hα hs₁ φ d j z).trans (mul_assoc _ _ _).symm
       _ ≤ _ := mul_le_mul_left (mul_le_mul_left hR c) _
   have h := lintegral_le_of_product_bound (ρ(S)) hp hq _ _ _ hF hP hQ
   exact h.trans_eq (by
@@ -1899,14 +1905,14 @@ private theorem projectedConvolution_haarTerm_average_le (hU : IsDPrimeSequence 
 
 /-- The spectral square averages admit an integrable majorant independent of the center and scale. -/
 private theorem projectedConvolution_spectral_average_bound (hU : IsDPrimeSequence μ𝔽 U)
-    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(0)) :
+    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(a)) :
     let H (x : C𝔽) := ∑' j : {j // d.coeff j ≠ 0}, maxTerm(d, j, x)
     (∀ j : {j // d.coeff j ≠ 0}, AEMeasurable (fun x ↦ maxTerm(d, j, x)) μ𝔽) ∧
       (∫⁻ x, radiusBound * H x ∂μ𝔽) < ∞ ∧
-      ∀ n x, (⨍⁻ z in (x • U n) ×ˢ (x • U n), ‖kY(0) z‖ₑ ∂κ) ≤
+      ∀ n x, (⨍⁻ z in (x • U n) ×ˢ (x • U n), ‖kY(a) z‖ₑ ∂κ) ≤
         radiusBound * H x := by
   intro H
-  obtain ⟨hm, hH⟩ := projectedConvolution_maximal_sum hα hs₁ φ U hU hc d
+  obtain ⟨hm, hH⟩ := projectedConvolution_maximal_sum a hα hs₁ φ U hU hc d
   have hfin : (∫⁻ x, radiusBound * H x ∂μ𝔽) < ∞ :=
     (lintegral_const_mul' radiusBound H ENNReal.ofReal_ne_top).trans_lt
       (ENNReal.mul_lt_top ENNReal.ofReal_lt_top hH)
@@ -1915,40 +1921,40 @@ private theorem projectedConvolution_spectral_average_bound (hU : IsDPrimeSequen
   let η := (ρ(S)).prod ρ(S)
   have hac : η ≪ κ := haarSquare_absolutelyContinuous S
   have hF (j : {j // d.coeff j ≠ 0}) : AEMeasurable (fun z ↦ ‖termH(d, j) z‖ₑ) η :=
-    (projectedConvolution_haarTerm_measurable hα hs₁ φ d j).eNorm.aemeasurable
-  have hseries : ∀ᵐ z ∂η, HasSum (fun j : {j // d.coeff j ≠ 0} ↦ termH(d, j) z) (kY(0) z) :=
-    hac.ae_le (projectedConvolution_haarKernel_hasSum hα hs₁ φ d)
+    (projectedConvolution_haarTerm_measurable a hα hs₁ φ d j).eNorm.aemeasurable
+  have hseries : ∀ᵐ z ∂η, HasSum (fun j : {j // d.coeff j ≠ 0} ↦ termH(d, j) z) (kY(a) z) :=
+    hac.ae_le (projectedConvolution_haarKernel_hasSum a hα hs₁ φ d)
   have hmul : (∑' j : {j // d.coeff j ≠ 0}, radiusBound * maxTerm(d, j, x)) =
       radiusBound * H x := ENNReal.tsum_mul_left
   have hcost : (∑' j : {j // d.coeff j ≠ 0}, ∫⁻ z, ‖termH(d, j) z‖ₑ ∂η) ≤
       ∑' j : {j // d.coeff j ≠ 0}, radiusBound * maxTerm(d, j, x) :=
-    tsum_le_tsum fun j ↦ projectedConvolution_haarTerm_average_le hα hs₁ φ U hU hc d j n x
+    tsum_le_tsum fun j ↦ projectedConvolution_haarTerm_average_le a hα hs₁ φ U hU hc d j n x
   rw [haarSquare_laverage_eq]
   exact (lintegral_eNorm_le_tsum_of_hasSum η hF hseries).trans (hcost.trans_eq hmul)
 
 /-- At any center where the maximal bound is finite, integrate the singular series termwise. -/
 private theorem projectedConvolution_haarAverage_eq_tsum (hU : IsDPrimeSequence μ𝔽 U)
-    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(0)) (x : C𝔽)
+    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(a)) (x : C𝔽)
     (hx : (∑' j : {j // d.coeff j ≠ 0}, radiusBound * maxTerm(d, j, x)) ≠ ∞) (n : ℕ) :
-    Dn kY(0) n x = ∑' j : {j // d.coeff j ≠ 0}, Dn termH(d, j) n x := by
+    Dn kY(a) n x = ∑' j : {j // d.coeff j ≠ 0}, Dn termH(d, j) n x := by
   let S := x • U n
   let η := (ρ(S)).prod ρ(S)
   have hac : η ≪ κ := haarSquare_absolutelyContinuous S
   have hF (j : {j // d.coeff j ≠ 0}) : AEStronglyMeasurable termH(d, j) η :=
-    (projectedConvolution_haarTerm_measurable hα hs₁ φ d j).aestronglyMeasurable
+    (projectedConvolution_haarTerm_measurable a hα hs₁ φ d j).aestronglyMeasurable
   have hle : (∑' j : {j // d.coeff j ≠ 0}, ∫⁻ z, ‖termH(d, j) z‖ₑ ∂η) ≤
       ∑' j : {j // d.coeff j ≠ 0}, radiusBound * maxTerm(d, j, x) :=
-    tsum_le_tsum fun j ↦ projectedConvolution_haarTerm_average_le hα hs₁ φ U hU hc d j n x
+    tsum_le_tsum fun j ↦ projectedConvolution_haarTerm_average_le a hα hs₁ φ U hU hc d j n x
   have hsum := (hle.trans_lt hx.lt_top).ne
   simp only [haarDiagonalAverage_eq_integral_prod]
   rw [← integral_tsum hF hsum]
   apply integral_congr_ae
-  filter_upwards [hac.ae_le (projectedConvolution_haarKernel_hasSum hα hs₁ φ d)] with z hz
+  filter_upwards [hac.ae_le (projectedConvolution_haarKernel_hasSum a hα hs₁ φ d)] with z hz
   exact hz.tsum_eq.symm
 
 /-- Averaging a singular tensor separates into averages of its two factors. -/
 private theorem projectedConvolution_haarTerm_average_limit (hU : IsDPrimeSequence μ𝔽 U)
-    (d : SingularExpansion T(0)) (j : {j // d.coeff j ≠ 0}) :
+    (d : SingularExpansion T(a)) (j : {j // d.coeff j ≠ 0}) :
     ∀ᵐ x ∂μ𝔽, Tendsto (fun n ↦ Dn termH(d, j) n x) atTop
       (𝓝 ((d.coeff j : ℂ) * haarVec(d.target j) x * conj (haarVec(d.source j) x))) := by
   let p (y : C𝔽) := (d.coeff j : ℂ) * d.target j y
@@ -1990,10 +1996,10 @@ private theorem tendsto_tsum_of_eNorm_bound {I : Type*} {F : ℕ → I → ℂ} 
 /-- On each square the geometric average is the unprojected average minus the spectral one. -/
 private theorem projectedConvolution_geometric_average_sub (hU : IsDPrimeSequence μ𝔽 U)
     (hc : IsCompact (closure (U 0))) (n : ℕ) (x : C𝔽) :
-    Dn kX(0) n x = Dn (fun z ↦ φ.val (z.1 * z.2⁻¹)) n x - Dn kY(0) n x := by
+    Dn kX(a) n x = Dn (fun z ↦ φ.val (z.1 * z.2⁻¹)) n x - Dn kY(a) n x := by
   have hcompact : IsCompact (closure (U n)) :=
     hc.of_isClosed_subset isClosed_closure (closure_mono (hU.1.2.1 (Nat.zero_le n)))
-  have hy := (projectedConvolution_haarKernels_locallyIntegrable hα hs₁ φ).1
+  have hy := (projectedConvolution_haarKernels_locallyIntegrable_atTwist a hα hs₁ φ).1
   let k (p : C𝔽 × C𝔽) := φ.val (p.1 * p.2⁻¹)
   have hk : LocallyIntegrable k κ :=
     ((projectedConvolution_test_continuous φ).comp (continuous_fst.mul continuous_snd.inv)).locallyIntegrable
@@ -2007,27 +2013,27 @@ private theorem projectedConvolution_geometric_average_sub (hU : IsDPrimeSequenc
 
 /-- Almost every center has a finite sum of the bounds for its normalized singular terms. -/
 private theorem projectedConvolution_haarTerm_average_bounds_finite
-    (hU : IsDPrimeSequence μ𝔽 U) (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(0)) :
+    (hU : IsDPrimeSequence μ𝔽 U) (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(a)) :
     ∀ᵐ x ∂μ𝔽, (∑' j : {j // d.coeff j ≠ 0}, radiusBound * maxTerm(d, j, x)) < ∞ := by
-  obtain ⟨hm, hH, _⟩ := projectedConvolution_spectral_average_bound hα hs₁ φ U hU hc d
+  obtain ⟨hm, hH, _⟩ := projectedConvolution_spectral_average_bound a hα hs₁ φ U hU hc d
   have hcm (j : {j // d.coeff j ≠ 0}) :
       AEMeasurable (fun x ↦ radiusBound * maxTerm(d, j, x)) μ𝔽 := (hm j).const_mul radiusBound
   apply ae_lt_top' (AEMeasurable.tsum hcm)
   simpa only [ENNReal.tsum_mul_left] using hH.ne
 
 /-- Haar multiplication preserves the absolute convergence of the weighted singular diagonal. -/
-private theorem projectedConvolution_haar_diagonal_summable (d : SingularExpansion T(0)) :
+private theorem projectedConvolution_haar_diagonal_summable (d : SingularExpansion T(a)) :
     ∀ᵐ x ∂μ𝔽, Summable (fun j : {j // d.coeff j ≠ 0} ↦
       (d.coeff j : ℂ) * haarVec(d.target j) x * conj (haarVec(d.source j) x)) := by
-  have h := projectedConvolution_singularDiagonal_bound 0 hα hs₁ φ d
+  have h := projectedConvolution_singularDiagonal_bound a hα hs₁ φ d
   filter_upwards [projectedConvolution_haar_ac.ae_le h.1] with x hx
   exact (hx.of_norm.mul_left (w x : ℂ)).congr fun j ↦
     (projectedConvolution_haarVec_diagonal_term (d.target j) (d.source j) (d.coeff j) x).symm
 
 /-- The spectral averages converge by dominated convergence of their singular series. -/
 private theorem projectedConvolution_spectral_average_tendsto (hU : IsDPrimeSequence μ𝔽 U)
-    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(0)) :
-    ∀ᵐ x ∂μ𝔽, Tendsto (fun n ↦ Dn kY(0) n x) atTop
+    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(a)) :
+    ∀ᵐ x ∂μ𝔽, Tendsto (fun n ↦ Dn kY(a) n x) atTop
       (𝓝 (∑' j : {j // d.coeff j ≠ 0}, (d.coeff j : ℂ) *
         haarVec(d.target j) x * conj (haarVec(d.source j) x))) := by
   let I := {j // d.coeff j ≠ 0}
@@ -2035,12 +2041,12 @@ private theorem projectedConvolution_spectral_average_tendsto (hU : IsDPrimeSequ
       ‖Dn termH(d, j) n x‖ₑ ≤ radiusBound * maxTerm(d, j, x) := by
     rw [haarDiagonalAverage_eq_integral_prod]
     exact (eNorm_integral_le_lintegral_eNorm _).trans
-      (projectedConvolution_haarTerm_average_le hα hs₁ φ U hU hc d j n x)
-  have hterms (j : I) := projectedConvolution_haarTerm_average_limit hα hs₁ φ U hU d j
-  filter_upwards [projectedConvolution_haarTerm_average_bounds_finite hα hs₁ φ U hU hc d,
+      (projectedConvolution_haarTerm_average_le a hα hs₁ φ U hU hc d j n x)
+  have hterms (j : I) := projectedConvolution_haarTerm_average_limit a hα hs₁ φ U hU d j
+  filter_upwards [projectedConvolution_haarTerm_average_bounds_finite a hα hs₁ φ U hU hc d,
     ae_all_iff.2 hterms] with x hx ht
   have h := tendsto_tsum_of_eNorm_bound hx.ne (hbound x) ht
-  exact h.congr fun n ↦ (projectedConvolution_haarAverage_eq_tsum hα hs₁ φ U hU hc d x hx.ne n).symm
+  exact h.congr fun n ↦ (projectedConvolution_haarAverage_eq_tsum a hα hs₁ φ U hU hc d x hx.ne n).symm
 
 /-- A limit of spectral averages and a limit of full averages determine both diagonals. -/
 private theorem paired_average_limits {I : Type*} {Y X A : ℕ → ℂ} {g : I → ℂ} {c : ℂ}
@@ -2052,6 +2058,21 @@ private theorem paired_average_limits {I : Type*} {Y X A : ℕ → ℂ} {g : I �
   rw [hY.limUnder_eq, hx.limUnder_eq]
   exact ⟨hY, hx, hg.hasSum, rfl⟩
 
+/-- Paper: (11.4.3.5), p. 607. For any test the square averages of both twisted
+Haar kernels converge almost everywhere. Their values are determined by any singular
+expansion, independently of the differentiating sequence up to Haar-null sets. -/
+private theorem projectedConvolution_haarDiagonals_atTwist (hU : IsDPrimeSequence μ𝔽 U)
+    (hc : IsCompact (closure (U 0))) (d : SingularExpansion T(a)) :
+    ∀ᵐ x ∂μ𝔽, Tendsto (fun n ↦ Dn kY(a) n x) atTop (𝓝 (diag kY(a) x)) ∧
+      Tendsto (fun n ↦ Dn kX(a) n x) atTop (𝓝 (diag kX(a) x)) ∧
+      HasSum (fun j : {j // d.coeff j ≠ 0} ↦ (d.coeff j : ℂ) *
+        haarVec(d.target j) x * conj (haarVec(d.source j) x)) (diag kY(a) x) ∧
+      diag kX(a) x = φ.val 1 - diag kY(a) x := by
+  filter_upwards [projectedConvolution_spectral_average_tendsto a hα hs₁ φ U hU hc d,
+    projectedConvolution_haar_diagonal_summable a hα hs₁ φ d] with x hy hg
+  exact paired_average_limits hy (projectedConvolution_unprojected_average_tendsto φ U hU x)
+    (fun n ↦ projectedConvolution_geometric_average_sub a hα hs₁ φ U hU hc n x) hg
+
 /-- Paper: (11.4.3.5), p. 607. For any test the square averages of both untwisted
 Haar kernels converge almost everywhere. Their values are determined by any singular
 expansion, independently of the differentiating sequence up to Haar-null sets. -/
@@ -2061,11 +2082,8 @@ theorem projectedConvolution_haarDiagonals (hU : IsDPrimeSequence μ𝔽 U)
       Tendsto (fun n ↦ Dn kX(0) n x) atTop (𝓝 (diag kX(0) x)) ∧
       HasSum (fun j : {j // d.coeff j ≠ 0} ↦ (d.coeff j : ℂ) *
         haarVec(d.target j) x * conj (haarVec(d.source j) x)) (diag kY(0) x) ∧
-      diag kX(0) x = φ.val 1 - diag kY(0) x := by
-  filter_upwards [projectedConvolution_spectral_average_tendsto hα hs₁ φ U hU hc d,
-    projectedConvolution_haar_diagonal_summable hα hs₁ φ d] with x hy hg
-  exact paired_average_limits hy (projectedConvolution_unprojected_average_tendsto φ U hU x)
-    (fun n ↦ projectedConvolution_geometric_average_sub hα hs₁ φ U hU hc n x) hg
+      diag kX(0) x = φ.val 1 - diag kY(0) x :=
+  projectedConvolution_haarDiagonals_atTwist 0 hα hs₁ φ U hU hc d
 
 /-- An almost-everywhere limit under an integrable common bound converges in L¹. -/
 private theorem integrable_and_tendsto_eLpNorm_one {X : Type*} [MeasurableSpace X] (η : Measure X)
@@ -2096,25 +2114,33 @@ private theorem integrable_and_tendsto_eLpNorm_one {X : Type*} [MeasurableSpace 
 
 /-- Paper: (11.4.3.5), p. 607. For every test, the spectral square averages
 also converge in Haar L¹ to the smoothened spectral diagonal. -/
-theorem projectedConvolution_spectralAverage_tendsto_L1 (hU : IsDPrimeSequence μ𝔽 U)
+private theorem projectedConvolution_spectralAverage_tendsto_L1_atTwist (hU : IsDPrimeSequence μ𝔽 U)
     (hc : IsCompact (closure (U 0))) :
-    Integrable (diag kY(0)) μ𝔽 ∧ (∀ n, Integrable (Dn kY(0) n) μ𝔽) ∧
-      Tendsto (fun n ↦ eLpNorm (Dn kY(0) n - diag kY(0)) 1 μ𝔽) atTop (𝓝 0) := by
-  have hn := (spectralProjection_convolution_trace 0 hα hs₊ hs₁ φ).choose
+    Integrable (diag kY(a)) μ𝔽 ∧ (∀ n, Integrable (Dn kY(a) n) μ𝔽) ∧
+      Tendsto (fun n ↦ eLpNorm (Dn kY(a) n - diag kY(a)) 1 μ𝔽) atTop (𝓝 0) := by
+  have hn := (spectralProjection_convolution_trace a hα hs₊ hs₁ φ).choose
   obtain ⟨d⟩ := (isCompactOperator_iff_nonempty_singularExpansion _).1
     ((mem_traceClassOperators_iff_isNuclearOperator _).2 hn).1
-  obtain ⟨hm, hfin, hbound⟩ := projectedConvolution_spectral_average_bound hα hs₁ φ U hU hc d
+  obtain ⟨hm, hfin, hbound⟩ := projectedConvolution_spectral_average_bound a hα hs₁ φ U hU hc d
   let b (x : C𝔽) := radiusBound * (∑' j : {j // d.coeff j ≠ 0}, maxTerm(d, j, x))
   have hb : AEMeasurable b μ𝔽 := (AEMeasurable.tsum hm).const_mul radiusBound
   refine integrable_and_tendsto_eLpNorm_one μ𝔽 (b := b) (fun n ↦ ?_) hb hfin
     (fun n ↦ Filter.Eventually.of_forall fun x ↦ ?_) ?_
-  · exact (measurable_haarDiagonalAverage U hU hc kY(0)
-      (projectedConvolution_haarKernels_locallyIntegrable hα hs₁ φ).1 n).aestronglyMeasurable
+  · exact (measurable_haarDiagonalAverage U hU hc kY(a)
+      (projectedConvolution_haarKernels_locallyIntegrable_atTwist a hα hs₁ φ).1 n).aestronglyMeasurable
   · rw [haarDiagonalAverage_eq_integral_prod]
     apply (eNorm_integral_le_lintegral_eNorm _).trans
-    rw [← haarSquare_laverage_eq U (fun z ↦ ‖kY(0) z‖ₑ)]
+    rw [← haarSquare_laverage_eq U (fun z ↦ ‖kY(a) z‖ₑ)]
     exact hbound n x
-  · exact (projectedConvolution_haarDiagonals hα hs₁ φ U hU hc d).mono fun _ hx ↦ hx.1
+  · exact (projectedConvolution_haarDiagonals_atTwist a hα hs₁ φ U hU hc d).mono fun _ hx ↦ hx.1
+
+/-- Paper: (11.4.3.5), p. 607. For every test, the spectral square averages
+also converge in Haar L¹ to the smoothened spectral diagonal. -/
+theorem projectedConvolution_spectralAverage_tendsto_L1 (hU : IsDPrimeSequence μ𝔽 U)
+    (hc : IsCompact (closure (U 0))) :
+    Integrable (diag kY(0)) μ𝔽 ∧ (∀ n, Integrable (Dn kY(0) n) μ𝔽) ∧
+      Tendsto (fun n ↦ eLpNorm (Dn kY(0) n - diag kY(0)) 1 μ𝔽) atTop (𝓝 0) :=
+  projectedConvolution_spectralAverage_tendsto_L1_atTwist 0 hα hs₁ φ U hU hc
 
 local notation "supportGap" => Disjoint (tsupport φ.val) ((ideleClassNorm F).ker : Set C𝔽)
 
@@ -2124,13 +2150,14 @@ private theorem projectedConvolution_supportGap_one (hφ : supportGap) : (1 : C�
 
 /-- Paper: Theorem 11.4.3.9, p. 607. Away from the module-one subgroup, the sum
 of the absolute Haar singular diagonal terms majorizes the geometric diagonal and has
-L¹ norm bounded by the spectral trace norm. -/
-theorem projectedConvolution_geometricDiagonal_majorant (hU : IsDPrimeSequence μ𝔽 U)
-    (hc : IsCompact (closure (U 0))) (hφ : supportGap) (d : SingularExpansion T(0)) :
+L¹ norm bounded by the spectral trace norm.
+Deviation: The bound holds at every real twist. -/
+theorem projectedConvolution_geometricDiagonal_majorant_atTwist (hU : IsDPrimeSequence μ𝔽 U)
+    (hc : IsCompact (closure (U 0))) (hφ : supportGap) (d : SingularExpansion T(a)) :
     let g (x : C𝔽) := ∑' j : {j // d.coeff j ≠ 0}, (d.coeff j : ℝ≥0∞) *
       ‖haarVec(d.target j) x‖ₑ * ‖haarVec(d.source j) x‖ₑ
-    AEMeasurable g μ𝔽 ∧ (∀ᵐ x ∂μ𝔽, ‖diag kX(0) x‖ₑ ≤ g x) ∧
-      (∫⁻ x, g x ∂μ𝔽) ≤ ENNReal.ofReal (traceNorm (H := W₀) ⟨T(0), traceWitness(0)⟩) := by
+    AEMeasurable g μ𝔽 ∧ (∀ᵐ x ∂μ𝔽, ‖diag kX(a) x‖ₑ ≤ g x) ∧
+      (∫⁻ x, g x ∂μ𝔽) ≤ ENNReal.ofReal (traceNorm (H := W₀) ⟨T(a), traceWitness(a)⟩) := by
   intro g
   let I := {j // d.coeff j ≠ 0}
   let F (j : I) (x : C𝔽) := (d.coeff j : ℂ) * d.target j x * conj (d.source j x)
@@ -2140,9 +2167,9 @@ theorem projectedConvolution_geometricDiagonal_majorant (hU : IsDPrimeSequence �
       ‖haarVec(d.target j) x‖ₑ * ‖haarVec(d.source j) x‖ₑ) μ𝔽 :=
     (((projectedConvolution_haarVec_memLp (d.target j)).1.aestronglyMeasurable.eNorm).const_mul _).mul
       (projectedConvolution_haarVec_memLp (d.source j)).1.aestronglyMeasurable.eNorm
-  have hnorm := projectedConvolution_singularDiagonal_bound 0 hα hs₁ φ d
+  have hnorm := projectedConvolution_singularDiagonal_bound a hα hs₁ φ d
   refine ⟨AEMeasurable.tsum hgm, ?_, ?_⟩
-  · filter_upwards [projectedConvolution_haarDiagonals hα hs₁ φ U hU hc d] with x hx
+  · filter_upwards [projectedConvolution_haarDiagonals_atTwist a hα hs₁ φ U hU hc d] with x hx
     rw [hx.2.2.2, hzero, zero_sub, eNorm_neg, ← hx.2.2.1.tsum_eq]
     apply eNorm_tsum_le_tsum_eNorm.trans_eq
     apply tsum_congr
@@ -2168,18 +2195,53 @@ theorem projectedConvolution_geometricDiagonal_majorant (hU : IsDPrimeSequence �
           (projectedConvolution_weight_continuous.measurable.ennreal_ofReal.aemeasurable) hm).symm
       _ ≤ _ := hnorm.2.2
 
+/-- Paper: Theorem 11.4.3.9, p. 607. Away from the module-one subgroup, the sum
+of the absolute Haar singular diagonal terms majorizes the geometric diagonal and has
+L¹ norm bounded by the spectral trace norm. -/
+theorem projectedConvolution_geometricDiagonal_majorant (hU : IsDPrimeSequence μ𝔽 U)
+    (hc : IsCompact (closure (U 0))) (hφ : supportGap) (d : SingularExpansion T(0)) :
+    let g (x : C𝔽) := ∑' j : {j // d.coeff j ≠ 0}, (d.coeff j : ℝ≥0∞) *
+      ‖haarVec(d.target j) x‖ₑ * ‖haarVec(d.source j) x‖ₑ
+    AEMeasurable g μ𝔽 ∧ (∀ᵐ x ∂μ𝔽, ‖diag kX(0) x‖ₑ ≤ g x) ∧
+      (∫⁻ x, g x ∂μ𝔽) ≤ ENNReal.ofReal (traceNorm (H := W₀) ⟨T(0), traceWitness(0)⟩) :=
+  projectedConvolution_geometricDiagonal_majorant_atTwist 0 hα hs₁ φ U hU hc hφ d
+
 /-- Past some stage the test vanishes on each square, so the kernels there are negatives. -/
 private theorem eventually_projectedConvolution_haarSquare_neg
     (hU : IsDPrimeSequence μ𝔽 U) (hφ : supportGap) :
-    ∀ᶠ n in atTop, ∀ x : C𝔽, kX(0) =ᵐ[((ρ(x • U n)).prod ρ(x • U n))] -kY(0) := by
+    ∀ᶠ n in atTop, ∀ x : C𝔽, kX(a) =ᵐ[((ρ(x • U n)).prod ρ(x • U n))] -kY(a) := by
   have hV : (tsupport φ.val)ᶜ ∈ 𝓝 (1 : C𝔽) :=
     (isClosed_tsupport φ.val).isOpen_compl.mem_nhds (projectedConvolution_supportGap_one φ hφ)
   filter_upwards [eventually_haarSquare_diff_mem U hU hV] with n hn x
   filter_upwards [haarSquare_ae_mem U hU n x] with z hz
   have hzero : φ.val (z.1 * z.2⁻¹) = 0 :=
     notMem_support.mp (fun h ↦ hn x z hz (subset_tsupport _ h))
-  change φ.val (z.1 * z.2⁻¹) - kY(0) z = -kY(0) z
+  change φ.val (z.1 * z.2⁻¹) - kY(a) z = -kY(a) z
   rw [hzero, zero_sub]
+
+/-- Paper: Theorem 11.4.3.9, p. 607. All sufficiently small rectangles have the
+same integrable bound for the average modulus, with the maximal functions of the
+Haar singular vectors and the weight-ratio constant for the first neighborhood.
+Deviation: The bound holds at every real twist. -/
+theorem projectedConvolution_geometricAverage_majorant_atTwist (hU : IsDPrimeSequence μ𝔽 U)
+    (hc : IsCompact (closure (U 0))) (hφ : supportGap) (d : SingularExpansion T(a)) :
+    let M (f : C𝔽 → ℂ) (x : C𝔽) := ⨆ n : ℕ, ⨍⁻ y in x • U n, ‖f y‖ₑ ∂μ𝔽
+    let H (x : C𝔽) := ∑' j : {j // d.coeff j ≠ 0}, (d.coeff j : ℝ≥0∞) *
+      M haarVec(d.target j) x * M haarVec(d.source j) x
+    let d₀ := sSup ((fun g : C𝔽 ↦ |logNorm g|) '' U 0)
+    let B := ENNReal.ofReal (Real.exp ((2 * α + s / 2) * d₀))
+    AEMeasurable H μ𝔽 ∧ (∫⁻ x, B * H x ∂μ𝔽) < ∞ ∧
+      ∀ᶠ n in atTop, ∀ x : C𝔽,
+        (⨍⁻ z in (x • U n) ×ˢ (x • U n), ‖kX(a) z‖ₑ ∂((μ𝔽).prod μ𝔽)) ≤ B * H x := by
+  intro M H d₀ B
+  obtain ⟨hm, hfin, hbound⟩ := projectedConvolution_spectral_average_bound a hα hs₁ φ U hU hc d
+  refine ⟨AEMeasurable.tsum hm, hfin, ?_⟩
+  filter_upwards [eventually_projectedConvolution_haarSquare_neg a hα hs₁ φ U hU hφ] with n hn x
+  have he := lintegral_congr_ae ((hn x).mono fun z hz ↦
+    (congrArg (fun v : ℂ ↦ ‖v‖ₑ) hz).trans (eNorm_neg (kY(a) z)))
+  have h := hbound n x
+  rw [haarSquare_laverage_eq] at h ⊢
+  exact he.trans_le h
 
 /-- Paper: Theorem 11.4.3.9, p. 607. All sufficiently small rectangles have the
 same integrable bound for the average modulus, with the maximal functions of the
@@ -2193,60 +2255,61 @@ theorem projectedConvolution_geometricAverage_majorant (hU : IsDPrimeSequence μ
     let B := ENNReal.ofReal (Real.exp ((2 * α + s / 2) * d₀))
     AEMeasurable H μ𝔽 ∧ (∫⁻ x, B * H x ∂μ𝔽) < ∞ ∧
       ∀ᶠ n in atTop, ∀ x : C𝔽,
-        (⨍⁻ z in (x • U n) ×ˢ (x • U n), ‖kX(0) z‖ₑ ∂((μ𝔽).prod μ𝔽)) ≤ B * H x := by
-  intro M H d₀ B
-  obtain ⟨hm, hfin, hbound⟩ := projectedConvolution_spectral_average_bound hα hs₁ φ U hU hc d
-  refine ⟨AEMeasurable.tsum hm, hfin, ?_⟩
-  filter_upwards [eventually_projectedConvolution_haarSquare_neg hα hs₁ φ U hU hφ] with n hn x
-  have he := lintegral_congr_ae ((hn x).mono fun z hz ↦
-    (congrArg (fun v : ℂ ↦ ‖v‖ₑ) hz).trans (eNorm_neg (kY(0) z)))
-  have h := hbound n x
-  rw [haarSquare_laverage_eq] at h ⊢
-  exact he.trans_le h
+        (⨍⁻ z in (x • U n) ×ˢ (x • U n), ‖kX(0) z‖ₑ ∂((μ𝔽).prod μ𝔽)) ≤ B * H x :=
+  projectedConvolution_geometricAverage_majorant_atTwist 0 hα hs₁ φ U hU hc hφ d
 
 /-- Paper: Theorem 11.4.3.9, p. 607. For tests supported away from module one, the
-geometric averages are eventually integrable and converge in Haar L¹ to the diagonal. -/
-theorem projectedConvolution_geometricAverage_tendsto_L1 (hU : IsDPrimeSequence μ𝔽 U)
+geometric averages are eventually integrable and converge in Haar L¹ to the diagonal.
+Deviation: The convergence holds at every real twist. -/
+theorem projectedConvolution_geometricAverage_tendsto_L1_atTwist (hU : IsDPrimeSequence μ𝔽 U)
     (hc : IsCompact (closure (U 0))) (hφ : supportGap) :
-    Integrable (diag kX(0)) μ𝔽 ∧ (∀ᶠ n in atTop, Integrable (Dn kX(0) n) μ𝔽) ∧
-      Tendsto (fun n ↦ eLpNorm (Dn kX(0) n - diag kX(0)) 1 μ𝔽) atTop (𝓝 0) := by
-  obtain ⟨hint, havg, hlim⟩ := projectedConvolution_spectralAverage_tendsto_L1 hα hs₁ φ U hU hc
-  have hn := (spectralProjection_convolution_trace 0 hα hs₊ hs₁ φ).choose
+    Integrable (diag kX(a)) μ𝔽 ∧ (∀ᶠ n in atTop, Integrable (Dn kX(a) n) μ𝔽) ∧
+      Tendsto (fun n ↦ eLpNorm (Dn kX(a) n - diag kX(a)) 1 μ𝔽) atTop (𝓝 0) := by
+  obtain ⟨hint, havg, hlim⟩ := projectedConvolution_spectralAverage_tendsto_L1_atTwist a hα hs₁ φ U hU hc
+  have hn := (spectralProjection_convolution_trace a hα hs₊ hs₁ φ).choose
   obtain ⟨d⟩ := (isCompactOperator_iff_nonempty_singularExpansion _).1
     ((mem_traceClassOperators_iff_isNuclearOperator _).2 hn).1
-  have hdiag : diag kX(0) =ᵐ[μ𝔽] -diag kY(0) := by
+  have hdiag : diag kX(a) =ᵐ[μ𝔽] -diag kY(a) := by
     have hz : φ.val 1 = 0 := notMem_support.mp
       (fun h ↦ projectedConvolution_supportGap_one φ hφ (subset_tsupport _ h))
-    exact (projectedConvolution_haarDiagonals hα hs₁ φ U hU hc d).mono fun _ hx ↦ by
+    exact (projectedConvolution_haarDiagonals_atTwist a hα hs₁ φ U hU hc d).mono fun _ hx ↦ by
       rw [hx.2.2.2, hz, zero_sub, Pi.neg_apply]
-  have he : ∀ᶠ n in atTop, Dn kX(0) n = -Dn kY(0) n := by
-    filter_upwards [eventually_projectedConvolution_haarSquare_neg hα hs₁ φ U hU hφ] with n hn
+  have he : ∀ᶠ n in atTop, Dn kX(a) n = -Dn kY(a) n := by
+    filter_upwards [eventually_projectedConvolution_haarSquare_neg a hα hs₁ φ U hU hφ] with n hn
     funext x
     simp only [Pi.neg_apply, haarDiagonalAverage_eq_integral_prod, ← integral_neg]
     exact integral_congr_ae (hn x)
   refine ⟨hint.neg.congr hdiag.symm, he.mono fun n hn ↦ hn ▸ (havg n).neg, ?_⟩
   apply hlim.congr'
   filter_upwards [he] with n hn
-  rw [← eLpNorm_neg (Dn kY(0) n - diag kY(0))]
+  rw [← eLpNorm_neg (Dn kY(a) n - diag kY(a))]
   apply eLpNorm_congr_ae
   filter_upwards [hdiag] with x hx
   simp only [hn, Pi.sub_apply, Pi.neg_apply] at hx ⊢
   rw [hx, neg_sub, sub_neg_eq_add, sub_eq_add_neg, add_comm]
 
-/-- Paper: Theorem 11.4.3.9, p. 607. The untwisted geometric diagonal integrates
-against Haar measure to the negative of the spectral trace. -/
-theorem projectedConvolution_geometricDiagonal_integral (hU : IsDPrimeSequence μ𝔽 U)
+/-- Paper: Theorem 11.4.3.9, p. 607. For tests supported away from module one, the
+geometric averages are eventually integrable and converge in Haar L¹ to the diagonal. -/
+theorem projectedConvolution_geometricAverage_tendsto_L1 (hU : IsDPrimeSequence μ𝔽 U)
     (hc : IsCompact (closure (U 0))) (hφ : supportGap) :
-    (∫ x, diag kX(0) x ∂μ𝔽) = -hilbertTrace (H := W₀) ⟨T(0), traceWitness(0)⟩ := by
-  have hcompact : IsCompactOperator T(0) :=
-    ((mem_traceClassOperators_iff_isNuclearOperator T(0)).mpr traceWitness(0)).1
-  obtain ⟨d⟩ := (isCompactOperator_iff_nonempty_singularExpansion T(0)).mp hcompact
+    Integrable (diag kX(0)) μ𝔽 ∧ (∀ᶠ n in atTop, Integrable (Dn kX(0) n) μ𝔽) ∧
+      Tendsto (fun n ↦ eLpNorm (Dn kX(0) n - diag kX(0)) 1 μ𝔽) atTop (𝓝 0) :=
+  projectedConvolution_geometricAverage_tendsto_L1_atTwist 0 hα hs₁ φ U hU hc hφ
+
+/-- Paper: Theorem 11.4.3.9, p. 607. The geometric diagonal at a fixed real twist integrates
+against Haar measure to the negative of the spectral trace when the test vanishes at the
+identity. The uncentered rectangle convergence theorem retains the support gap.
+Deviation: The identity holds at every real twist under the pointwise vanishing condition. -/
+theorem projectedConvolution_geometricDiagonal_integral_atTwist (hU : IsDPrimeSequence μ𝔽 U)
+    (hc : IsCompact (closure (U 0))) (hzero : φ.val 1 = 0) :
+    (∫ x, diag kX(a) x ∂μ𝔽) = -hilbertTrace (H := W₀) ⟨T(a), traceWitness(a)⟩ := by
+  have hcompact : IsCompactOperator T(a) :=
+    ((mem_traceClassOperators_iff_isNuclearOperator T(a)).mpr traceWitness(a)).1
+  obtain ⟨d⟩ := (isCompactOperator_iff_nonempty_singularExpansion T(a)).mp hcompact
   let f (x : C𝔽) := ∑' j : {j // d.coeff j ≠ 0},
     (d.coeff j : ℂ) * d.target j x * conj (d.source j x)
-  have hzero : φ.val 1 = 0 := notMem_support.mp
-    (fun h ↦ projectedConvolution_supportGap_one φ hφ (subset_tsupport _ h))
-  have hdiag : ∀ᵐ x ∂μ𝔽, diag kX(0) x = -((w x : ℂ) * f x) := by
-    filter_upwards [projectedConvolution_haarDiagonals hα hs₁ φ U hU hc d] with x hx
+  have hdiag : ∀ᵐ x ∂μ𝔽, diag kX(a) x = -((w x : ℂ) * f x) := by
+    filter_upwards [projectedConvolution_haarDiagonals_atTwist a hα hs₁ φ U hU hc d] with x hx
     rw [hx.2.2.2, hzero, zero_sub, ← hx.2.2.1.tsum_eq]
     apply congrArg Neg.neg
     calc
@@ -2260,7 +2323,36 @@ theorem projectedConvolution_geometricDiagonal_integral (hU : IsDPrimeSequence �
     _ = -(∫ x, (w x : ℂ) * f x ∂μ𝔽) := integral_neg _
     _ = -(∫ x, f x ∂ν) :=
       congrArg Neg.neg (projectedConvolution_integral_weight (α := α) (s := s) f).symm
-    _ = _ := congrArg Neg.neg (projectedConvolution_singularDiagonal_trace 0 hα hs₁ φ d).2.2.2
+    _ = _ := congrArg Neg.neg (projectedConvolution_singularDiagonal_trace a hα hs₁ φ d).2.2.2
+
+/-- Paper: Theorem 11.4.3.9, p. 607. The untwisted geometric diagonal integrates
+against Haar measure to the negative of the spectral trace. -/
+theorem projectedConvolution_geometricDiagonal_integral (hU : IsDPrimeSequence μ𝔽 U)
+    (hc : IsCompact (closure (U 0))) (hφ : supportGap) :
+    (∫ x, diag kX(0) x ∂μ𝔽) = -hilbertTrace (H := W₀) ⟨T(0), traceWitness(0)⟩ :=
+  projectedConvolution_geometricDiagonal_integral_atTwist 0 hα hs₁ φ U hU hc
+    (notMem_support.mp fun h ↦ projectedConvolution_supportGap_one φ hφ (subset_tsupport _ h))
+
+/-- Paper: Theorems 11.4.3.6 and 11.4.3.9, pp. 604–607. The negative Haar integral
+of the geometric diagonal is the retained zero sum, including the boundary multiplicities.
+Deviation: The identity holds at every real twist for tests vanishing at the identity. -/
+theorem projectedConvolution_geometricDiagonal_zeroSum_atTwist
+    (hU : IsDPrimeSequence μ𝔽 U) (hc : IsCompact (closure (U 0))) (hzero : φ.val 1 = 0)
+    (τ : ℝ≥0ˣ →ₜ* C𝔽) (χ : PontryaginDual (ideleClassNorm F).ker → PontryaginDual C𝔽)
+    (hχ : IsSpectralBasepointChoice τ χ) :
+    let ord (ω : PontryaginDual (ideleClassNorm F).ker) (z₀ : ℂ) :=
+      meromorphicOrderAt (continuedCompletedHeckeL (F := F) (χ ω)) z₀
+    let Z := {z : PontryaginDual (ideleClassNorm F).ker × ℂ //
+      z.2.re - a ∈ Icc (-α) α ∧ 0 < ord z.1 z.2}
+    let term (z : Z) :=
+      let m := spectralStripMultiplicity α s (z.val.2.re - a) (ord z.val.1 z.val.2).untop₀.toNat
+      (m : ℂ) * nuclearityTestMellin (χ z.val.1) φ (z.val.2 - a)
+    Summable (fun z ↦ ‖term z‖) ∧ HasSum term (-(∫ x, diag kX(a) x ∂μ𝔽)) := by
+  intro ord Z term
+  obtain ⟨hsum, htrace⟩ := projectedConvolution_trace_zeroSum a hα hs₁ φ τ χ hχ
+  refine ⟨hsum, ?_⟩
+  rw [projectedConvolution_geometricDiagonal_integral_atTwist a hα hs₁ φ U hU hc hzero, neg_neg]
+  exact htrace
 
 end Kernels
 
