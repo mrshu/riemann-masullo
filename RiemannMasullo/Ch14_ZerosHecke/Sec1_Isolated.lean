@@ -658,28 +658,33 @@ theorem twiceExteriorMultiplicity_le_of_normalizedPairedResolventTrace
   · intro z
     exact tendsto_normalized_pairedExteriorResolventRow b (z.val.re - 1 / 2) z.val.im t
 
-private theorem positiveWidthIdentity_of_finiteExteriorMultiplicity
-    (hcomparison : ∀ (χ : PontryaginDual C𝔽) (α : ℝ), 0 < α →
-      ∃ b ∈ Ioo 0 α, ∃ c < 2, ∀ s : Finset ExteriorZeros(χ, b),
-        2 * ∑ z ∈ s, (divHecke χ z.val : ℝ) ≤ c) :
+private theorem positiveWidthIdentity_of_noRightExterior
+    (hright : ∀ (χ : PontryaginDual C𝔽) (z : ℂ),
+      0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) z → z.re ≤ 1 / 2) :
     GRHCriterion.positiveWidthIdentity F := by
   apply GRHCriterion.positiveWidthIdentity_of_zerosOnCriticalLine F
-  have hright (χ : PontryaginDual C𝔽) (z : ℂ)
-      (hz : 0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) z) : z.re ≤ 1 / 2 := by
-    by_contra! hbad
-    obtain ⟨b, hb, c, hc, hcount⟩ := hcomparison χ (z.re - 1 / 2) (sub_pos.mpr hbad)
-    let r : ExteriorZeros(χ, b) := ⟨z, divHecke_pos_of_order_pos χ z hz, hb.2⟩
-    have h := hcount {r}
-    rw [Finset.sum_singleton] at h
-    have hm : (1 : ℝ) ≤ (divHecke χ r.val : ℝ) := by
-      exact_mod_cast (Int.add_one_le_iff.mpr r.property.1 : 0 + 1 ≤ divHecke χ r.val)
-    linarith
   intro χ z hz
   have href : 0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ⁻¹) (1 - z) :=
     (explicitFormulaCompletedHeckeL_order_reflect χ z).symm ▸ hz
   have hleft := hright χ⁻¹ (1 - z) href
   rw [Complex.sub_re, Complex.one_re] at hleft
   linarith [hright χ z hz]
+
+private theorem positiveWidthIdentity_of_finiteExteriorMultiplicity
+    (hcomparison : ∀ (χ : PontryaginDual C𝔽) (α : ℝ), 0 < α →
+      ∃ b ∈ Ioo 0 α, ∃ c < 2, ∀ s : Finset ExteriorZeros(χ, b),
+        2 * ∑ z ∈ s, (divHecke χ z.val : ℝ) ≤ c) :
+    GRHCriterion.positiveWidthIdentity F := by
+  apply positiveWidthIdentity_of_noRightExterior
+  intro χ z hz
+  by_contra! hbad
+  obtain ⟨b, hb, c, hc, hcount⟩ := hcomparison χ (z.re - 1 / 2) (sub_pos.mpr hbad)
+  let r : ExteriorZeros(χ, b) := ⟨z, divHecke_pos_of_order_pos χ z hz, hb.2⟩
+  have h := hcount {r}
+  rw [Finset.sum_singleton] at h
+  have hm : (1 : ℝ) ≤ (divHecke χ r.val : ℝ) := by
+    exact_mod_cast (Int.add_one_le_iff.mpr r.property.1 : 0 + 1 ≤ divHecke χ r.val)
+  linarith
 
 /-- Paper: Theorem 14.1.0.1, pp. 610–611.
 Reconstruction: At arbitrarily narrow widths, a cofinal bound strictly below the mass of one
@@ -707,6 +712,82 @@ theorem positiveWidthIdentity_of_normalizedPairedResolventTrace
   obtain ⟨b, hb, t, c, hc, hbound⟩ := hcomparison χ α hα
   exact ⟨b, hb, c, hc,
     twiceExteriorMultiplicity_le_of_normalizedPairedResolventTrace χ hb.1 t hbound⟩
+
+private theorem two_mul_scale_div_le_pairedExteriorResolventRow {a b d : ℝ}
+    (ha : 0 < a) (hb : 0 < b) (hd : b < d) (γ : ℝ) :
+    2 * a / (a * (a + d) + γ ^ 2) ≤ pairedExteriorResolventRow b d γ a := by
+  have hterm (y : ℝ) (hy : 0 ≤ y) :
+      a / (a * (a + y) + γ ^ 2) ≤ (a + y) / ((a + y) ^ 2 + γ ^ 2) := by
+    refine (div_le_div_iff₀ (by positivity) (by positivity)).2 ?_
+    nlinarith only [mul_nonneg hy (sq_nonneg γ)]
+  let D := a * (a + d) + γ ^ 2
+  let B := a * b
+  have hdpos : 0 < d := hb.trans hd
+  have hdif : 0 ≤ d - b := sub_nonneg.mpr hd.le
+  have hplus : D + B = a * (a + (d + b)) + γ ^ 2 := by dsimp [D, B]; ring
+  have hminus : D - B = a * (a + (d - b)) + γ ^ 2 := by dsimp [D, B]; ring
+  have hD : 0 < D := by dsimp [D]; positivity
+  have hp : 0 < D + B := by rw [hplus]; positivity
+  have hm : 0 < D - B := by rw [hminus]; positivity
+  calc
+    2 * a / D ≤ a / (D + B) + a / (D - B) := by
+      rw [div_add_div _ _ hp.ne' hm.ne']
+      refine (div_le_div_iff₀ hD (mul_pos hp hm)).2 ?_
+      nlinarith only [mul_nonneg ha.le (sq_nonneg B)]
+    _ ≤ _ := by
+      rw [hplus, hminus, pairedExteriorResolventRow]
+      exact add_le_add (hterm (d + b) (by positivity)) (hterm (d - b) hdif)
+
+private theorem two_lt_offset_mul_pairedExteriorResolventRow {a b d h γ : ℝ}
+    (ha : 0 < a) (hb : 0 < b) (hd : b < d) (hdmax : d ≤ 1 / 2)
+    (hlarge : γ ^ 2 < a * (h - 1 / 2)) :
+    2 < (a + h) * pairedExteriorResolventRow b d γ a := by
+  have hdpos : 0 < d := hb.trans hd
+  have hD : 0 < a * (a + d) + γ ^ 2 := by positivity
+  have hnum : a * (a + d) + γ ^ 2 < (a + h) * a := by
+    nlinarith only [hlarge, mul_nonneg ha.le (sub_nonneg.mpr hdmax)]
+  have hah : 0 < a + h := by
+    by_contra! hbad
+    exact (mul_nonpos_of_nonpos_of_nonneg hbad ha.le).not_gt (hD.trans hnum)
+  calc
+    2 < (a + h) * (2 * a / (a * (a + d) + γ ^ 2)) := by
+      rw [← mul_div_assoc]
+      exact (lt_div_iff₀ hD).2 (by nlinarith only [hnum])
+    _ ≤ _ := mul_le_mul_of_nonneg_left
+      (two_mul_scale_div_le_pairedExteriorResolventRow ha hb hd γ) hah.le
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: The centered exterior trace can be tested at the endpoint `2`
+after a scale offset slightly larger than one half. The widths may vary with
+the receiving scales. -/
+theorem positiveWidthIdentity_of_offsetPairedResolventTrace
+    (offset : ℝ → ℝ)
+    (hoffset : Tendsto (fun a : ℝ ↦ a * (offset a - 1 / 2)) atTop atTop)
+    (hcomparison : ∀ (χ : PontryaginDual C𝔽) (α : ℝ), 0 < α →
+      ∃ᶠ a : ℝ in atTop, ∃ b ∈ Ioo 0 α,
+        (a + offset a) * pairedExteriorResolventTrace χ b 0 a ≤ 2) :
+    GRHCriterion.positiveWidthIdentity F := by
+  apply positiveWidthIdentity_of_noRightExterior
+  intro χ z hz
+  by_contra! hbad
+  have hd : 0 < z.re - 1 / 2 := sub_pos.mpr hbad
+  have hgood := hcomparison χ (z.re - 1 / 2) hd
+  have hlarge := hoffset.eventually (eventually_gt_atTop (z.im ^ 2))
+  obtain ⟨a, ⟨b, hb, htrace⟩, ha, hag⟩ :=
+    (hgood.and_eventually ((eventually_gt_atTop (0 : ℝ)).and hlarge)).exists
+  let r : ExteriorZeros(χ, b) := ⟨z, divHecke_pos_of_order_pos χ z hz, hb.2⟩
+  have hstrip := explicitFormulaCompletedHeckeL_zero_re_mem χ r.property.1
+  have hdmax : z.re - 1 / 2 ≤ 1 / 2 := by linarith [hstrip.2]
+  have hrow := two_lt_offset_mul_pairedExteriorResolventRow ha hb.1 hb.2 hdmax hag
+  have hmul : 0 ≤ a + offset a := by
+    have hpos : 0 < a * (offset a - 1 / 2) := (sq_nonneg z.im).trans_lt hag
+    have hh := pos_of_mul_pos_right hpos ha.le
+    linarith
+  have hle := mul_le_mul_of_nonneg_left (pairedExteriorResolventRow_le_trace χ hb.1 ha 0 r) hmul
+  have hle' : (a + offset a) * pairedExteriorResolventRow b (z.re - 1 / 2) z.im a ≤
+      (a + offset a) * pairedExteriorResolventTrace χ b 0 a := by
+    simpa only [r, sub_zero] using hle
+  exact htrace.not_gt (hrow.trans_le hle')
 
 private theorem tendsto_weighted_pairedExteriorResolventRow
     {ell : ℝ} (b d γ : ℝ) (a : ℕ → ℝ) (ha : Tendsto a atTop atTop)
