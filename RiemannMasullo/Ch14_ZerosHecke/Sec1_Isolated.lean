@@ -254,6 +254,73 @@ private theorem tendsto_mul_pairedExteriorResolventRow (b d γ : ℝ) :
   simpa only [pairedExteriorResolventRow, mul_add, one_add_one_eq_two] using
     (tendsto_mul_shiftedResolvent (d + b) γ).add (tendsto_mul_shiftedResolvent (d - b) γ)
 
+private theorem tendsto_normalized_shiftedResolvent (y γ : ℝ) (t : ℝ → ℝ) :
+    Tendsto (fun a : ℝ ↦ ((a ^ 2 + (t a) ^ 2) / a) *
+      ((a + y) / ((a + y) ^ 2 + (γ - t a) ^ 2))) atTop (𝓝 1) := by
+  let Q (a : ℝ) := a ^ 2 + (t a) ^ 2
+  have haQ : Tendsto (fun a : ℝ ↦ a / Q a) atTop (𝓝 0) := by
+    refine squeeze_zero' ?_ ?_ tendsto_inv_atTop_zero
+    · filter_upwards [eventually_gt_atTop (0 : ℝ)] with a ha
+      dsimp [Q]
+      positivity
+    · filter_upwards [eventually_gt_atTop (0 : ℝ)] with a ha
+      have hQ : 0 < Q a := by dsimp [Q]; positivity
+      rw [inv_eq_one_div, div_le_div_iff₀ hQ ha]
+      dsimp [Q]
+      nlinarith [sq_nonneg (t a)]
+  have hQinv : Tendsto (fun a : ℝ ↦ 1 / Q a) atTop (𝓝 0) := by
+    have h := (haQ.mul (tendsto_inv_atTop_zero :
+      Tendsto (fun a : ℝ ↦ a⁻¹) atTop (𝓝 0)))
+    rw [mul_zero] at h
+    refine h.congr' ?_
+    filter_upwards [eventually_gt_atTop (0 : ℝ)] with a ha
+    field_simp [ha.ne']
+  have htQ : Tendsto (fun a : ℝ ↦ t a / Q a) atTop (𝓝 0) := by
+    rw [tendsto_iff_norm_sub_tendsto_zero]
+    simp only [sub_zero, Real.norm_eq_abs]
+    refine squeeze_zero' (Eventually.of_forall fun _ ↦ abs_nonneg _) ?_
+      tendsto_inv_atTop_zero
+    filter_upwards [eventually_gt_atTop (0 : ℝ)] with a ha
+    have hQ : 0 < Q a := by dsimp [Q]; positivity
+    rw [abs_div, abs_of_pos hQ, inv_eq_one_div, div_le_div_iff₀ hQ ha]
+    dsimp [Q]
+    nlinarith [sq_nonneg (a - |t a|), sq_abs (t a), sq_nonneg (t a)]
+  have hn : Tendsto (fun a : ℝ ↦ 1 + y * a⁻¹) atTop (𝓝 1) := by
+    simpa only [mul_zero, add_zero] using
+      tendsto_const_nhds.add (tendsto_inv_atTop_zero.const_mul y)
+  have hd : Tendsto (fun a : ℝ ↦
+      1 + (2 * y) * (a / Q a) + (y ^ 2 + γ ^ 2) * (1 / Q a) -
+        (2 * γ) * (t a / Q a)) atTop (𝓝 1) := by
+    simpa only [mul_zero, add_zero, sub_zero] using
+      (((tendsto_const_nhds.add (haQ.const_mul (2 * y))).add
+        (hQinv.const_mul (y ^ 2 + γ ^ 2))).sub (htQ.const_mul (2 * γ)))
+  have h := hn.div hd one_ne_zero
+  rw [div_one] at h
+  refine h.congr' ?_
+  filter_upwards [eventually_gt_atTop (|y| + 1)] with a ha
+  have ha0 : 0 < a := by linarith [abs_nonneg y]
+  have hay : 0 < a + y := by linarith [neg_abs_le y]
+  have hQ : 0 < Q a := by dsimp [Q]; positivity
+  have hD : 0 < (a + y) ^ 2 + (γ - t a) ^ 2 := by positivity
+  have hden : 1 + (2 * y) * (a / Q a) + (y ^ 2 + γ ^ 2) * (1 / Q a) -
+      (2 * γ) * (t a / Q a) = ((a + y) ^ 2 + (γ - t a) ^ 2) / Q a := by
+    field_simp [hQ.ne']
+    dsimp [Q]
+    ring
+  change (1 + y * a⁻¹) /
+      (1 + (2 * y) * (a / Q a) + (y ^ 2 + γ ^ 2) * (1 / Q a) -
+        (2 * γ) * (t a / Q a)) =
+    (Q a / a) * ((a + y) / ((a + y) ^ 2 + (γ - t a) ^ 2))
+  rw [hden]
+  field_simp [ha0.ne', hQ.ne', hD.ne']
+
+private theorem tendsto_normalized_pairedExteriorResolventRow (b d γ : ℝ) (t : ℝ → ℝ) :
+    Tendsto (fun a : ℝ ↦ ((a ^ 2 + (t a) ^ 2) / a) *
+      pairedExteriorResolventRow b d (γ - t a) a) atTop (𝓝 2) := by
+  simpa only [pairedExteriorResolventRow, mul_add, one_add_one_eq_two] using
+    (tendsto_normalized_shiftedResolvent (d + b) γ t).add
+      (tendsto_normalized_shiftedResolvent (d - b) γ t)
+
 private theorem pairedExteriorLogLoss_prefix_le_resolvent
     {b ell : ℝ} (hb : 0 < b) (hell : 0 < ell) (d γ : ℝ)
     (a : ℕ → ℝ) (ha : Tendsto a atTop atTop)
@@ -440,6 +507,37 @@ theorem positiveWidthIdentity_of_pairedResolventPrefix
       _ ≤ 3 * b * ((ε / (3 * b)) * Real.log (n + 1)) := mul_le_mul_of_nonneg_left hn hc.le
       _ = _ := by rw [← mul_assoc, mul_div_cancel₀ _ hc.ne']
 
+private theorem twiceExteriorMultiplicity_le_of_pairedResolventTrace
+    (χ : PontryaginDual C𝔽) {b c : ℝ} (hb : 0 < b) (t scale : ℝ → ℝ)
+    (hscale : ∀ᶠ a : ℝ in atTop, 0 ≤ scale a)
+    (hrow : ∀ z : ExteriorZeros(χ, b), Tendsto (fun a : ℝ ↦ scale a *
+      pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t a) a) atTop (𝓝 2))
+    (hupper : ∃ᶠ a : ℝ in atTop, scale a * pairedExteriorResolventTrace χ b (t a) a ≤ c)
+    (s : Finset ExteriorZeros(χ, b)) :
+    2 * ∑ z ∈ s, (divHecke χ z.val : ℝ) ≤ c := by
+  let u (a : ℝ) := ∑ z ∈ s, (divHecke χ z.val : ℝ) *
+    (scale a * pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t a) a)
+  have hlim : Tendsto u atTop (𝓝 (2 * ∑ z ∈ s, (divHecke χ z.val : ℝ))) := by
+    have h := tendsto_finsetSum s fun z _ ↦
+      (hrow z).const_mul (divHecke χ z.val : ℝ)
+    simpa only [u, Finset.mul_sum, mul_comm (divHecke χ _ : ℝ) 2] using h
+  have hle : ∀ᶠ a : ℝ in atTop, u a ≤ scale a * pairedExteriorResolventTrace χ b (t a) a := by
+    filter_upwards [eventually_gt_atTop (0 : ℝ), hscale] with a ha hsa
+    calc
+      u a = scale a * ∑ z ∈ s, (divHecke χ z.val : ℝ) *
+          pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t a) a := by
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun z _ ↦ by
+          ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left
+        ((summable_pairedExteriorResolventTrace χ hb ha (t a)).sum_le_tsum s
+          (fun z _ ↦ mul_nonneg (by exact_mod_cast z.property.1.le)
+            (pairedExteriorResolventRow_nonneg hb z.property.2 ha _))) hsa
+  by_contra! hbad
+  have hlow := hlim.eventually (lt_mem_nhds hbad)
+  obtain ⟨a, ha, halow, hale⟩ := (hupper.and_eventually (hlow.and hle)).exists
+  exact halow.not_ge (hale.trans ha)
+
 /-- A cofinal upper bound on the scaled exterior resolvent trace bounds twice the
 multiplicity of every finite exterior subset. The receiving scale is a single real
 variable tending to infinity, with no restriction on the spacing of the good scales. -/
@@ -448,45 +546,37 @@ theorem twiceExteriorMultiplicity_le_of_scaledPairedResolventTrace
     (hupper : ∃ᶠ a : ℝ in atTop, a * pairedExteriorResolventTrace χ b t a ≤ c)
     (s : Finset ExteriorZeros(χ, b)) :
     2 * ∑ z ∈ s, (divHecke χ z.val : ℝ) ≤ c := by
-  let u (a : ℝ) := ∑ z ∈ s, (divHecke χ z.val : ℝ) *
-    (a * pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a)
-  have hlim : Tendsto u atTop (𝓝 (2 * ∑ z ∈ s, (divHecke χ z.val : ℝ))) := by
-    have h := tendsto_finsetSum s fun z _ ↦
-      (tendsto_mul_pairedExteriorResolventRow b (z.val.re - 1 / 2)
-        (z.val.im - t)).const_mul (divHecke χ z.val : ℝ)
-    simpa only [u, Finset.mul_sum, mul_comm (divHecke χ _ : ℝ) 2] using h
-  have hle : ∀ᶠ a : ℝ in atTop, u a ≤ a * pairedExteriorResolventTrace χ b t a := by
-    filter_upwards [eventually_gt_atTop (0 : ℝ)] with a ha
-    calc
-      u a = a * ∑ z ∈ s, (divHecke χ z.val : ℝ) *
-          pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a := by
-        rw [Finset.mul_sum]
-        exact Finset.sum_congr rfl fun z _ ↦ by
-          ring
-      _ ≤ _ := mul_le_mul_of_nonneg_left
-        ((summable_pairedExteriorResolventTrace χ hb ha t).sum_le_tsum s
-          (fun z _ ↦ mul_nonneg (by exact_mod_cast z.property.1.le)
-            (pairedExteriorResolventRow_nonneg hb z.property.2 ha _))) ha.le
-  by_contra! hbad
-  have hlow := hlim.eventually (lt_mem_nhds hbad)
-  obtain ⟨a, ha, halow, hale⟩ := (hupper.and_eventually (hlow.and hle)).exists
-  exact halow.not_ge (hale.trans ha)
+  exact twiceExteriorMultiplicity_le_of_pairedResolventTrace χ hb (fun _ ↦ t) id
+    ((eventually_gt_atTop (0 : ℝ)).mono fun _ ha ↦ ha.le)
+    (fun z ↦ tendsto_mul_pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t)) hupper s
 
-/-- Paper: Theorem 14.1.0.1, pp. 610–611.
-Reconstruction: At arbitrarily narrow widths, a cofinal bound strictly below the mass of one
-row for the scaled exterior resolvent trace implies the positive-width identity. -/
-theorem positiveWidthIdentity_of_scaledPairedResolventTrace
+/-- At a moving ordinate `t a`, normalization by `(a ^ 2 + (t a) ^ 2) / a` gives
+the same multiplicity bound. This holds for arbitrary receiving paths. -/
+theorem twiceExteriorMultiplicity_le_of_normalizedPairedResolventTrace
+    (χ : PontryaginDual C𝔽) {b c : ℝ} (hb : 0 < b) (t : ℝ → ℝ)
+    (hupper : ∃ᶠ a : ℝ in atTop,
+      ((a ^ 2 + (t a) ^ 2) / a) * pairedExteriorResolventTrace χ b (t a) a ≤ c)
+    (s : Finset ExteriorZeros(χ, b)) :
+    2 * ∑ z ∈ s, (divHecke χ z.val : ℝ) ≤ c := by
+  apply twiceExteriorMultiplicity_le_of_pairedResolventTrace χ hb t
+    (fun a ↦ (a ^ 2 + (t a) ^ 2) / a) _ _ hupper s
+  · filter_upwards [eventually_gt_atTop (0 : ℝ)] with a ha
+    positivity
+  · intro z
+    exact tendsto_normalized_pairedExteriorResolventRow b (z.val.re - 1 / 2) z.val.im t
+
+private theorem positiveWidthIdentity_of_finiteExteriorMultiplicity
     (hcomparison : ∀ (χ : PontryaginDual C𝔽) (α : ℝ), 0 < α →
-      ∃ b ∈ Ioo 0 α, ∃ t : ℝ, ∃ c < 2, ∃ᶠ a : ℝ in atTop,
-        a * pairedExteriorResolventTrace χ b t a ≤ c) :
+      ∃ b ∈ Ioo 0 α, ∃ c < 2, ∀ s : Finset ExteriorZeros(χ, b),
+        2 * ∑ z ∈ s, (divHecke χ z.val : ℝ) ≤ c) :
     GRHCriterion.positiveWidthIdentity F := by
   apply GRHCriterion.positiveWidthIdentity_of_zerosOnCriticalLine F
   have hright (χ : PontryaginDual C𝔽) (z : ℂ)
       (hz : 0 < meromorphicOrderAt (explicitFormulaCompletedHeckeL χ) z) : z.re ≤ 1 / 2 := by
     by_contra! hbad
-    obtain ⟨b, hb, t, c, hc, hupper⟩ := hcomparison χ (z.re - 1 / 2) (sub_pos.mpr hbad)
+    obtain ⟨b, hb, c, hc, hcount⟩ := hcomparison χ (z.re - 1 / 2) (sub_pos.mpr hbad)
     let r : ExteriorZeros(χ, b) := ⟨z, divHecke_pos_of_order_pos χ z hz, hb.2⟩
-    have h := twiceExteriorMultiplicity_le_of_scaledPairedResolventTrace χ hb.1 t hupper {r}
+    have h := hcount {r}
     rw [Finset.sum_singleton] at h
     have hm : (1 : ℝ) ≤ (divHecke χ r.val : ℝ) := by
       exact_mod_cast (Int.add_one_le_iff.mpr r.property.1 : 0 + 1 ≤ divHecke χ r.val)
@@ -497,6 +587,33 @@ theorem positiveWidthIdentity_of_scaledPairedResolventTrace
   have hleft := hright χ⁻¹ (1 - z) href
   rw [Complex.sub_re, Complex.one_re] at hleft
   linarith [hright χ z hz]
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: At arbitrarily narrow widths, a cofinal bound strictly below the mass of one
+row for the scaled exterior resolvent trace implies the positive-width identity. -/
+theorem positiveWidthIdentity_of_scaledPairedResolventTrace
+    (hcomparison : ∀ (χ : PontryaginDual C𝔽) (α : ℝ), 0 < α →
+      ∃ b ∈ Ioo 0 α, ∃ t : ℝ, ∃ c < 2, ∃ᶠ a : ℝ in atTop,
+        a * pairedExteriorResolventTrace χ b t a ≤ c) :
+    GRHCriterion.positiveWidthIdentity F := by
+  apply positiveWidthIdentity_of_finiteExteriorMultiplicity
+  intro χ α hα
+  obtain ⟨b, hb, t, c, hc, hbound⟩ := hcomparison χ α hα
+  exact ⟨b, hb, c, hc, twiceExteriorMultiplicity_le_of_scaledPairedResolventTrace χ hb.1 t hbound⟩
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: The normalized trace criterion also yields the positive-width identity
+when the comparison is available along moving receiving ordinates. -/
+theorem positiveWidthIdentity_of_normalizedPairedResolventTrace
+    (hcomparison : ∀ (χ : PontryaginDual C𝔽) (α : ℝ), 0 < α →
+      ∃ b ∈ Ioo 0 α, ∃ t : ℝ → ℝ, ∃ c < 2, ∃ᶠ a : ℝ in atTop,
+        ((a ^ 2 + (t a) ^ 2) / a) * pairedExteriorResolventTrace χ b (t a) a ≤ c) :
+    GRHCriterion.positiveWidthIdentity F := by
+  apply positiveWidthIdentity_of_finiteExteriorMultiplicity
+  intro χ α hα
+  obtain ⟨b, hb, t, c, hc, hbound⟩ := hcomparison χ α hα
+  exact ⟨b, hb, c, hc,
+    twiceExteriorMultiplicity_le_of_normalizedPairedResolventTrace χ hb.1 t hbound⟩
 
 private theorem tendsto_weighted_pairedExteriorResolventRow
     {ell : ℝ} (b d γ : ℝ) (a : ℕ → ℝ) (ha : Tendsto a atTop atTop)
