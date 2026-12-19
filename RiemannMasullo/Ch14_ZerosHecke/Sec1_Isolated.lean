@@ -739,13 +739,13 @@ private theorem two_mul_scale_div_le_pairedExteriorResolventRow {a b d : ℝ}
       exact add_le_add (hterm (d + b) (by positivity)) (hterm (d - b) hdif)
 
 private theorem two_lt_offset_mul_pairedExteriorResolventRow {a b d h γ : ℝ}
-    (ha : 0 < a) (hb : 0 < b) (hd : b < d) (hdmax : d ≤ 1 / 2)
-    (hlarge : γ ^ 2 < a * (h - 1 / 2)) :
+    (ha : 0 < a) (hb : 0 < b) (hd : b < d)
+    (hlarge : γ ^ 2 < a * (h - d)) :
     2 < (a + h) * pairedExteriorResolventRow b d γ a := by
   have hdpos : 0 < d := hb.trans hd
   have hD : 0 < a * (a + d) + γ ^ 2 := by positivity
   have hnum : a * (a + d) + γ ^ 2 < (a + h) * a := by
-    nlinarith only [hlarge, mul_nonneg ha.le (sub_nonneg.mpr hdmax)]
+    nlinarith only [hlarge]
   have hah : 0 < a + h := by
     by_contra! hbad
     exact (mul_nonpos_of_nonpos_of_nonneg hbad ha.le).not_gt (hD.trans hnum)
@@ -778,7 +778,9 @@ theorem positiveWidthIdentity_of_offsetPairedResolventTrace
   let r : ExteriorZeros(χ, b) := ⟨z, divHecke_pos_of_order_pos χ z hz, hb.2⟩
   have hstrip := explicitFormulaCompletedHeckeL_zero_re_mem χ r.property.1
   have hdmax : z.re - 1 / 2 ≤ 1 / 2 := by linarith [hstrip.2]
-  have hrow := two_lt_offset_mul_pairedExteriorResolventRow ha hb.1 hb.2 hdmax hag
+  have hlarge' : z.im ^ 2 < a * (offset a - (z.re - 1 / 2)) :=
+    hag.trans_le (mul_le_mul_of_nonneg_left (sub_le_sub_left hdmax _) ha.le)
+  have hrow := two_lt_offset_mul_pairedExteriorResolventRow ha hb.1 hb.2 hlarge'
   have hmul : 0 ≤ a + offset a := by
     have hpos : 0 < a * (offset a - 1 / 2) := (sq_nonneg z.im).trans_lt hag
     have hh := pos_of_mul_pos_right hpos ha.le
@@ -788,6 +790,35 @@ theorem positiveWidthIdentity_of_offsetPairedResolventTrace
       (a + offset a) * pairedExteriorResolventTrace χ b 0 a := by
     simpa only [r, sub_zero] using hle
   exact htrace.not_gt (hrow.trans_le hle')
+
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: Strict nonvanishing at the right boundary permits the constant offset
+one half at the centered resolvent endpoint `2`. -/
+theorem positiveWidthIdentity_of_halfOffsetPairedResolventTrace
+    (hcomparison : ∀ (χ : PontryaginDual C𝔽) (α : ℝ), 0 < α →
+      ∃ᶠ a : ℝ in atTop, ∃ b ∈ Ioo 0 α,
+        (a + 1 / 2) * pairedExteriorResolventTrace χ b 0 a ≤ 2) :
+    GRHCriterion.positiveWidthIdentity F := by
+  apply positiveWidthIdentity_of_noRightExterior
+  intro χ z hz
+  by_contra! hbad
+  have hd : 0 < z.re - 1 / 2 := sub_pos.mpr hbad
+  have hspec := explicitFormulaCompletedHeckeL_spec χ
+  have hlt : z.re < 1 := completedHeckeL_continuation_zeros χ _ hspec.1 hspec.2
+    (by linarith) hz
+  have hgap : 0 < 1 / 2 - (z.re - 1 / 2) := by linarith
+  have hlarge : ∀ᶠ a : ℝ in atTop, z.im ^ 2 < a * (1 / 2 - (z.re - 1 / 2)) :=
+    (eventually_gt_atTop (z.im ^ 2 / (1 / 2 - (z.re - 1 / 2)))).mono fun _ h ↦
+      (div_lt_iff₀ hgap).mp h
+  obtain ⟨a, ⟨b, hb, htrace⟩, ha, hag⟩ :=
+    ((hcomparison χ (z.re - 1 / 2) hd).and_eventually
+      ((eventually_gt_atTop (0 : ℝ)).and hlarge)).exists
+  let r : ExteriorZeros(χ, b) := ⟨z, divHecke_pos_of_order_pos χ z hz, hb.2⟩
+  have hrow := two_lt_offset_mul_pairedExteriorResolventRow ha hb.1 hb.2 hag
+  have hle := mul_le_mul_of_nonneg_left (pairedExteriorResolventRow_le_trace χ hb.1 ha 0 r)
+    (by positivity : 0 ≤ a + 1 / 2)
+  exact htrace.not_gt (hrow.trans_le (by simpa only [r, sub_zero] using hle))
 
 private theorem tendsto_weighted_pairedExteriorResolventRow
     {ell : ℝ} (b d γ : ℝ) (a : ℕ → ℝ) (ha : Tendsto a atTop atTop)
@@ -1369,6 +1400,66 @@ theorem riemannHypothesis_of_trivialRat_pairedResolventPrefix_lt_four
     simpa [riemannZeta_def_of_ne_zero hsne, Gammaℝ_ne_zero_of_re_pos hs0] using hz
   apply hright (1 - s) hRe
   rw [riemannZeta_def_of_ne_zero (show 1 - s ≠ 0 by exact sub_ne_zero.mpr h1.symm),
+    completedRiemannZeta_one_sub, hcomplete, zero_div]
+
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: At arbitrarily narrow widths, a cofinal centered trace bound at four
+with receiving-scale offset one half implies the rational Riemann hypothesis. -/
+theorem riemannHypothesis_of_trivialRat_halfOffsetPairedResolventTrace
+    (hcomparison : ∀ α : ℝ, 0 < α → ∃ᶠ a : ℝ in atTop, ∃ b ∈ Ioo (0 : ℝ) α,
+        (a + 1 / 2) * pairedExteriorResolventTrace χ₀ b 0 a ≤ 4) :
+    RiemannHypothesis := by
+  have hright (s : ℂ) (hs : 1 / 2 < s.re) : riemannZeta s ≠ 0 := by
+    intro hζ
+    have hs₁ : s.re < 1 := lt_of_not_ge fun h ↦ riemannZeta_ne_zero_of_one_le_re h hζ
+    have hgap : 0 < 1 - s.re := sub_pos.mpr hs₁
+    have hlarge : ∀ᶠ a : ℝ in atTop, s.im ^ 2 < a * (1 - s.re) :=
+      (eventually_gt_atTop (s.im ^ 2 / (1 - s.re))).mono fun _ h ↦ (div_lt_iff₀ hgap).mp h
+    obtain ⟨a, ⟨b, hb, htrace⟩, ha, hag⟩ :=
+      ((hcomparison (s.re - 1 / 2) (sub_pos.mpr hs)).and_eventually
+        ((eventually_gt_atTop (0 : ℝ)).and hlarge)).exists
+    let z : RightZeros(b) := ⟨s, trivialRat_pos_of_zeta_eq_zero (by linarith) hζ, hb.2⟩
+    have hζc : riemannZeta (conj s) = 0 := by simp [riemannZeta_conj, hζ]
+    let w : RightZeros(b) := ⟨conj s, trivialRat_pos_of_zeta_eq_zero (by simpa using
+      (show 0 < s.re by linarith)) hζc, by simpa using hb.2⟩
+    have hzw : z ≠ w := fun h ↦ rat_no_real_divisor (by linarith : 0 < s.re) z.property.1
+      (Complex.conj_eq_iff_im.mp (congrArg Subtype.val h).symm)
+    let row (r : RightZeros(b)) :=
+      pairedExteriorResolventRow b (r.val.re - 1 / 2) (r.val.im - 0) a
+    have hrow : 2 < (a + 1 / 2) * row z := by
+      have hg : s.im ^ 2 < a * (1 / 2 - (s.re - 1 / 2)) := by
+        rw [show (1 / 2 : ℝ) - (s.re - 1 / 2) = 1 - s.re by ring]
+        exact hag
+      simpa only [row, z, sub_zero] using
+        two_lt_offset_mul_pairedExteriorResolventRow ha hb.1 hb.2 hg
+    have hroww : row w = row z := by simp [row, w, z, pairedExteriorResolventRow]
+    have hrows (r : RightZeros(b)) : 0 ≤ row r :=
+      pairedExteriorResolventRow_nonneg hb.1 r.property.2 ha _
+    have hmult (r : RightZeros(b)) : (1 : ℝ) ≤ (D r.val : ℝ) := by
+      exact_mod_cast (Int.add_one_le_iff.mpr r.property.1 : 0 + 1 ≤ D r.val)
+    have hsums := (summable_pairedExteriorResolventTrace χ₀ hb.1 ha 0).sum_le_tsum {z,w}
+      (fun r _ ↦ mul_nonneg (by exact_mod_cast r.property.1.le) (hrows r))
+    change (∑ r ∈ ({z,w} : Finset RightZeros(b)), (D r.val : ℝ) * row r) ≤
+      pairedExteriorResolventTrace χ₀ b 0 a at hsums
+    rw [Finset.sum_pair hzw] at hsums
+    have hlow : row z + row w ≤ (D z.val : ℝ) * row z + (D w.val : ℝ) * row w := by
+      simpa only [one_mul] using add_le_add (mul_le_mul_of_nonneg_right (hmult z) (hrows z))
+        (mul_le_mul_of_nonneg_right (hmult w) (hrows w))
+    have hscaled := mul_le_mul_of_nonneg_left (hlow.trans hsums)
+      (by positivity : 0 ≤ a + 1 / 2)
+    rw [hroww, mul_add] at hscaled
+    linarith only [hrow, htrace, hscaled]
+  intro s hz htriv h1
+  have hs0 : 0 < s.re := lt_of_not_ge fun hs ↦ htriv ((riemannZeta_eq_zero_iff_of_re_nonpos hs).1 hz)
+  have hs1 : s.re ≤ 1 / 2 := le_of_not_gt fun h ↦ hright s h hz
+  refine le_antisymm hs1 (le_of_not_gt fun h ↦ ?_)
+  have hRe : (1 / 2 : ℝ) < (1 - s).re := by simp only [sub_re, one_re]; linarith
+  have hsne : s ≠ 0 := by intro hs; simp [hs] at hs0
+  have hcomplete : completedRiemannZeta s = 0 := by
+    simpa [riemannZeta_def_of_ne_zero hsne, Gammaℝ_ne_zero_of_re_pos hs0] using hz
+  apply hright (1 - s) hRe
+  rw [riemannZeta_def_of_ne_zero (show 1 - s ≠ 0 from sub_ne_zero.mpr h1.symm),
     completedRiemannZeta_one_sub, hcomplete, zero_div]
 
 end Rational
