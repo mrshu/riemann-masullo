@@ -1177,6 +1177,136 @@ theorem positiveWidthIdentity_of_pairedResolventOrdinate
   rw [Complex.sub_re, Complex.one_re] at hleft
   linarith [hright χ z hz]
 
+private theorem gaussian_le_invSq {a : ℝ} (ha : 0 < a) (y : ℝ) :
+    Real.exp (-(y / a)^2) ≤ (2 * (1 + a^2)) / (1 + |y|)^2 := by
+  have hsq : (1 + |y|)^2 ≤ 2 * (1 + y^2) := by
+    nlinarith [sq_abs y, sq_nonneg (|y| - 1)]
+  have heq : y^2 = a^2 * (y / a)^2 := by
+    field_simp [ha.ne']
+  have hmajor : (1 + |y|)^2 ≤ 2 * (1 + a^2) * (1 + (y / a)^2) := by
+    calc
+      _ ≤ 2 * (1 + y^2) := hsq
+      _ ≤ _ := by rw [heq]; nlinarith [sq_nonneg a, sq_nonneg (y / a)]
+  have hexp : 1 + (y / a)^2 ≤ Real.exp ((y / a)^2) := by
+    simpa [add_comm] using Real.add_one_le_exp ((y / a)^2)
+  rw [Real.exp_neg, inv_eq_one_div, div_le_div_iff₀ (Real.exp_pos _) (by positivity)]
+  simpa only [one_mul] using hmajor.trans (mul_le_mul_of_nonneg_left hexp (by positivity))
+
+/-- The sum of the positive exterior depths, weighted by the Gaussian at scale `a`. -/
+def gaussianExteriorDepth (χ : PontryaginDual C𝔽) (b a : ℝ) : ℝ :=
+  ∑' z : ExteriorZeros(χ, b), (divHecke χ z.val : ℝ) * (z.val.re - (1 / 2 + b)) *
+    Real.exp (-(z.val.im / a)^2)
+
+/-- The inverse-square divisor count suffices for summability of the Gaussian depth sum. -/
+theorem summable_gaussianExteriorDepth (χ : PontryaginDual C𝔽) {b a : ℝ}
+    (hb : 0 < b) (ha : 0 < a) :
+    Summable (fun z : ExteriorZeros(χ, b) ↦ (divHecke χ z.val : ℝ) *
+      (z.val.re - (1 / 2 + b)) * Real.exp (-(z.val.im / a)^2)) := by
+  let i : ExteriorZeros(χ, b) → {z : ℂ // 0 < divHecke χ z} := fun z ↦ ⟨z.val, z.property.1⟩
+  have hi : Function.Injective i := by
+    intro x y h
+    apply Subtype.ext
+    exact congrArg (fun u : {z : ℂ // 0 < divHecke χ z} ↦ u.val) h
+  have hs := ((explicitFormulaCompletedHeckeL_summable_divisor_div_sq χ).comp_injective hi).mul_left
+    (2 * (1 + a^2))
+  refine Summable.of_nonneg_of_le (fun z ↦ ?_) (fun z ↦ ?_) hs
+  · have hm : (0 : ℝ) ≤ (divHecke χ z.val : ℝ) := by exact_mod_cast z.property.1.le
+    have hd : 0 ≤ z.val.re - (1 / 2 + b) := by linarith [z.property.2]
+    exact mul_nonneg (mul_nonneg hm hd) (Real.exp_pos _).le
+  · have hm : (0 : ℝ) ≤ (divHecke χ z.val : ℝ) := by exact_mod_cast z.property.1.le
+    have hd : z.val.re - (1 / 2 + b) ≤ 1 := by
+      linarith [(explicitFormulaCompletedHeckeL_zero_re_mem χ z.property.1).2]
+    calc
+      _ ≤ (divHecke χ z.val : ℝ) * Real.exp (-(z.val.im / a)^2) := by
+        simpa using mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hd hm)
+          (Real.exp_pos _).le
+      _ ≤ (divHecke χ z.val : ℝ) * ((2 * (1 + a^2)) / (1 + |z.val.im|)^2) :=
+        mul_le_mul_of_nonneg_left (gaussian_le_invSq ha _) hm
+      _ = _ := by dsimp [i, Function.comp_def]; ring
+
+private theorem gaussianWeightedRow_tendsto_mass (y mass : ℝ) :
+    Tendsto (fun a : ℝ ↦ mass * Real.exp (-(y / a)^2)) atTop (𝓝 mass) := by
+  have hratio : Tendsto (fun a : ℝ ↦ y / a) atTop (𝓝 0) := by
+    simpa only [div_eq_mul_inv, mul_zero] using tendsto_inv_atTop_zero.const_mul y
+  have harg := (hratio.pow 2).neg
+  simpa only [Function.comp_apply, zero_pow (by decide : (2 : ℕ) ≠ 0), neg_zero,
+    Real.exp_zero, mul_one] using
+    (Real.continuous_exp.continuousAt.tendsto.comp harg).const_mul mass
+
+/-- An upper bound tending to zero along cofinally many Gaussian scales excludes every
+right exterior zero at the fixed receiving width. -/
+theorem isEmpty_rightZeros_of_gaussianExteriorDepth (χ : PontryaginDual C𝔽) {b : ℝ}
+    (hb : 0 < b) (upper : ℝ → ℝ) (hlim : Tendsto upper atTop (𝓝 0))
+    (hupper : ∃ᶠ a : ℝ in atTop, gaussianExteriorDepth χ b a ≤ upper a) :
+    IsEmpty ExteriorZeros(χ, b) := by
+  refine ⟨fun z ↦ ?_⟩
+  let mass : ℝ := (divHecke χ z.val : ℝ) * (z.val.re - (1 / 2 + b))
+  have hm : 0 < mass := by
+    apply mul_pos
+    · exact_mod_cast z.property.1
+    · linarith [z.property.2]
+  have hrow := gaussianWeightedRow_tendsto_mass z.val.im mass
+  have hsmall := hlim.eventually (gt_mem_nhds (half_pos hm))
+  have hlarge := hrow.eventually (lt_mem_nhds (half_lt_self hm))
+  obtain ⟨a, haupper, hasmall, halarge, ha⟩ :=
+    (hupper.and_eventually (hsmall.and (hlarge.and (eventually_gt_atTop (0 : ℝ))))).exists
+  have hle : mass * Real.exp (-(z.val.im / a)^2) ≤ gaussianExteriorDepth χ b a :=
+    (summable_gaussianExteriorDepth χ hb ha).le_tsum z (fun w _ ↦ by
+      have hm' : (0 : ℝ) ≤ (divHecke χ w.val : ℝ) := by exact_mod_cast w.property.1.le
+      have hd' : 0 ≤ w.val.re - (1 / 2 + b) := by linarith [w.property.2]
+      exact mul_nonneg (mul_nonneg hm' hd') (Real.exp_pos _).le)
+  exact (halarge.trans_le (hle.trans haupper)).not_gt hasmall
+
+/-- The receiving width can vary across the cofinal set of scales. -/
+def GaussianExteriorDepthBound (F : Type*) [Field F] [NumberField F] : Prop :=
+  ∀ (χ : PontryaginDual (IdeleClassGroup (𝓞 F) F)) (α : ℝ), 0 < α →
+    ∃ upper : ℝ → ℝ, Tendsto upper atTop (𝓝 0) ∧
+      ∃ᶠ a : ℝ in atTop, ∃ b ∈ Ioo 0 α, gaussianExteriorDepth χ b a ≤ upper a
+
+/-- An upper bound over arbitrarily narrow, possibly varying widths excludes all right exterior
+zeros. A fixed exterior zero gives a uniformly positive depth whenever `b` stays below half its
+distance from the critical line. -/
+theorem noRightExterior_of_gaussianExteriorDepthBound
+    (hcomparison : GaussianExteriorDepthBound F) (χ : PontryaginDual C𝔽) (s : ℂ)
+    (hs : 0 < divHecke χ s) : s.re ≤ 1 / 2 := by
+  by_contra! hbad
+  let α : ℝ := (s.re - 1 / 2) / 2
+  have hα : 0 < α := by dsimp [α]; linarith
+  obtain ⟨upper, hlim, hupper⟩ := hcomparison χ α hα
+  let mass : ℝ := (divHecke χ s : ℝ) * α
+  have hm : 0 < mass := mul_pos (by exact_mod_cast hs) hα
+  have hrow := gaussianWeightedRow_tendsto_mass s.im mass
+  have hsmall := hlim.eventually (gt_mem_nhds (half_pos hm))
+  have hlarge := hrow.eventually (lt_mem_nhds (half_lt_self hm))
+  obtain ⟨a, ⟨b, hb, haupper⟩, hasmall, halarge, ha⟩ :=
+    (hupper.and_eventually (hsmall.and (hlarge.and (eventually_gt_atTop (0 : ℝ))))).exists
+  let z : ExteriorZeros(χ, b) := ⟨s, hs, by dsimp [α] at hb; linarith [hb.2]⟩
+  have hz : (0 : ℝ) ≤ (divHecke χ s : ℝ) := by exact_mod_cast hs.le
+  have hle : mass * Real.exp (-(s.im / a)^2) ≤ gaussianExteriorDepth χ b a := by
+    calc
+      _ ≤ (divHecke χ z.val : ℝ) * (z.val.re - (1 / 2 + b)) *
+          Real.exp (-(z.val.im / a)^2) := by
+        change _ ≤ (divHecke χ s : ℝ) * (s.re - (1 / 2 + b)) * _
+        exact mul_le_mul_of_nonneg_right
+          (mul_le_mul_of_nonneg_left (by linarith [hb.2, show α = (s.re - 1 / 2) / 2 from rfl]) hz)
+          (Real.exp_pos _).le
+      _ ≤ _ := (summable_gaussianExteriorDepth χ hb.1 ha).le_tsum z (fun w _ ↦ by
+        have hm' : (0 : ℝ) ≤ (divHecke χ w.val : ℝ) := by exact_mod_cast w.property.1.le
+        have hd' : 0 ≤ w.val.re - (1 / 2 + b) := by linarith [w.property.2]
+        exact mul_nonneg (mul_nonneg hm' hd') (Real.exp_pos _).le)
+  exact (halarge.trans_le (hle.trans haupper)).not_gt hasmall
+
+/-- Paper: Theorem 14.1.0.1, pp. 610–611.
+Reconstruction: A cofinal upper tending to zero for the Gaussian exterior depth sum,
+at arbitrarily narrow receiving widths, gives the positive-width identity. -/
+theorem positiveWidthIdentity_of_gaussianExteriorDepthBound
+    (hcomparison : GaussianExteriorDepthBound F) :
+    GRHCriterion.positiveWidthIdentity F := by
+  apply positiveWidthIdentity_of_noRightExterior
+  intro χ z hz
+  exact noRightExterior_of_gaussianExteriorDepthBound hcomparison χ z
+    (divHecke_pos_of_order_pos χ z hz)
+
 end PairedResolvent
 
 section Rational
