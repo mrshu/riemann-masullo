@@ -452,6 +452,99 @@ theorem summable_pairedExteriorResolventTrace (χ : PontryaginDual C𝔽)
         mul_le_mul_of_nonneg_left hr hz
       _ = _ := by dsimp [i, Function.comp_def]; ring
 
+private theorem shiftedResolvent_center_le_symm {a c : ℝ} (ha : 0 < a) (hac : a ≤ c)
+    (γ t : ℝ) :
+    (a ^ 2 / (a ^ 2 + t ^ 2)) * (2 * (c / (c ^ 2 + γ ^ 2))) ≤
+      c / (c ^ 2 + (γ - t) ^ 2) + c / (c ^ 2 + (γ + t) ^ 2) := by
+  have hc : 0 < c := ha.trans_le hac
+  have hscale : a ^ 2 / (a ^ 2 + t ^ 2) ≤ c ^ 2 / (c ^ 2 + t ^ 2) := by
+    refine (div_le_div_iff₀ (by positivity) (by positivity)).2 ?_
+    have hsq : a ^ 2 ≤ c ^ 2 := by gcongr
+    nlinarith [mul_nonneg (sub_nonneg.mpr hsq) (sq_nonneg t)]
+  refine (mul_le_mul_of_nonneg_right hscale (by positivity)).trans ?_
+  let D₀ := c ^ 2 + γ ^ 2
+  let Dt := c ^ 2 + t ^ 2
+  let Dminus := c ^ 2 + (γ - t) ^ 2
+  let Dplus := c ^ 2 + (γ + t) ^ 2
+  have h₀ : 0 < D₀ := by dsimp [D₀]; positivity
+  have ht : 0 < Dt := by dsimp [Dt]; positivity
+  have hminus : 0 < Dminus := by dsimp [Dminus]; positivity
+  have hplus : 0 < Dplus := by dsimp [Dplus]; positivity
+  change (c ^ 2 / Dt) * (2 * (c / D₀)) ≤ c / Dminus + c / Dplus
+  rw [div_add_div _ _ hminus.ne' hplus.ne']
+  have hleft : (c ^ 2 / Dt) * (2 * (c / D₀)) = (c ^ 2 * (2 * c)) / (Dt * D₀) := by
+    field_simp [ht.ne', h₀.ne']
+  rw [hleft]
+  refine (div_le_div_iff₀ (mul_pos ht h₀) (mul_pos hminus hplus)).2 ?_
+  have hdiff : (c * Dplus + Dminus * c) * (Dt * D₀) - (c ^ 2 * (2 * c)) * (Dminus * Dplus) =
+      2 * c * γ ^ 2 * t ^ 2 * (5 * c ^ 2 + γ ^ 2 + t ^ 2) := by
+    dsimp [D₀, Dt, Dminus, Dplus]
+    ring
+  apply sub_nonneg.mp
+  rw [hdiff]
+  positivity
+
+private theorem pairedExteriorResolventRow_center_le_symm {a b d : ℝ}
+    (ha : 0 < a) (hb : 0 < b) (hd : b < d) (γ t : ℝ) :
+    (a ^ 2 / (a ^ 2 + t ^ 2)) * (2 * pairedExteriorResolventRow b d γ a) ≤
+      pairedExteriorResolventRow b d (γ - t) a +
+        pairedExteriorResolventRow b d (γ + t) a := by
+  have hp := shiftedResolvent_center_le_symm (c := a + (d + b)) ha (by linarith) γ t
+  have hm := shiftedResolvent_center_le_symm (c := a + (d - b)) ha (by linarith) γ t
+  unfold pairedExteriorResolventRow
+  convert add_le_add hp hm using 1 <;> ring
+
+/-- At each positive scale, the normalized symmetric pair of receiving ordinates
+bounds the centered trace. The underlying zero divisor need not be symmetric. -/
+theorem pairedExteriorResolventTrace_center_le_normalizedSymm (χ : PontryaginDual C𝔽)
+    {a b : ℝ} (ha : 0 < a) (hb : 0 < b) (t : ℝ) :
+    a * pairedExteriorResolventTrace χ b 0 a ≤
+      ((a ^ 2 + t ^ 2) / a) *
+        ((pairedExteriorResolventTrace χ b t a + pairedExteriorResolventTrace χ b (-t) a) / 2) := by
+  let f (u : ℝ) (z : ExteriorZeros(χ, b)) := (divHecke χ z.val : ℝ) *
+    pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - u) a
+  have hs (u : ℝ) : Summable (f u) := summable_pairedExteriorResolventTrace χ hb ha u
+  let K := (a ^ 2 / (a ^ 2 + t ^ 2)) * 2
+  have hterm (z : ExteriorZeros(χ, b)) : K * f 0 z ≤ f t z + f (-t) z := by
+    have hm : (0 : ℝ) ≤ (divHecke χ z.val : ℝ) := by exact_mod_cast z.property.1.le
+    have h := mul_le_mul_of_nonneg_left
+      (pairedExteriorResolventRow_center_le_symm ha hb z.property.2 z.val.im t) hm
+    simpa only [K, f, sub_zero, sub_neg_eq_add, mul_add, mul_assoc, mul_left_comm] using h
+  have hsum := (hs 0).mul_left K |>.tsum_le_tsum hterm ((hs t).add (hs (-t)))
+  rw [(hs 0).tsum_mul_left K, (hs t).tsum_add (hs (-t))] at hsum
+  change K * pairedExteriorResolventTrace χ b 0 a ≤
+    pairedExteriorResolventTrace χ b t a + pairedExteriorResolventTrace χ b (-t) a at hsum
+  have hfactor : 0 ≤ (a ^ 2 + t ^ 2) / a / 2 := by positivity
+  calc
+    a * pairedExteriorResolventTrace χ b 0 a =
+        ((a ^ 2 + t ^ 2) / a / 2) * (K * pairedExteriorResolventTrace χ b 0 a) := by
+      have hden : 0 < a ^ 2 + t ^ 2 := by positivity
+      dsimp [K]
+      field_simp [ha.ne', hden.ne']
+    _ ≤ _ := by
+      simpa only [div_eq_mul_inv, mul_assoc, mul_comm, mul_left_comm] using
+        mul_le_mul_of_nonneg_left hsum hfactor
+
+/-- A cofinal upper bound at symmetric moving ordinates is equivalent to the
+centered upper bound with the same constant. -/
+theorem normalizedSymmPairedResolventTrace_bound_iff (χ : PontryaginDual C𝔽)
+    {b c : ℝ} (hb : 0 < b) :
+    (∃ t : ℝ → ℝ, ∃ᶠ a : ℝ in atTop, ((a ^ 2 + (t a) ^ 2) / a) *
+        ((pairedExteriorResolventTrace χ b (t a) a +
+          pairedExteriorResolventTrace χ b (-t a) a) / 2) ≤ c) ↔
+      ∃ᶠ a : ℝ in atTop, a * pairedExteriorResolventTrace χ b 0 a ≤ c := by
+  constructor
+  · rintro ⟨t, h⟩
+    exact (h.and_eventually (eventually_gt_atTop (0 : ℝ))).mono fun a ⟨hle, ha⟩ ↦
+      (pairedExteriorResolventTrace_center_le_normalizedSymm χ ha hb (t a)).trans hle
+  · intro h
+    refine ⟨fun _ ↦ 0, (h.and_eventually (eventually_gt_atTop (0 : ℝ))).mono ?_⟩
+    intro a ⟨hle, ha⟩
+    have hnorm : (a ^ 2 + (0 : ℝ) ^ 2) / a = a := by
+      rw [zero_pow (by decide : 2 ≠ 0), add_zero]
+      field_simp [ha.ne']
+    simpa only [hnorm, neg_zero, add_self_div_two] using hle
+
 private theorem pairedExteriorResolventRow_le_trace (χ : PontryaginDual C𝔽)
     {b a : ℝ} (hb : 0 < b) (ha : 0 < a) (t : ℝ) (z : ExteriorZeros(χ, b)) :
     pairedExteriorResolventRow b (z.val.re - 1 / 2) (z.val.im - t) a ≤
