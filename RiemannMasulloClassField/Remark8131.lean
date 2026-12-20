@@ -2,7 +2,7 @@ module
 
 public import RiemannMasullo.Ch08_SchauderBasesZeta.Sec1b
 public import Nyll.ClassFieldTheory.AlgebraicNumberTheory.Idele.NormTopology.StandardNorm
-import Nyll.ClassFieldTheory.GlobalClassFieldTheory.GlobalClassFields.ClosedFiniteIndexClassFieldConstruction
+import Nyll.ClassFieldTheory.GlobalClassFieldTheory.GlobalClassFields.ClosedFiniteIndexClassFieldReciprocity.Degree
 import Nyll.ClassFieldTheory.AlgebraicNumberTheory.SUnit.Herbrand
 import Nyll.ClassFieldTheory.AlgebraicNumberTheory.Ramification.Splitting.FinitePlaceIdeal
 
@@ -42,6 +42,47 @@ private theorem finiteOrderCharacter_splitsInClassField_finiteRange
       rw [← hc, show χ.toMonoidHom c ^ n = 1 from hc', map_one]⟩
   exact Finite.of_injective f fun a b h ↦ Subtype.ext (Circle.ext
     (congrArg (fun z : rootsOfUnity n ℂ ↦ (z.val : ℂ)) h))
+
+private theorem finiteOrderCharacter_ker_index_eq_orderOf (χ : U𝔽) (hχ : IsOfFinOrder χ) :
+    χ.toMonoidHom.ker.index = orderOf χ := by
+  let H := χ.toMonoidHom.range
+  let : Finite H := finiteOrderCharacter_splitsInClassField_finiteRange χ hχ
+  have : IsCyclic H := isCyclic_of_injective_ringHom
+    (Circle.coeHom.comp H.subtype) (Subtype.coe_injective.comp Subtype.coe_injective)
+  rw [Subgroup.index_ker, ← IsCyclic.exponent_eq_card]
+  apply Nat.dvd_antisymm
+  · rw [Monoid.exponent_dvd_iff_forall_pow_eq_one]
+    rintro ⟨z, g, rfl⟩
+    apply Subtype.ext
+    change χ g ^ orderOf χ = 1
+    calc
+      _ = (χ ^ orderOf χ) g := (ContinuousMonoidHom.pow_apply χ _ g).symm
+      _ = 1 := by rw [pow_orderOf_eq_one, PontryaginDual.one_apply]
+  · rw [orderOf_dvd_iff_pow_eq_one]
+    apply ContinuousMonoidHom.ext
+    intro g
+    have hg : χ g ^ Monoid.exponent H = 1 :=
+      congrArg Subtype.val (Monoid.pow_exponent_eq_one (χ.toMonoidHom.rangeRestrict g))
+    exact (ContinuousMonoidHom.pow_apply χ (Monoid.exponent H) g).trans hg
+
+/-- The class field of a finite-order character has degree equal to its order,
+because the index of the kernel is the order of its cyclic image. -/
+theorem finiteOrderCharacter_classField_degree (χ : U𝔽) (hχ : IsOfFinOrder χ) :
+    ∃ E : IntermediateField F (SeparableClosure F),
+      ∃ (hE : FiniteDimensional F E),
+        letI := hE
+        letI := NumberField.of_module_finite F (↥E)
+        IsAbelianGalois F E ∧ (_root_.ideleClassNorm F E).range = χ.toMonoidHom.ker ∧
+          orderOf χ = Module.finrank F E := by
+  let := finiteOrderCharacter_splitsInClassField_finiteRange χ hχ
+  have hclosed : IsClosed (χ.toMonoidHom.ker : Set (NumberField.IdeleClassGroup (𝓞 F) F)) := by
+    change IsClosed (χ ⁻¹' {1})
+    exact isClosed_singleton.preimage (map_continuous χ)
+  let E := closedFiniteIndexClassField χ.toMonoidHom.ker hclosed
+  refine ⟨E, inferInstance, inferInstance,
+    closedFiniteIndexClassField_ideleClassNorm_range _ _, ?_⟩
+  exact (finiteOrderCharacter_ker_index_eq_orderOf χ hχ).symm.trans
+    (closedFiniteIndexClassField_finrank_eq_index _ _).symm
 
 /-- At a prime with ramification index and inertia degree one, the stabilizer
 has order one, so the prime below splits completely in the Galois extension. -/
