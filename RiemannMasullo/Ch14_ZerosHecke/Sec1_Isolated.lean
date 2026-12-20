@@ -1,16 +1,21 @@
 module
 
 public import RiemannMasullo.Ch14_ZerosHecke.Sec1
+public import RiemannMasullo.Ch11_TraceSpectral.Sec4a
+public import RiemannMasullo.AppA_AlgebraicNT.Sec5a
 import RiemannMasullo.Ch14_ZerosHecke.Comparisons
 import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
 import Mathlib.NumberTheory.Harmonic.Bounds
 import Mathlib.NumberTheory.Harmonic.ZetaAsymp
+import Mathlib.Topology.Algebra.Module.Cardinality
+import Mathlib.Topology.ContinuousMap.SecondCountableSpace
 
 /-!
-# A paired Blaschke criterion for the positive-width identity
+# Reductions for the positive-width identity
 
-This isolates receiving-rail and wide ordinate estimates for condition (1) of
-Theorem 14.1.0.1 in the edition of 7 December 2026.
+This isolates receiving-rail and wide ordinate estimates, and the half-twisted
+geometric comparison for condition (1) of Theorem 14.1.0.1 in the edition of
+7 December 2026.
 -/
 
 @[expose] public noncomputable section
@@ -1593,5 +1598,255 @@ theorem riemannHypothesis_of_trivialRat_halfOffsetPairedResolventTrace
     completedRiemannZeta_one_sub, hcomplete, zero_div]
 
 end Rational
+
+section GeometricComparison
+
+open Function MeasureTheory
+open scoped NNReal Topology
+
+set_option quotPrecheck false
+
+variable {F : Type*} [Field F] [NumberField F]
+
+local notation "C𝔽" => IdeleClassGroup (𝓞 F) F
+local notation "divHecke" => fun (χ : PontryaginDual C𝔽) =>
+  MeromorphicOn.divisor (explicitFormulaCompletedHeckeL χ) univ
+local notation "C₁" => (ideleClassNorm F).ker
+local notation "μ" => ideleClassTamagawaMeasure F
+local notation "vol" => ((normOneIdeleClassTamagawaMeasure F univ).toReal : ℂ)
+attribute [local instance] instIdeleClassMeasurableSec4b instIdeleClassT2Sec4b
+  instIdeleClassLocallyCompactSec4b
+local notation "ChartChar" =>
+  {ψ : PontryaginDual C𝔽 // ∀ t : ℝ≥0ˣ, ψ (QuotientGroup.mk (canonicalIdeleNormSection F t)) = 1}
+local notation "restriction" =>
+  (⟨(ideleClassNorm F).ker.subtype, continuous_subtype_val⟩ : C₁ →ₜ* C𝔽)
+
+private def geometricNormSection (F : Type*) [Field F] [NumberField F] :
+    ℝ≥0ˣ →ₜ* IdeleClassGroup (𝓞 F) F :=
+  (⟨QuotientGroup.mk' _, continuous_quotient_mk'⟩ :
+    IdeleGroup (𝓞 F) F →ₜ* IdeleClassGroup (𝓞 F) F).comp
+      ⟨canonicalIdeleNormSection F, canonicalIdeleNormSection_continuous F⟩
+
+private def geometricChartEquiv (χ : PontryaginDual C₁ → PontryaginDual C𝔽)
+    (hχ : IsSpectralBasepointChoice (geometricNormSection F) χ) :
+    PontryaginDual C₁ ≃ ChartChar where
+  toFun ω := ⟨χ ω, hχ.2.2 ω⟩
+  invFun ψ := ψ.val.comp restriction
+  left_inv := hχ.2.1
+  right_inv ψ := by
+    apply Subtype.ext
+    ext1 g
+    let τ := geometricNormSection F
+    let t := ideleClassNorm F g
+    let k : C₁ := ⟨g / τ t, by
+      change ideleClassNorm F (g / τ t) = 1
+      rw [map_div, hχ.1 t, div_self']⟩
+    have hg : (k : C𝔽) * τ t = g := div_mul_cancel g (τ t)
+    have hrestr : χ (ψ.val.comp restriction) k = ψ.val k :=
+      DFunLike.congr_fun (hχ.2.1 (ψ.val.comp restriction)) k
+    have hχt : χ (ψ.val.comp restriction) (τ t) = 1 := hχ.2.2 _ t
+    have hψ : ψ.val (τ t) = 1 := ψ.property t
+    change χ (ψ.val.comp restriction) g = ψ.val g
+    rw [← hg, map_mul, map_mul, hχt, hψ, mul_one, mul_one, hrestr]
+
+private theorem geometricClassVolume_ne_zero : vol ≠ 0 := by
+  apply Complex.ofReal_ne_zero.mpr
+  have hv : 0 < (normOneIdeleClassTamagawaMeasure F univ).toReal := by
+    rw [normOneIdeleClassTamagawaMeasure_volume]
+    have := NumberField.classNumber_pos F
+    have := NumberField.Units.regulator_pos F
+    have := NumberField.Units.torsionOrder_pos F
+    have := Int.natAbs_pos.mpr (NumberField.discr_ne_zero F)
+    rw [ENNReal.toReal_ofReal (by positivity)]
+    positivity
+  exact hv.ne'
+
+private theorem nuclearityTestMellin_half_eq (φ : GRHCriterion.tests F)
+    (χ : PontryaginDual C𝔽) (z : ℂ) :
+    nuclearityTestMellin χ φ.val (z - 1 / 2) =
+      vol * GRHCriterion.mellin φ (ideleClassNormTwist χ z) := by
+  rw [GRHCriterion.mellin_eq_integral_div_volume, ← mul_div_assoc,
+    mul_div_cancel_left₀ _ (geometricClassVolume_ne_zero (F := F))]
+  apply integral_congr_ae
+  filter_upwards with g
+  let N : ℂ := (((ideleClassNorm F g).val : ℝ≥0) : ℝ)
+  have hn : N ≠ 0 :=
+    Complex.ofReal_ne_zero.mpr (NNReal.coe_ne_zero.mpr (Units.ne_zero _))
+  change φ.val.val g * ((χ g : ℂ) * N ^ (z - 1 / 2)) =
+    φ.val.val g * ((χ g : ℂ) * N ^ z) * N ^ (-(1 : ℂ) / 2)
+  rw [sub_eq_add_neg z, Complex.cpow_add _ _ hn, ← neg_div]
+  ring
+
+/-- Paper: Theorems 11.4.3.6 and 11.4.3.9, pp. 604–607. The negative Haar
+mass of the smoothed geometric diagonal on a Chapter 14 test.
+Deviation: The twist is one half, to agree with the centered Mellin evaluation. -/
+def halfTwistGeometricMass (α : ℝ≥0) {s : ℝ} (hs : 1 < s)
+    (φ : GRHCriterion.tests F) (U : ℕ → Set C𝔽) : ℂ :=
+  -(∫ x, smoothenedHaarDiagonal U
+    (projectedConvolutionGeometricHaarKernel (1 / 2) α.coe_nonneg hs φ.val) x ∂μ)
+
+/-- Neither edge of the half-twisted strip contains a zero in the canonical norm chart. -/
+def NoHalfTwistEdgeZero (α : ℝ≥0) : Prop :=
+  ∀ (χ : ChartChar) (z : ℂ), 0 < divHecke χ.val z →
+    |z.re - 1 / 2| ≠ (α : ℝ)
+
+/-- Positive widths with neither edge on a chart zero accumulate at zero. -/
+theorem frequently_noHalfTwistEdgeZero :
+    ∃ᶠ α : ℝ≥0 in 𝓝[>] 0, NoHalfTwistEdgeZero (F := F) α := by
+  classical
+  let := idele_secondCountable F
+  let : SecondCountableTopology C𝔽 := inferInstanceAs
+    (SecondCountableTopology (IdeleGroup (𝓞 F) F ⧸ IdeleGroup.principalSubgroup (𝓞 F) F))
+  have hK : IsCompact (C₁ : Set C𝔽) :=
+    isCompact_iff_compactSpace.mpr (ideleClassGroup_finiteness F).2.1
+  let : CompactSpace C₁ := (ideleClassGroup_finiteness F).2.1
+  let : LocallyCompactSpace C₁ := hK.isClosed.locallyCompactSpace
+  let : SecondCountableTopology C₁ := TopologicalSpace.Subtype.secondCountableTopology _
+  let : SecondCountableTopology Circle :=
+    inferInstanceAs (SecondCountableTopology (Metric.sphere (0 : ℂ) 1))
+  let : SecondCountableTopology (PontryaginDual C₁) :=
+    (ContinuousMonoidHom.isEmbedding_toContinuousMap C₁ Circle).secondCountableTopology
+  let : Countable (PontryaginDual C₁) := countable_of_Lindelof_of_discrete
+  obtain ⟨χ, hχ⟩ := exists_spectralBasepointChoice (geometricNormSection F)
+    (canonicalIdeleNormSection_rightInverse F)
+  let : Countable ChartChar := Countable.of_equiv _ (geometricChartEquiv χ hχ)
+  let Z (ψ : ChartChar) := {z : ℂ // 0 < divHecke ψ.val z}
+  let (ψ : ChartChar) : Countable (Z ψ) := by
+    let f (z : Z ψ) := (divHecke ψ.val z.val : ℝ) / (1 + |z.val.im|) ^ 2
+    have hf : Summable f := explicitFormulaCompletedHeckeL_summable_divisor_div_sq ψ.val
+    have hsupp : support f = univ := eq_univ_of_forall fun z ↦
+      mem_support.mpr (div_ne_zero (Int.cast_ne_zero.mpr z.property.ne') (by positivity))
+    exact countable_univ_iff.mp (hsupp ▸ hf.countable_support)
+  let edge (z : Σ ψ, Z ψ) : ℝ := |z.2.val.re - 1 / 2|
+  have hd : Dense (range edge)ᶜ := (countable_range edge).dense_compl ℝ
+  rw [Filter.frequently_iff]
+  intro A hA
+  obtain ⟨b, hb, hsub⟩ := mem_nhdsGT_iff_exists_Ioo_subset.mp hA
+  obtain ⟨a, ha, hnot⟩ := hd.inter_open_nonempty (Ioo (0 : ℝ) (b : ℝ)) isOpen_Ioo
+    (nonempty_Ioo.mpr (by exact_mod_cast hb))
+  let w : ℝ≥0 := ⟨a, ha.1.le⟩
+  refine ⟨w, hsub ⟨ha.1, ha.2⟩, ?_⟩
+  intro ψ z hz he
+  exact hnot ⟨⟨ψ, ⟨z, hz⟩⟩, he⟩
+
+/-- Paper: Theorems 11.4.3.6, 11.4.3.9 and 14.1.0.1, pp. 604–610.
+At an edge-free half-width, the smoothed geometric diagonal at half twist
+gives the Chapter 14 spectral sum with its full multiplicities and Haar normalization. -/
+theorem halfTwistGeometricMass_eq_volume_mul_spectralSum (α : ℝ≥0)
+    (hEdge : NoHalfTwistEdgeZero (F := F) α) {s : ℝ} (hs : 1 < s)
+    (φ : GRHCriterion.tests F) (U : ℕ → Set C𝔽)
+    (hU : IsDPrimeSequence μ U) (hc : IsCompact (closure (U 0))) :
+    halfTwistGeometricMass α hs φ U = vol * GRHCriterion.spectralSum α φ := by
+  classical
+  let τ := geometricNormSection F
+  obtain ⟨χ, hχ⟩ := exists_spectralBasepointChoice τ
+    (canonicalIdeleNormSection_rightInverse F)
+  have hφ : φ.val.val 1 = 0 := by
+    apply notMem_support.mp
+    intro h
+    have hn := φ.property (subset_tsupport _ h)
+    change 1 < ideleClassNorm F 1 at hn
+    rw [map_one] at hn
+    exact (lt_irrefl _ hn)
+  let ord (ω : PontryaginDual C₁) (z : ℂ) :=
+    meromorphicOrderAt (continuedCompletedHeckeL (F := F) (χ ω)) z
+  have hord (ω : PontryaginDual C₁) (z : ℂ) :
+      ord ω z = (divHecke (χ ω) z : WithTop ℤ) :=
+    meromorphicOrderAt_eq_divHecke (χ ω) z
+  let Z := {z : PontryaginDual C₁ × ℂ // z.2.re - 1 / 2 ∈ Icc (-(α : ℝ)) α ∧
+    0 < ord z.1 z.2}
+  let Y := {z : ChartChar × ℂ // 0 < divHecke z.1.val z.2 ∧
+    |z.2.re - 1 / 2| ≤ (α : ℝ)}
+  let χEquiv := geometricChartEquiv χ hχ
+  let e : Z ≃ Y := (χEquiv.prodCongr (Equiv.refl ℂ)).subtypeEquiv (fun z ↦ by
+    change (z.2.re - 1 / 2 ∈ Icc (-(α : ℝ)) α ∧ 0 < ord z.1 z.2) ↔
+      (0 < divHecke (χ z.1) z.2 ∧ |z.2.re - 1 / 2| ≤ (α : ℝ))
+    rw [hord, mem_Icc, abs_le]
+    simp only [← WithTop.coe_zero, WithTop.coe_lt_coe, and_comm])
+  let e' : Y ≃ GRHCriterion.stripZeros (F := F) α :=
+    ⟨fun z ↦ ⟨⟨z.val, z.property.1⟩, z.property.2⟩,
+      fun z ↦ ⟨z.val.val, z.val.property, z.property⟩, fun _ ↦ rfl, fun _ ↦ rfl⟩
+  let q := e.trans e'
+  let term (z : Z) :=
+    (spectralStripMultiplicity (α : ℝ) s (z.val.2.re - 1 / 2)
+      (ord z.val.1 z.val.2).untop₀.toNat : ℂ) *
+      nuclearityTestMellin (χ z.val.1) φ.val (z.val.2 - 1 / 2)
+  let normalized (z : GRHCriterion.stripZeros (F := F) α) :=
+    (divHecke z.val.val.1.val z.val.val.2 : ℂ) *
+      GRHCriterion.mellin φ (ideleClassNormTwist z.val.val.1.val z.val.val.2)
+  have ht (z : Z) : term z = vol * normalized (q z) := by
+    have hz : 0 < divHecke (χ z.val.1) z.val.2 :=
+      divHecke_pos_of_order_pos (χ z.val.1) z.val.2 z.property.2
+    have hi : z.val.2.re - 1 / 2 ∈ Ioo (-(α : ℝ)) α := by
+      have habs : |z.val.2.re - 1 / 2| ≤ (α : ℝ) := abs_le.mpr z.property.1
+      exact abs_lt.mp (lt_of_le_of_ne habs (hEdge ⟨χ z.val.1, hχ.2.2 _⟩ _ hz))
+    change (spectralStripMultiplicity (α : ℝ) s (z.val.2.re - 1 / 2)
+        (ord z.val.1 z.val.2).untop₀.toNat : ℂ) *
+        nuclearityTestMellin (χ z.val.1) φ.val (z.val.2 - 1 / 2) =
+      vol * ((divHecke (χ z.val.1) z.val.2 : ℂ) *
+        GRHCriterion.mellin φ (ideleClassNormTwist (χ z.val.1) z.val.2))
+    rw [spectralStripMultiplicity_interior hi, hord, WithTop.untop₀_coe,
+      ← Int.cast_natCast, Int.toNat_of_nonneg hz.le, nuclearityTestMellin_half_eq]
+    ring
+  have hhalf : ((1 / 2 : ℝ) : ℂ) = (1 / 2 : ℂ) := by norm_num
+  have hsum : HasSum term (halfTwistGeometricMass α hs φ U) := by
+    simpa only [term, hhalf, halfTwistGeometricMass] using
+      (projectedConvolution_geometricDiagonal_zeroSum_atTwist (F := F)
+        (1 / 2) α.coe_nonneg hs φ.val U hU hc hφ τ χ hχ).2
+  calc
+    _ = ∑' z : Z, term z := hsum.tsum_eq.symm
+    _ = ∑' z : Z, vol * normalized (q z) := tsum_congr ht
+    _ = vol * GRHCriterion.spectralSum α φ := by
+      rw [tsum_mul_left, q.tsum_eq normalized]
+      rfl
+
+/-- Paper: Theorems 11.4.3.9 and 14.1.0.1, pp. 607–611.
+A half-width larger than one half gives the full Weil functional by integrating
+the geometric diagonal at half twist. -/
+theorem halfTwistGeometricMass_eq_volume_mul_weilSum (α : ℝ≥0)
+    (hα : (1 / 2 : ℝ) < α) {s : ℝ} (hs : 1 < s)
+    (φ : GRHCriterion.tests F) (U : ℕ → Set C𝔽)
+    (hU : IsDPrimeSequence μ U) (hc : IsCompact (closure (U 0))) :
+    halfTwistGeometricMass α hs φ U = vol * GRHCriterion.weilSum φ := by
+  have hEdge : NoHalfTwistEdgeZero (F := F) α := by
+    intro χ z hz
+    have hz' := explicitFormulaCompletedHeckeL_zero_re_mem χ.val hz
+    have h : |z.re - 1 / 2| ≤ (1 / 2 : ℝ) := abs_le.mpr
+      ⟨by linarith [hz'.1], by linarith [hz'.2]⟩
+    exact (h.trans_lt hα).ne
+  rw [halfTwistGeometricMass_eq_volume_mul_spectralSum α hEdge hs φ U hU hc,
+    GRHCriterion.spectralSum_eq_weilSum_of_half_le F hα.le]
+
+/-- Reconstruction: for condition (1) of Theorem 14.1.0.1, pp. 610–611, it suffices to
+approximate the full-width geometric mass at each Chapter 14 test along edge-free widths
+tending to zero. The geometric comparison is the input awaited from Chapters 12–13. -/
+theorem positiveWidthIdentity_of_halfTwistGeometricMass_approximation
+    {s : ℝ} (hs : 1 < s) (U : ℕ → Set C𝔽)
+    (hU : IsDPrimeSequence μ U) (hc : IsCompact (closure (U 0)))
+    (hcomparison : ∀ (φ : GRHCriterion.tests F) (ε : ℝ), 0 < ε →
+      ∃ᶠ α : ℝ≥0 in 𝓝[>] 0, NoHalfTwistEdgeZero (F := F) α ∧
+        ‖halfTwistGeometricMass α hs φ U - halfTwistGeometricMass 1 hs φ U‖ < ε) :
+    GRHCriterion.positiveWidthIdentity F := by
+  apply ((GRHCriterion.criterionForGRH F).out 2 1).mp
+  intro φ
+  by_contra hne
+  let d := ‖vol * GRHCriterion.spectralSum 0 φ - vol * GRHCriterion.weilSum φ‖
+  have hd : 0 < d := norm_pos_iff.mpr (sub_ne_zero.mpr fun h ↦
+    hne (mul_left_cancel₀ (geometricClassVolume_ne_zero (F := F)) h))
+  have hlim : Tendsto (fun α ↦ ‖vol * GRHCriterion.spectralSum α φ -
+      vol * GRHCriterion.weilSum φ‖) (𝓝[>] 0) (𝓝 d) :=
+    (((GRHCriterion.tendsto_spectralSum_right_zero F φ).const_mul vol).sub
+      tendsto_const_nhds).norm
+  have hlarge : ∀ᶠ α : ℝ≥0 in 𝓝[>] 0,
+      d / 2 < ‖vol * GRHCriterion.spectralSum α φ - vol * GRHCriterion.weilSum φ‖ :=
+    hlim.eventually (Ioi_mem_nhds (half_lt_self hd))
+  obtain ⟨α, ⟨hα, hsmall⟩, hbig⟩ :=
+    ((hcomparison φ (d / 2) (half_pos hd)).and_eventually hlarge).exists
+  rw [← halfTwistGeometricMass_eq_volume_mul_spectralSum α hα hs φ U hU hc,
+    ← halfTwistGeometricMass_eq_volume_mul_weilSum 1 (by norm_num) hs φ U hU hc] at hbig
+  exact (not_lt_of_ge hbig.le) hsmall
+
+end GeometricComparison
+
 
 end RiemannMasullo.Isolated

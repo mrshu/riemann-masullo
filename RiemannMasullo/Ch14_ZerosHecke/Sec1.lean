@@ -376,6 +376,20 @@ private theorem positiveWidthIdentity_of_zerosOnCriticalLine_fullSum (φ : tests
   · simp only [mellin_eq_integral_div_volume, hone, mul_one, mul_assoc,
       hweight, add_div, testI, testF, localTerm, Complex.ofReal_div, ← div_eq_inv_mul]
 
+/-- Paper: Theorem 14.1.0.1, pp. 610–611. A half-width of at least one half
+already includes all completed Hecke zeros, so the explicit formula gives the identity
+unconditionally for these widths. -/
+theorem spectralSum_eq_weilSum_of_half_le {α : ℝ≥0} (hα : (1 / 2 : ℝ) ≤ α)
+    (φ : tests F) : spectralSum α φ = weilSum φ := by
+  have hstrip : stripZeros (F := F) α = univ := by
+    refine eq_univ_of_forall fun z ↦ ?_
+    have hz := explicitFormulaCompletedHeckeL_zero_re_mem z.val.1.val z.property
+    change |z.val.2.re - 1 / 2| ≤ (α : ℝ)
+    rw [abs_le]
+    exact ⟨by linarith [hz.1], by linarith [hz.2]⟩
+  rw [spectralSum, hstrip, tsum_univ (fun z : ChartZeros ↦ zeroTerm(φ, z))]
+  exact positiveWidthIdentity_of_zerosOnCriticalLine_fullSum F φ
+
 /-- Paper: Theorem 14.1.0.1, p. 610. Condition (3) implies the positive-width identities
 (14.1.0.3). -/
 theorem positiveWidthIdentity_of_zerosOnCriticalLine :
@@ -395,11 +409,10 @@ theorem positiveWidthIdentity_of_zerosOnCriticalLine :
   rw [spectralSum, hstrip, tsum_univ (fun z : ChartZeros ↦ zeroTerm(φ, z))]
   exact positiveWidthIdentity_of_zerosOnCriticalLine_fullSum F φ
 
-/-- Paper: Theorem 14.1.0.1, p. 610. Letting the widths in (14.1.0.3) decrease to zero
-gives (14.1.0.4), the implication from (1) to (2). -/
-theorem criticalLineIdentity_of_positiveWidthIdentity :
-    positiveWidthIdentity F → criticalLineIdentity F := by
-  intro h φ
+/-- Paper: Theorem 14.1.0.1, p. 610. The closed-strip sum tends to the critical-line
+sum as the positive half-width tends to zero. -/
+theorem tendsto_spectralSum_right_zero (φ : tests F) :
+    Filter.Tendsto (fun α ↦ spectralSum α φ) (𝓝[>] 0) (𝓝 (spectralSum 0 φ)) := by
   let strips := stripZeros (F := F)
   let term := fun z : ChartZeros ↦ zeroTerm(φ, z)
   have mono : Monotone strips := fun _ _ hab _ hz ↦ le_trans (α := ℝ) hz hab
@@ -407,23 +420,28 @@ theorem criticalLineIdentity_of_positiveWidthIdentity :
     tsum_subtype _ term
   have bound : Summable ((strips 1).indicator (fun z ↦ ‖term z‖)) :=
     summable_subtype_iff_indicator.mp (summable_norm_spectralTerm 1 φ)
-  have limit : Filter.Tendsto (fun α ↦ spectralSum α φ) (𝓝[>] 0) (𝓝 (spectralSum 0 φ)) := by
-    simp_rw [sum_eq]
-    apply tendsto_tsum_of_dominated_convergence bound
-    · intro z
-      apply tendsto_const_nhds.congr'
-      by_cases hz : z ∈ strips 0
-      · filter_upwards [] with α
-        rw [indicator_of_mem hz, indicator_of_mem (mono (show 0 ≤ α from zero_le) hz)]
-      · let d : ℝ≥0 := ⟨|z.val.2.re - 1 / 2|, abs_nonneg _⟩
-        have hd : 0 < d := lt_of_not_ge hz
-        filter_upwards [mem_nhdsWithin_of_mem_nhds (Iio_mem_nhds hd)] with α hα
-        rw [indicator_of_notMem hz, indicator_of_notMem (show z ∉ strips α from not_le.mpr hα)]
-    · filter_upwards [mem_nhdsWithin_of_mem_nhds (Iio_mem_nhds (zero_lt_one : (0 : ℝ≥0) < 1))]
-        with α hα z
-      rw [← norm_indicator_eq_indicator_norm]
-      exact norm_indicator_le_of_subset (mono (le_of_lt hα)) term z
-  apply tendsto_nhds_unique limit
+  simp_rw [sum_eq]
+  apply tendsto_tsum_of_dominated_convergence bound
+  · intro z
+    apply tendsto_const_nhds.congr'
+    by_cases hz : z ∈ strips 0
+    · filter_upwards [] with α
+      rw [indicator_of_mem hz, indicator_of_mem (mono (show 0 ≤ α from zero_le) hz)]
+    · let d : ℝ≥0 := ⟨|z.val.2.re - 1 / 2|, abs_nonneg _⟩
+      have hd : 0 < d := lt_of_not_ge hz
+      filter_upwards [mem_nhdsWithin_of_mem_nhds (Iio_mem_nhds hd)] with α hα
+      rw [indicator_of_notMem hz, indicator_of_notMem (show z ∉ strips α from not_le.mpr hα)]
+  · filter_upwards [mem_nhdsWithin_of_mem_nhds (Iio_mem_nhds (zero_lt_one : (0 : ℝ≥0) < 1))]
+      with α hα z
+    rw [← norm_indicator_eq_indicator_norm]
+    exact norm_indicator_le_of_subset (mono (le_of_lt hα)) term z
+
+/-- Paper: Theorem 14.1.0.1, p. 610. Letting the widths in (14.1.0.3) decrease to zero
+gives (14.1.0.4), the implication from (1) to (2). -/
+theorem criticalLineIdentity_of_positiveWidthIdentity :
+    positiveWidthIdentity F → criticalLineIdentity F := by
+  intro h φ
+  apply tendsto_nhds_unique (tendsto_spectralSum_right_zero F φ)
   apply tendsto_const_nhds.congr'
   filter_upwards [self_mem_nhdsWithin] with α hα
   exact (h α hα φ).symm
