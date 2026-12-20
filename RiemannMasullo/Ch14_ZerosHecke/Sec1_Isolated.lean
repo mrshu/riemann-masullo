@@ -1848,5 +1848,122 @@ theorem positiveWidthIdentity_of_halfTwistGeometricMass_approximation
 
 end GeometricComparison
 
+section DedekindFactorization
+
+variable {F E : Type*} [Field F] [NumberField F] [Field E] [NumberField E]
+
+local notation "U[" K "]" => PontryaginDual (IdeleClassGroup (𝓞 K) K)
+local notation "halfPlane" => Complex.re ⁻¹' Ioi (1 : ℝ)
+
+/-- The completed function has no pole in the open critical strip, including
+for the characters obtained by a purely imaginary norm twist. -/
+private theorem continuedCompletedHeckeL_analyticAt_criticalStrip
+    (χ : U[F]) {s : ℂ} (h₀ : 0 < s.re) (h₁ : s.re < 1) :
+    AnalyticAt ℂ (continuedCompletedHeckeL χ) s := by
+  obtain ⟨hm, he⟩ := continuedCompletedHeckeL_spec χ
+  by_cases hχ : χ.toMonoidHom.comp (ideleClassNorm F).ker.subtype = 1
+  · obtain ⟨t, ⟨_, _, _, ha⟩, _⟩ :=
+      completedHeckeL_continuation_simplePoles χ _ hm he hχ
+    apply ha s
+    simp only [mem_compl_iff, mem_insert_iff, mem_singleton_iff, not_or]
+    constructor
+    · intro h
+      rw [h] at h₀
+      simp [Complex.mul_re] at h₀
+    · intro h
+      rw [h] at h₁
+      simp [Complex.mul_re] at h₁
+  · exact (completedHeckeL_continuation_entire χ _ hm he hχ).analyticAt s
+
+/-- If the Dedekind zeta function factors into finite unitary Hecke L-functions
+on the half-plane of absolute convergence, the completed zeta
+multiplicity in the open strip dominates each completed Hecke multiplicity.
+The archimedean factors need no conductor comparison. -/
+theorem continuedCompletedHeckeL_order_le_of_dedekindZeta_factorization
+    {ι : Type*} (S : Finset ι) (χ : ι → U[F]) {i : ι} (hi : i ∈ S)
+    (hfactor : ∀ s : halfPlane, dedekindZeta E s = ∏ j ∈ S, finiteHeckeL (χ j) s)
+    {s : ℂ} (h₀ : 0 < s.re) (h₁ : s.re < 1) :
+    meromorphicOrderAt (continuedCompletedHeckeL (χ i)) s ≤
+      meromorphicOrderAt (continuedCompletedHeckeL (1 : U[E])) s := by
+  let f (j : ι) := (finiteHeckeL_exists_continuation (χ j)).choose
+  have hf (j : ι) : MeromorphicNFOn (f j) univ ∧
+      ∀ z : halfPlane, f j z = finiteHeckeL (χ j) z :=
+    (finiteHeckeL_exists_continuation (χ j)).choose_spec
+  obtain ⟨Z, hZ, hZeq⟩ := finiteHeckeL_exists_continuation (1 : U[E])
+  let P (z : ℂ) := ∏ j ∈ S, f j z
+  have hP : MeromorphicOn P univ := fun z hz ↦ by
+    have hPfun : P = ∏ j ∈ S, f j := funext fun x ↦ (Finset.prod_apply x S f).symm
+    rw [hPfun]
+    exact MeromorphicAt.prod fun j _ ↦ ((hf j).1 hz).meromorphicAt
+  have heq : Z =ᶠ[𝓝[≠] s] P := meromorphicContinuation_eventuallyEq
+    hZ.meromorphicOn hP (fun z hz ↦ by
+      rw [show Z z = finiteHeckeL (1 : U[E]) ⟨z, hz⟩ from hZeq ⟨z, hz⟩,
+        finiteHeckeL_one_eq_dedekindZeta, hfactor ⟨z, hz⟩]
+      exact Finset.prod_congr rfl fun j _ ↦ ((hf j).2 ⟨z, hz⟩).symm) s
+  have ho (j : ι) : meromorphicOrderAt (f j) s =
+      meromorphicOrderAt (continuedCompletedHeckeL (χ j)) s :=
+    meromorphicOrderAt_finiteHeckeL_continuation (χ j) (hf j).1.meromorphicOn (hf j).2 h₀
+  calc
+    _ = meromorphicOrderAt (f i) s := (ho i).symm
+    _ ≤ ∑ j ∈ S, meromorphicOrderAt (f j) s :=
+      Finset.single_le_sum (fun j _ ↦ (ho j).symm ▸
+        (continuedCompletedHeckeL_analyticAt_criticalStrip (χ j) h₀ h₁).meromorphicOrderAt_nonneg) hi
+    _ = meromorphicOrderAt P s :=
+      (meromorphicOrderAt_fun_prod fun j _ ↦ ((hf j).1 (mem_univ s)).meromorphicAt).symm
+    _ = meromorphicOrderAt Z s := (meromorphicOrderAt_congr heq).symm
+    _ = _ := meromorphicOrderAt_finiteHeckeL_continuation (1 : U[E]) hZ.meromorphicOn hZeq h₀
+
+/-- The factor indexed by the character itself transfers to the Dedekind
+zeta function of its cyclic class field. The displayed equality is
+the classical abelian Artin factorization after the reciprocity identification. -/
+theorem continuedCompletedHeckeL_zero_re_of_cyclic_dedekindZeta
+    (χ : U[F]) {n : ℕ} (hn : 1 < n)
+    (hfactor : ∀ s : halfPlane, dedekindZeta E s =
+      ∏ j ∈ Finset.range n, finiteHeckeL (χ ^ j) s)
+    (hE : ∀ s : ℂ, 0 < s.re → s.re < 1 →
+      0 < meromorphicOrderAt (continuedCompletedHeckeL (1 : U[E])) s →
+        s.re = 1 / 2)
+    {s : ℂ} (h₀ : 0 < s.re) (h₁ : s.re < 1)
+    (hzero : 0 < meromorphicOrderAt (continuedCompletedHeckeL χ) s) :
+    s.re = 1 / 2 := by
+  apply hE s h₀ h₁
+  have hm := continuedCompletedHeckeL_order_le_of_dedekindZeta_factorization
+    (Finset.range n) (fun j ↦ χ ^ j) (Finset.mem_range.mpr hn) hfactor h₀ h₁
+  exact hzero.trans_le (by simpa only [pow_one] using hm)
+
+
+/-- Classical input: abelian Artin factorization and Artin reciprocity.
+For a finite-order character, the zeta function of the cyclic class field of its
+kernel factors into the finite Hecke functions of its successive powers.
+See Cogdell, L-functions and non-abelian class field theory, p. 4. -/
+def FiniteOrderDedekindZetaFactorization.{u} (K : Type u) [Field K] [NumberField K] : Prop :=
+  ∀ (χ : U[K]), IsOfFinOrder χ →
+    ∃ (L : Type u) (_ : Field L) (_ : NumberField L),
+      ∀ s : halfPlane, dedekindZeta L s =
+        ∏ j ∈ Finset.range (orderOf χ), finiteHeckeL (χ ^ j) s
+
+/-- It suffices to control the Dedekind zeta functions to obtain
+the critical-line conclusion for all finite-order Hecke characters. -/
+theorem finiteOrderCompletedHeckeL_zero_re_of_dedekindZeta.{u}
+    {K₀ : Type u} [Field K₀] [NumberField K₀]
+    (hfactor : FiniteOrderDedekindZetaFactorization K₀)
+    (hDedekind : ∀ (K : Type u) [Field K] [NumberField K] (s : ℂ),
+      0 < s.re → s.re < 1 → 0 < meromorphicOrderAt (continuedCompletedHeckeL (1 : U[K])) s →
+        s.re = 1 / 2)
+    (χ : U[K₀]) (hχ : IsOfFinOrder χ) {s : ℂ} (h₀ : 0 < s.re) (h₁ : s.re < 1)
+    (hzero : 0 < meromorphicOrderAt (continuedCompletedHeckeL χ) s) :
+    s.re = 1 / 2 := by
+  by_cases h : χ = 1
+  · subst χ
+    exact hDedekind K₀ s h₀ h₁ hzero
+  · obtain ⟨L, hFL, hNL, hL⟩ := hfactor χ hχ
+    let : Field L := hFL
+    let : NumberField L := hNL
+    have hn : 1 < orderOf χ := lt_of_le_of_ne hχ.orderOf_pos
+      (fun he ↦ h (orderOf_eq_one_iff.mp he.symm))
+    exact continuedCompletedHeckeL_zero_re_of_cyclic_dedekindZeta χ hn hL
+      (hDedekind L) h₀ h₁ hzero
+
+end DedekindFactorization
 
 end RiemannMasullo.Isolated
