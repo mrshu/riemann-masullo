@@ -4,6 +4,11 @@ public import RiemannMasullo.Ch14_ZerosHecke.Sec1
 public import RiemannMasullo.Ch11_TraceSpectral.Sec4a
 public import RiemannMasullo.AppA_AlgebraicNT.Sec5a
 import RiemannMasullo.Ch14_ZerosHecke.Comparisons
+import RiemannMasullo.AppA_AlgebraicNT.Sec2
+import RiemannMasullo.Ch08_SchauderBasesZeta.Sec1b
+import RiemannMasullo.ForMathlib.Topology.Algebra.Group.CompactOpen
+import RiemannMasullo.ForMathlib.Topology.Algebra.Group.Units
+import RiemannMasullo.ForMathlib.Topology.Algebra.OpenSubgroup
 import Mathlib.Analysis.Complex.Polynomial.Basic
 import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
 import Mathlib.NumberTheory.Harmonic.Bounds
@@ -11,6 +16,7 @@ import Mathlib.NumberTheory.Harmonic.ZetaAsymp
 import Mathlib.RingTheory.RootsOfUnity.PrimitiveRoots
 import Mathlib.Topology.Algebra.Module.Cardinality
 import Mathlib.Topology.ContinuousMap.SecondCountableSpace
+import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
 
 /-!
 # Reductions for the positive-width identity
@@ -23,7 +29,7 @@ geometric comparison for condition (1) of Theorem 14.1.0.1 in the edition of
 @[expose] public noncomputable section
 
 open Filter IsDedekindDomain NumberField Set Topology
-open scoped BigOperators NumberField.AdeleRing
+open scoped BigOperators NNReal NumberField.AdeleRing
 
 namespace RiemannMasullo.Isolated
 
@@ -2140,6 +2146,164 @@ theorem finiteOrderCompletedHeckeL_zero_re_of_dedekindZeta.{u}
       (fun he ↦ h (orderOf_eq_one_iff.mp he.symm))
     exact continuedCompletedHeckeL_zero_re_of_cyclic_dedekindZeta χ hn hL
       (hDedekind L) h₀ h₁ hzero
+
+/-- The completed chart translation also holds when the source has nontrivial
+finite order or nontrivial archimedean type. -/
+theorem continuedCompletedHeckeL_unitary_normTwist (χ ψ : U[F]) (t : ℝ)
+    (ht : ideleClassNormTwist ψ 0 = ideleClassNormTwist χ (Complex.I * (t : ℂ))) (s : ℂ) :
+    continuedCompletedHeckeL ψ s = continuedCompletedHeckeL χ (s + Complex.I * (t : ℂ)) := by
+  let a := Complex.I * (t : ℂ)
+  let L (z : ℂ) := continuedCompletedHeckeL χ (z + a)
+  have hL : MeromorphicNFOn L Set.univ := fun z _ ↦
+    ((continuedCompletedHeckeL_spec χ).1 (Set.mem_univ (z + a))).comp_analyticAt
+      (g := fun w : ℂ ↦ w + a) (by fun_prop)
+  apply congrFun (eq_of_agree_rightHalf (continuedCompletedHeckeL_spec ψ).1 hL 1 ?_) s
+  intro z hz
+  have hz' : 1 < (z + a).re := by simpa [a, Complex.add_re, Complex.mul_re] using hz
+  change continuedCompletedHeckeL ψ z = continuedCompletedHeckeL χ (z + a)
+  rw [(continuedCompletedHeckeL_spec ψ).2 ⟨z, hz⟩,
+    (continuedCompletedHeckeL_spec χ).2 ⟨z + a, hz'⟩]
+  exact completedHeckeL_unitary_normTwist χ ψ t ht ⟨z, hz⟩
+
+/-- A critical-line theorem for finite-order characters extends to unitary
+characters of Galois type by translating the ordinate. -/
+theorem galoisTypeCompletedHeckeL_zero_re_of_finiteOrder
+    (hFinite : ∀ (χ : U[F]), IsOfFinOrder χ → ∀ {s : ℂ},
+      0 < s.re → s.re < 1 → 0 < meromorphicOrderAt (continuedCompletedHeckeL χ) s →
+        s.re = 1 / 2)
+    (ψ : U[F]) (hψ : IsGaloisType (ideleClassNormTwist ψ 0)) {s : ℂ}
+    (h₀ : 0 < s.re) (h₁ : s.re < 1)
+    (hzero : 0 < meromorphicOrderAt (continuedCompletedHeckeL ψ) s) : s.re = 1 / 2 := by
+  obtain ⟨χ, a, hχ, hrepr⟩ := hψ
+  have hre : 0 = a.re := by
+    rw [← Complex.zero_re, ← quasiCharacterAbscissa_ideleClassNormTwist ψ 0,
+      hrepr, quasiCharacterAbscissa_ideleClassNormTwist]
+  have ha : a = Complex.I * (a.im : ℂ) := by
+    apply Complex.ext <;> simp [Complex.mul_re, Complex.mul_im, ← hre]
+  let b := Complex.I * (a.im : ℂ)
+  have hb : (s + b).re = s.re := by simp [b, Complex.add_re, Complex.mul_re]
+  have hshift : continuedCompletedHeckeL ψ = continuedCompletedHeckeL χ ∘ (· + b) :=
+    funext (continuedCompletedHeckeL_unitary_normTwist χ ψ a.im (ha ▸ hrepr))
+  rw [hshift, meromorphicOrderAt_comp_add_const_eq_meromorphicOrderAt] at hzero
+  exact hb.symm.trans (hFinite χ hχ (hb ▸ h₀) (hb ▸ h₁) hzero)
+
+private theorem finiteOrder_of_compact_totallyDisconnected_character {G : Type*}
+    [CommGroup G] [TopologicalSpace G] [IsTopologicalGroup G] [CompactSpace G]
+    [T2Space G] [TotallyDisconnectedSpace G] (ψ : G →ₜ* Circle) : IsOfFinOrder ψ := by
+  let coeCircle : Circle →ₜ* ℂ := ⟨Circle.coeHom, continuous_subtype_val⟩
+  let c := coeCircle.comp ψ
+  have hU : c ⁻¹' Metric.ball (1 : ℂ) 1 ∈ 𝓝 (1 : G) := by
+    apply c.continuous.continuousAt.preimage_mem_nhds
+    change Metric.ball (1 : ℂ) 1 ∈ 𝓝 (c 1)
+    rw [show c 1 = (1 : ℂ) from c.map_one]
+    exact Metric.ball_mem_nhds _ zero_lt_one
+  obtain ⟨H, hK, hsub⟩ := exists_compact_openSubgroup_sub_mem_nhds hU
+  let : CompactSpace H := isCompact_iff_compactSpace.mp hK
+  let f := c.toMonoidHom.comp H.toSubgroup.subtype
+  have hf : f = 1 := monoidHom_eq_one_of_compact_range_subset_ball f
+    (isCompact_range (c.continuous.comp continuous_subtype_val))
+    (by rintro _ ⟨z, rfl⟩; exact hsub z.property)
+  let n := Nat.card (G ⧸ H.toSubgroup)
+  have hn : 0 < n := Nat.card_pos
+  refine isOfFinOrder_iff_pow_eq_one.mpr ⟨n, hn, ContinuousMonoidHom.ext ?_⟩
+  intro x
+  have hm : x ^ n ∈ H := (QuotientGroup.eq_one_iff (x ^ n)).mp (by
+    change QuotientGroup.mk' H.toSubgroup (x ^ n) = 1
+    rw [map_pow]
+    exact pow_card_eq_one')
+  have hx : c (x ^ n) = 1 := DFunLike.congr_fun hf (⟨x ^ n, hm⟩ : H)
+  have hx' : ψ x ^ n = 1 := by
+    apply Circle.ext
+    change (↑(ψ (x ^ n)) : ℂ) = 1 at hx
+    simpa only [map_pow, Circle.coe_one, Circle.coe_pow] using hx
+  exact (ContinuousMonoidHom.pow_apply ψ n x).trans hx'
+
+private abbrev rationalFiniteIntegralUnits := (v : HeightOneSpectrum (𝓞 ℚ)) → (v.adicCompletionIntegers ℚ)ˣ
+local notation "RatC" => NumberField.IdeleClassGroup (𝓞 ℚ) ℚ
+
+/-- The rational idele class coordinates carry the idelic norm to the projection
+onto the positive real coordinate. -/
+private theorem ratClassCoord_norm
+    (e : (ℝ≥0ˣ × rationalFiniteIntegralUnits) ≃ₜ* RatC)
+    (hE : ∀ t h, ∃ g : IdeleGroup (𝓞 ℚ) ℚ,
+      InfinitePlace.Completion.extensionEmbeddingOfIsReal Rat.isReal_infinitePlace
+        (g.val.1 Rat.infinitePlace) = t.val ∧
+      (∀ v, g.val.2 v = (h v).val.val) ∧ e (t, h) = QuotientGroup.mk g)
+    (t : ℝ≥0ˣ) (z : rationalFiniteIntegralUnits) : ideleClassNorm ℚ (e (t,z)) = t := by
+  obtain ⟨g, hi, hf, he⟩ := hE t z
+  rw [he]
+  change ideleNorm ℚ g = t
+  apply Units.ext
+  apply NNReal.coe_injective
+  rw [((ideleNorm_spec ℚ).1 g).2, Fintype.prod_subsingleton _ Rat.infinitePlace]
+  have hfin (v : HeightOneSpectrum (𝓞 ℚ)) : ‖g.val.2 v‖ = 1 := by
+    rw [hf]
+    apply Valued.toNormedField.norm_eq_one_iff.mpr
+    apply (HeightOneSpectrum.adicCompletionIntegers.mem_units_iff_valued_eq_one
+      (a := Units.map (v.adicCompletionIntegers ℚ).subtype.toMonoidHom (z v))).mp
+    exact ⟨(z v).val.property, (z v).inv.property⟩
+  rw [finprod_eq_one_of_forall_eq_one hfin, mul_one]
+  have hnorm := (InfinitePlace.Completion.isometry_extensionEmbeddingOfIsReal
+      Rat.isReal_infinitePlace).norm_map_of_map_zero (map_zero _) (g.val.1 Rat.infinitePlace)
+  rw [← hnorm, hi]
+  simp [InfinitePlace.mult, Rat.isReal_infinitePlace]
+
+/-- Every rational unitary idèle class character is an imaginary norm twist
+of a finite-order one. -/
+theorem rationalUnitaryChar_isGaloisType (ψ : PontryaginDual RatC) :
+    IsGaloisType (ideleClassNormTwist ψ 0) := by
+  obtain ⟨e, hE⟩ := ratIdeleClassGroup_decomposition
+  let ι : rationalFiniteIntegralUnits →ₜ* RatC :=
+    ⟨e.toMonoidHom.comp (MonoidHom.inr _ _), e.continuous.comp (continuous_const.prodMk continuous_id)⟩
+  let ιA : ℝ≥0ˣ →ₜ* RatC :=
+    ⟨e.toMonoidHom.comp (MonoidHom.inl _ _), e.continuous.comp (continuous_id.prodMk continuous_const)⟩
+  let P : RatC →ₜ* rationalFiniteIntegralUnits := ⟨(MonoidHom.snd _ _).comp e.symm.toMonoidHom,
+    continuous_snd.comp e.symm.continuous⟩
+  let ρ := ψ.comp ι
+  let η := ρ.comp P
+  let (v : HeightOneSpectrum (𝓞 ℚ)) : CompactSpace (v.adicCompletionIntegers ℚ) :=
+    compactSpace_adicCompletionIntegers v
+  let (v : HeightOneSpectrum (𝓞 ℚ)) : CompactSpace (v.adicCompletionIntegers ℚ)ˣ :=
+    compactSpace_units_of_compactSpace _
+  let (v : HeightOneSpectrum (𝓞 ℚ)) : TotallyDisconnectedSpace (v.adicCompletionIntegers ℚ)ˣ :=
+    ⟨isTotallyDisconnected_of_image Units.continuous_val.continuousOn Units.val_injective
+      (isTotallyDisconnected_of_totallyDisconnectedSpace _)⟩
+  obtain ⟨n, hn, hw⟩ := (finiteOrder_of_compact_totallyDisconnected_character ρ).exists_pow_eq_one
+  have hη : IsOfFinOrder η := by
+    refine isOfFinOrder_iff_pow_eq_one.mpr ⟨n, hn, ContinuousMonoidHom.ext fun x ↦ ?_⟩
+    rw [ContinuousMonoidHom.pow_apply]
+    change ρ (P x) ^ n = 1
+    rw [← ContinuousMonoidHom.pow_apply, hw]
+    rfl
+  let α := (⟨Circle.coeHom, continuous_subtype_val⟩ : Circle →ₜ* ℂ).comp (ψ.comp ιA)
+  obtain ⟨a, ⟨_, hα⟩, _⟩ := existsUnique_unitaryComplexPower α (fun r ↦ Circle.norm_coe _)
+  refine ⟨η, a, hη, ContinuousMonoidHom.ext fun c ↦ ?_⟩
+  obtain ⟨⟨t,z⟩,rfl⟩ := e.surjective c
+  have hsplit : e (t,z) = e (t,1) * e (1,z) := by rw [← map_mul]; simp
+  have hEval : η (e (t,z)) = ψ (e (1,z)) := by
+    change ψ (e (1,(e.symm (e (t,z))).2)) = _
+    simp
+  have hA : (ψ (e (t,1)) : ℂ) = (t.val : ℂ) ^ a := hα t
+  change (ψ (e (t,z)) : ℂ) * _ ^ (0 : ℂ) =
+    (η (e (t,z)) : ℂ) * (((ideleClassNorm ℚ (e (t,z)) : ℝ≥0) : ℝ) : ℂ) ^ a
+  rw [Complex.cpow_zero, mul_one, ratClassCoord_norm e hE, hEval, hsplit,
+    map_mul, Circle.coe_mul, hA, mul_comm]
+
+/-- The Dedekind zeta critical-line assertion in all number fields gives
+that assertion in every rational unitary chart once its cyclic Artin
+factorization has been established. -/
+theorem rationalCompletedHeckeL_zero_re_of_dedekindZeta
+    (hfactor : FiniteOrderDedekindZetaFactorization ℚ)
+    (hDedekind : ∀ (K : Type) [Field K] [NumberField K] (s : ℂ),
+      0 < s.re → s.re < 1 → 0 < meromorphicOrderAt (continuedCompletedHeckeL
+        (1 : PontryaginDual (NumberField.IdeleClassGroup (𝓞 K) K))) s → s.re = 1 / 2)
+    (ψ : PontryaginDual RatC) {s : ℂ} (h₀ : 0 < s.re) (h₁ : s.re < 1)
+    (hzero : 0 < meromorphicOrderAt (continuedCompletedHeckeL ψ) s) : s.re = 1 / 2 := by
+  exact galoisTypeCompletedHeckeL_zero_re_of_finiteOrder
+    (fun χ hχ _ h₀ h₁ hzero ↦
+      finiteOrderCompletedHeckeL_zero_re_of_dedekindZeta hfactor hDedekind
+        χ hχ h₀ h₁ hzero)
+    ψ (rationalUnitaryChar_isGaloisType ψ) h₀ h₁ hzero
 
 end DedekindFactorization
 
